@@ -14,6 +14,24 @@ const PLATFORM_LABEL: Record<UpdateInfo['platform'], string> = {
   web: 'Web 网页版',
 };
 
+interface AndroidUpdateBridge {
+  downloadAndInstallApk?: (url: string) => void;
+  openUrl?: (url: string) => void;
+}
+
+function triggerDownload(url: string) {
+  const bridge = (window as unknown as { StarloreAndroid?: AndroidUpdateBridge }).StarloreAndroid;
+  if (bridge?.downloadAndInstallApk && /\.apk(\?|$)/i.test(url)) {
+    bridge.downloadAndInstallApk(url);
+    return;
+  }
+  if (bridge?.openUrl) {
+    bridge.openUrl(url);
+    return;
+  }
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 export const UpdateModal: React.FC<UpdateModalProps> = ({ info, onClose }) => {
   if (!info) return null;
 
@@ -51,7 +69,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ info, onClose }) => {
             <Button
               size="sm"
               icon={<ExternalLink className="h-3.5 w-3.5" />}
-              onClick={() => window.open(info.releaseUrl, '_blank', 'noopener,noreferrer')}
+              onClick={() => triggerDownload(info.releaseUrl)}
             >
               查看发布页
             </Button>
@@ -61,11 +79,11 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ info, onClose }) => {
             size="sm"
             icon={<Download className="h-3.5 w-3.5" />}
             onClick={() => {
-              window.open(info.downloadUrl, '_blank', 'noopener,noreferrer');
+              triggerDownload(info.downloadUrl);
               onClose();
             }}
           >
-            前往下载
+            {info.platform === 'android' ? '下载并安装更新' : '前往下载'}
           </Button>
         </div>
       </div>
