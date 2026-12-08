@@ -1,26 +1,14 @@
-import React, { lazy, Suspense, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import {
-  Cloud,
+  ChevronRight,
   Cpu,
-  Database,
-  Download,
   RefreshCw,
   Sliders,
-  Upload,
   Wallet,
 } from 'lucide-react';
-import type { SyncModalMode } from '../SyncModal';
-
-const SyncModal = lazy(() =>
-  import('../SyncModal').then((m) => ({ default: m.SyncModal }))
-);
-const UpdateModal = lazy(() =>
-  import('../UpdateModal').then((m) => ({ default: m.UpdateModal }))
-);
 import { useAppStore } from '../../store/useAppStore';
 import { DEFAULT_API_CONFIG } from '../../data/presets';
 import type { LlmProtocol } from '../../types';
-import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater';
 import { fetchAvailableModels, isLocalBaseUrl } from '../../utils/llmClient';
 import { resolveProtocol } from '../../utils/llmProtocols';
 import {
@@ -31,7 +19,6 @@ import {
 } from '../../utils/balanceClient';
 import {
   Alert,
-  Badge,
   Button,
   Field,
   Input,
@@ -72,8 +59,6 @@ export const ApiPanel: React.FC = () => {
     balance: storedBalance,
     setBalance,
     updateApiConfig,
-    exportAllData,
-    importAllData,
   } = useAppStore();
   const [models, setModels] = useState<string[]>([]);
   const [loadingModels, setLoadingModels] = useState(false);
@@ -85,30 +70,6 @@ export const ApiPanel: React.FC = () => {
   } | null>(null);
   const [checking, setChecking] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
-  const [syncModalMode, setSyncModalMode] = useState<SyncModalMode | null>(null);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
-  const [updateMsg, setUpdateMsg] = useState<string | null>(null);
-  const [manualUpdateInfo, setManualUpdateInfo] = useState<UpdateInfo | null>(null);
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-
-  const handleCheckUpdate = async () => {
-    setCheckingUpdate(true);
-    setUpdateMsg(null);
-    try {
-      const info = await checkForAppUpdate();
-      if (!info) {
-        setUpdateMsg('暂时连不上更新服务，请稍后再试或前往 GitHub Releases 查看。');
-        return;
-      }
-      if (!info.hasUpdate) {
-        setUpdateMsg(`当前已是最新版本（v${info.currentVersion}）`);
-        return;
-      }
-      setManualUpdateInfo(info);
-    } finally {
-      setCheckingUpdate(false);
-    }
-  };
 
   // 余额只对查询时的那个接口有效，切换接口后不再展示
   const balance =
@@ -154,29 +115,6 @@ export const ApiPanel: React.FC = () => {
     } finally {
       setLoadingModels(false);
     }
-  };
-
-  const handleExport = () => {
-    const json = exportAllData();
-    const blob = new Blob([json], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `starlore-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = importAllData(String(reader.result || ''));
-      setStatusMsg(res.ok ? '数据导入成功！' : `导入失败：${res.error}`);
-    };
-    reader.readAsText(file);
-    e.target.value = '';
   };
 
   return (
@@ -324,15 +262,24 @@ export const ApiPanel: React.FC = () => {
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
       </SectionCard>
 
-      {/* ── 账户余额 ─────────────────────────────────────── */}
-      <SectionCard
-        title="账户余额"
-        icon={<Wallet className="h-3.5 w-3.5 text-success" />}
-        aside={
-          <Button
-            size="xs"
-            variant="success"
-            icon={<RefreshCw className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`} />}
+      {/* ── 账户余额（默认折叠） ─────────────────────────── */}
+      <details className="group rounded-xl border border-line bg-surface/40">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
+          <span className="inline-flex items-center gap-2">
+            <Wallet className="h-3.5 w-3.5 text-success" />
+            账户余额查询
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="border-t border-line/60 p-3">
+          <SectionCard
+            title="账户余额"
+            icon={<Wallet className="h-3.5 w-3.5 text-success" />}
+            aside={
+              <Button
+                size="xs"
+                variant="success"
+                icon={<RefreshCw className={`h-3 w-3 ${checking ? 'animate-spin' : ''}`} />}
             loading={checking}
             onClick={() => void handleCheckBalance()}
           >
@@ -419,8 +366,19 @@ export const ApiPanel: React.FC = () => {
           </div>
         </details>
       </SectionCard>
+        </div>
+      </details>
 
-      {/* ── 生成参数 ─────────────────────────────────────── */}
+      {/* ── 生成参数与自动化（默认折叠） ───────────────────── */}
+      <details className="group rounded-xl border border-line bg-surface/40">
+        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
+          <span className="inline-flex items-center gap-2">
+            <Sliders className="h-3.5 w-3.5 text-accent" />
+            高级参数与自动化（采样 / 自动优化 / 导演指令）
+          </span>
+          <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="border-t border-line/60 p-3">
       <SectionCard title="生成参数" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
         <div className="grid gap-3 sm:grid-cols-3">
           <Field label={`创意度 (${apiConfig.temperature})`}>
@@ -596,74 +554,8 @@ export const ApiPanel: React.FC = () => {
           />
         </Field>
       </SectionCard>
-
-      {/* ── 多端同步与备份 ─────────────────────────────────── */}
-      <SectionCard
-        title="多端同步与数据备份"
-        icon={<Database className="h-3.5 w-3.5 text-accent" />}
-        aside={
-          <Badge tone="neutral">支持 APP / Web 互通</Badge>
-        }
-        bodyClassName="flex flex-wrap items-center gap-2"
-      >
-        <Button
-          size="sm"
-          variant="primary"
-          icon={<Cloud className="h-3.5 w-3.5" />}
-          onClick={() => setSyncModalMode('export')}
-        >
-          生成同步码
-        </Button>
-        <Button
-          size="sm"
-          icon={<Download className="h-3.5 w-3.5" />}
-          onClick={() => setSyncModalMode('import')}
-        >
-          导入同步码
-        </Button>
-        <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} onClick={handleExport}>
-          导出 JSON
-        </Button>
-        <Button
-          size="sm"
-          icon={<Upload className="h-3.5 w-3.5" />}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          导入 JSON
-        </Button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".json,application/json"
-          onChange={handleImport}
-          className="hidden"
-        />
-        <Button
-          size="sm"
-          icon={<RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />}
-          disabled={checkingUpdate}
-          onClick={() => void handleCheckUpdate()}
-        >
-          {checkingUpdate ? '检查中…' : `检查更新（v${getAppVersion()}）`}
-        </Button>
-      </SectionCard>
-
-      {updateMsg && <Alert tone="info">{updateMsg}</Alert>}
-
-      {syncModalMode && (
-        <Suspense fallback={null}>
-          <SyncModal
-            open
-            initialMode={syncModalMode}
-            onClose={() => setSyncModalMode(null)}
-          />
-        </Suspense>
-      )}
-      {manualUpdateInfo && (
-        <Suspense fallback={null}>
-          <UpdateModal info={manualUpdateInfo} onClose={() => setManualUpdateInfo(null)} />
-        </Suspense>
-      )}
+        </div>
+      </details>
     </div>
   );
 };

@@ -11,7 +11,8 @@ export type SettingsTab =
   | 'preset'
   | 'text'
   | 'api'
-  | 'media';
+  | 'media'
+  | 'sync';
 
 /** 记录一次生成请求的入参，失败时可以直接原样重试 */
 export interface GenerationAttempt {

@@ -1,7 +1,7 @@
 {
   "name": "textai",
   "private": true,
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "星语剧场（Starlore）— 纯前端、本地优先的多角色 AI 互动剧场与角色扮演应用",
   "license": "MIT",
   "homepage": "https://github.com/whitegivecraig/textai#readme",
