@@ -8,6 +8,7 @@ import type {
   Worldbook,
 } from '../types';
 import { normalizePlotPlan } from './plotPlan';
+import { buildAffectionPrompt } from './affection';
 import { replaceMacros, type VariableMap } from './macroEngine';
 import { normalizePromptBlocks, type BuiltinPromptKey } from './promptPreset';
 import { retrieveRelevantHistory } from './ragMemory';
@@ -116,6 +117,8 @@ export function buildPromptMessages(params: {
   worldMemory?: string;
   /** 当前存档的 MVU 变量表（用于 {{getvar::...}} 等宏替换） */
   variables?: VariableMap;
+  /** 是否在提示词中注入好感度与情绪追踪引导（默认开启） */
+  trackAffection?: boolean;
 }): BuiltPromptResult {
   const { character, persona, worldbook, history, apiConfig } = params;
   const cast = params.cast ?? [];
@@ -528,6 +531,18 @@ export function buildPromptMessages(params: {
         `从第二行开始写正文。只扮演你选中的那一个人，不要代替其他人说话或行动；` +
         `正文里不要提到这个标记，也不要解释你为什么选了这个人。`
     );
+  }
+
+  // 好感度与情绪追踪（默认开启，可由存档单独关闭）
+  if (params.trackAffection !== false) {
+    const affText = buildAffectionPrompt({
+      charName,
+      castNames: activeCast.map((c) => c.name),
+      variables: mutableVars,
+    });
+    if (affText) {
+      sections.scene_rules.push(rp(affText));
+    }
   }
 
   if (isolatedCount > 0) {

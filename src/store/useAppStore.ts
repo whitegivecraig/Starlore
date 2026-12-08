@@ -66,7 +66,9 @@ export interface AppStoreContextValue extends PersistedState {
   switchSession: (sessionId: string) => void;
   updateSessionMeta: (
     sessionId: string,
-    patch: Partial<Pick<ChatSession, 'title' | 'personaId' | 'worldbookId' | 'sceneMode' | 'plot'>>
+    patch: Partial<
+      Pick<ChatSession, 'title' | 'personaId' | 'worldbookId' | 'sceneMode' | 'plot' | 'trackAffection'>
+    >
   ) => void;
   /** 勾选模型标记达成的阶段目标，返回本次新达成的目标文案 */
   markPlotGoalsDone: (sessionId: string, indices: number[]) => string[];

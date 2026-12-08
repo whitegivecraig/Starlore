@@ -222,6 +222,8 @@ export interface ChatSession {
   messages: ChatMessage[];
   /** 当前存档的 MVU 变量表（由最近一条带变量快照的消息同步） */
   variables?: Record<string, string | number>;
+  /** 是否启用角色好感度与情绪追踪（默认开启） */
+  trackAffection?: boolean;
   updatedAt: number;
 }
 

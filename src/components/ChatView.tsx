@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown } from 'lucide-react';
+import { ArrowDown, Heart } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import {
   matchWorldbookEntries,
@@ -10,6 +10,8 @@ import {
 import { isLocalBaseUrl } from '../utils/llmClient';
 import { stripNpcMarkers } from '../utils/npcCast';
 import { stripPlotProgress } from '../utils/plotPlan';
+import { stripStreamingVariableTags } from '../utils/macroEngine';
+import { readCharacterAffection } from '../utils/affection';
 import { applyTextRules } from '../utils/regexRules';
 import { bgmPlayer } from '../utils/bgmPlayer';
 import { resolveEmotionAvatar } from '../utils/emotionSprite';
@@ -35,7 +37,8 @@ import { ImageJobDock, type ImageJob } from './ImageJobDock';
 const ImageStudio = lazy(() =>
   import('./ImageStudio').then((m) => ({ default: m.ImageStudio }))
 );
-import { Button } from './ui';
+import { Badge, Button } from './ui';
+import { SceneStatusDrawer } from './SceneStatusDrawer';
 import { TopBar } from './chat/TopBar';
 import {
   CastStrip,
@@ -91,6 +94,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const { theme, toggleTheme } = useTheme();
   const [bgmOn, setBgmOn] = useState(false);
+  const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
+
+  const mainAffection = useMemo(
+    () => readCharacterAffection(activeSession.variables, activeCharacter.name),
+    [activeSession.variables, activeCharacter.name]
+  );
 
   const lastAssistantText = useMemo(() => {
     const msgs = activeSession.messages;
@@ -497,7 +506,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ? replacePlaceholders(msg.rawContent, activeCharacter.name, openingName)
         : msg.content;
     // 登记标记是给程序看的，流式过程中会逐字出现，展示层再兜底剥一次
-    const cleaned = msg.role === 'user' ? raw : stripPlotProgress(stripNpcMarkers(raw));
+    const cleaned =
+      msg.role === 'user'
+        ? raw
+        : stripStreamingVariableTags(stripPlotProgress(stripNpcMarkers(raw)));
     // 正文替换规则只影响显示，不改存档原文
     return textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
   };
@@ -542,6 +554,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenSettings={(tab) => onOpenSettings(tab)}
         showMenuButton={showMenuButton}
       />
+
+      <div className="flex items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
+        <button
+          type="button"
+          onClick={() => setSceneStatusOpen(true)}
+          className="flex min-w-0 items-center gap-2 rounded-full bg-ink/[0.04] px-2.5 py-1 text-left transition hover:bg-ink/[0.08]"
+          title="查看本场剧场档案与好感度"
+        >
+          <Heart className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+          {activeSession.trackAffection !== false ? (
+            <>
+              <span className="truncate font-medium text-ink">{activeCharacter.name}</span>
+              <Badge tone={mainAffection.tier.tone}>
+                {mainAffection.tier.label} · {mainAffection.score}
+              </Badge>
+              {mainAffection.mood && (
+                <span className="hidden truncate text-[11px] text-muted sm:inline">
+                  心情：{mainAffection.mood}
+                </span>
+              )}
+            </>
+          ) : (
+            <span className="truncate text-muted">好感追踪已暂停 · 点击查看本场档案</span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setSceneStatusOpen(true)}
+          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-muted transition hover:bg-ink/[0.06] hover:text-ink"
+        >
+          本场档案
+          {liveEntries.length > 0 ? ` · 设定 ${liveEntries.length}` : ''}
+        </button>
+      </div>
 
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
@@ -773,6 +820,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
       />
 
       {lightbox && <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />}
+
+      <SceneStatusDrawer
+        open={sceneStatusOpen}
+        matchedEntries={liveEntries}
+        onClose={() => setSceneStatusOpen(false)}
+        onOpenSettings={(tab) => onOpenSettings(tab)}
+      />
     </div>
   );
 };

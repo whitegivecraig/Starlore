@@ -14,7 +14,7 @@ import {
 } from '../../utils/llmClient';
 import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers } from '../../utils/npcCast';
 import { parsePlotProgress, stripPlotProgress } from '../../utils/plotPlan';
-import { extractVariableUpdates } from '../../utils/macroEngine';
+import { extractVariableUpdates, stripStreamingVariableTags } from '../../utils/macroEngine';
 import {
   latestSummaryOf,
   localMemoryText,
@@ -343,6 +343,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       localMemory,
       worldMemory,
       variables: activeSession.variables,
+      trackAffection: activeSession.trackAffection,
     });
     setOmittedBySession((prev) =>
       prev[activeSession.id] === omitted ? prev : { ...prev, [activeSession.id]: omitted }
@@ -381,8 +382,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
             setThinkingChars(0);
             // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
             const shown = stripSpeakerMarker(partial, false);
-            // 进度标记是给程序看的，流式期间也别在气泡里闪出来
-            const shownBody = stripPlotProgress(shown.clean);
+            // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
+            const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
             const picked = shown.name ? resolveResponderByName(shown.name) : null;
             // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
             const piece = dedupeContinuation(prefix, shownBody);

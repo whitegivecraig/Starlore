@@ -111,6 +111,20 @@ export function replaceMacros(text: string, ctx: MacroContext): string {
     });
 }
 
+/** 流式输出阶段隐藏完整及尚未闭合的 <UpdateVariable> / {{setvar}} 标签，避免闪烁 */
+export function stripStreamingVariableTags(text: string): string {
+  if (!text) return '';
+  let out = text
+    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, '')
+    .replace(/\{\{(?:setvar|addvar|incvar|decvar)::[^}]*\}\}/gi, '');
+  const openIdx = out.toLowerCase().lastIndexOf('<updatevariable');
+  if (openIdx !== -1 && !out.slice(openIdx).toLowerCase().includes('</updatevariable>')) {
+    out = out.slice(0, openIdx);
+  }
+  out = out.replace(/\{\{(?:setvar|addvar|incvar|decvar)[^}]*$/i, '');
+  return out.trimEnd();
+}
+
 /**
  * 从 AI 回复中提取 MVU / 变量更新指令并清洗标签。
  * 支持：

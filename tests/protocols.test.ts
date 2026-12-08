@@ -15,6 +15,13 @@ import {
   resolveProtocol,
 } from '../src/utils/llmProtocols.ts';
 import { compareSemver, parseUpdatePayload } from '../src/utils/appUpdater.ts';
+import {
+  affectionTier,
+  buildAffectionPrompt,
+  readCharacterAffection,
+  readCustomVariables,
+} from '../src/utils/affection.ts';
+import { stripStreamingVariableTags } from '../src/utils/macroEngine.ts';
 import { parseSpeakerMarker } from '../src/utils/speakerMarker.ts';
 import { matchWorldbook } from '../src/utils/worldbookMatch.ts';
 
@@ -207,4 +214,59 @@ test('appUpdater: compares semver and parses mirror/github payloads', () => {
   );
   assert.equal(gh?.hasUpdate, false);
   assert.equal(gh?.downloadUrl, 'https://gh/setup.exe');
+});
+
+test('affection: reads scores, clamps tiers, filters custom vars, and builds prompt', () => {
+  const vars = {
+    '林雾_好感': 75,
+    '林雾_心情': '欣慰',
+    '沈墨_好感': -5,
+    金币: 120,
+    线索: '旧怀表',
+  };
+
+  const lin = readCharacterAffection(vars, '林雾');
+  assert.equal(lin.score, 75);
+  assert.equal(lin.mood, '欣慰');
+  assert.equal(lin.tier.label, '亲近信赖');
+  assert.equal(lin.tier.tone, 'success');
+
+  const shen = readCharacterAffection(vars, '沈墨');
+  assert.equal(shen.score, 0);
+  assert.equal(shen.tier.label, '戒备疏离');
+  assert.equal(affectionTier(150).label, '倾心深信');
+
+  const custom = readCustomVariables(vars);
+  assert.deepEqual(custom, [
+    { key: '金币', value: 120 },
+    { key: '线索', value: '旧怀表' },
+  ]);
+
+  const prompt = buildAffectionPrompt({
+    charName: '林雾',
+    castNames: ['陆远'],
+    variables: vars,
+  });
+  assert.ok(prompt.includes('林雾：好感 75/100（亲近信赖），当前心情「欣慰」'));
+  assert.ok(prompt.includes('陆远：好感 30/100（礼貌试探），当前心情「平静」'));
+  assert.ok(prompt.includes('<UpdateVariable>'));
+});
+
+test('macroEngine: stripStreamingVariableTags hides complete and trailing unclosed tags', () => {
+  assert.equal(
+    stripStreamingVariableTags('她笑了笑。<UpdateVariable>\n林雾_好感 += 3\n</UpdateVariable>'),
+    '她笑了笑。'
+  );
+  assert.equal(
+    stripStreamingVariableTags('她轻声说道。<UpdateVariable>\n林雾_好感 += 2'),
+    '她轻声说道。'
+  );
+  assert.equal(
+    stripStreamingVariableTags('递给你一杯茶。{{setvar::林雾_心情::温柔}}'),
+    '递给你一杯茶。'
+  );
+  assert.equal(
+    stripStreamingVariableTags('递给你一杯茶。{{addvar::林雾_好感'),
+    '递给你一杯茶。'
+  );
 });
