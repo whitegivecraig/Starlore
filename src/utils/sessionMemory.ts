@@ -1,0 +1,278 @@
+import type {
+  ApiConfig,
+  ChatMessage,
+  ChatSession,
+  Character,
+  OpenAIMessage,
+  SessionSummary,
+  Worldbook,
+} from '../types';
+import { requestChatCompletion } from './llmClient';
+import { stripNpcMarkers } from './npcCast';
+import { stripPlotProgress } from './plotPlan';
+import { stripSpeakerMarker } from './speakerMarker';
+
+/**
+ * 长剧情的长期记忆
+ *
+ * - 本存档摘要：从上次总结水位之后的新剧情生成，注入当前存档避免人设漂移。
+ * - 世界观共享记忆：同一本世界书下的其他存档摘要，可选择互相注入。
+ */
+
+const DIALOGUE_CHAR_BUDGET = 9000;
+const SUMMARY_CHAR_LIMIT = 3000;
+const SHARED_SUMMARY_LIMIT = 900;
+const SHARED_TOTAL_BUDGET = 2600;
+const SHARED_MAX_SESSIONS = 4;
+
+export function normalizeSummary(raw: Partial<SessionSummary> | null | undefined): SessionSummary | null {
+  if (!raw || typeof raw.content !== 'string' || !raw.content.trim()) return null;
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `sum-${Date.now()}`,
+    sessionId: raw.sessionId || '',
+    fromIndex: Number.isInteger(raw.fromIndex) ? raw.fromIndex! : 0,
+    toIndex: Number.isInteger(raw.toIndex) ? raw.toIndex! : raw.messageCount || 0,
+    messageCount: Number.isInteger(raw.messageCount) ? raw.messageCount! : raw.toIndex || 0,
+    content: raw.content.trim(),
+    createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
+    source: raw.source === 'manual' ? 'manual' : 'auto',
+    shareable: raw.shareable !== false,
+  };
+}
+
+/** 当前存档的最新一条摘要 */
+export function latestSummaryOf(
+  summaries: SessionSummary[],
+  sessionId: string
+): SessionSummary | null {
+  let latest: SessionSummary | null = null;
+  for (const s of summaries) {
+    if (s.sessionId !== sessionId) continue;
+    if (!latest || s.toIndex > latest.toIndex) latest = s;
+  }
+  return latest;
+}
+
+/** 距上次总结攒了多少条新消息 */
+export function pendingSummaryStats(session: ChatSession, summaries: SessionSummary[]) {
+  const latest = latestSummaryOf(summaries, session.id);
+  const fromIndex = Math.min(
+    Math.max(latest?.toIndex ?? 1, 1),
+    session.messages.length
+  );
+  const messages = session.messages.slice(fromIndex).filter((m) => m.content.trim());
+  return {
+    latest,
+    fromIndex,
+    toIndex: session.messages.length,
+    messages,
+    count: messages.length,
+  };
+}
+
+function oneLine(text: string): string {
+  return text.replace(/\s+/g, ' ').trim();
+}
+
+/** 把要总结的剧情压到预算内，保留最近的消息 */
+function formatMessages(messages: ChatMessage[]): string {
+  const lines: string[] = [];
+  let used = 0;
+  for (const msg of [...messages].reverse()) {
+    const clean = oneLine(
+      stripPlotProgress(stripNpcMarkers(stripSpeakerMarker(msg.content, true).clean, true))
+    );
+    if (!clean || clean === '...') continue;
+    const who =
+      msg.kind === 'directive'
+        ? '旁白指令'
+        : msg.role === 'user'
+          ? `用户·${msg.personaName || '我'}`
+          : `剧情·${msg.speakerName || '角色'}`;
+    const line = `[${who}] ${clean.slice(0, 500)}`;
+    if (used + line.length > DIALOGUE_CHAR_BUDGET) break;
+    lines.unshift(line);
+    used += line.length;
+  }
+  return lines.join('\n');
+}
+
+const SECTIONS = ['角色与人设锚点', '关系现状', '关键事件', '未解决悬念', '世界变化'] as const;
+
+const SYSTEM_PROMPT = `你是长篇角色扮演的「记忆管理员」。你会收到一份旧摘要和之后的新剧情，请把它们合并成一份能长期保真的摘要。
+【输出格式】只用中文，严格按下面五个标题分段输出，不输出解释、代码块或多余标题：
+【角色与人设锚点】
+【关系现状】
+【关键事件】
+【未解决悬念】
+【世界变化】
+【要求】
+- 角色与人设锚点：把主角与已登场配角已经确立的性格、说话习惯、在意的事、禁忌写清楚；只写剧情里真实出现过的，绝不新增设定。这一段是防止人设漂移的关键。
+- 关系现状：谁和谁现在是什么关系、态度发生了什么变化；不要替用户决定他此刻的心情。
+- 关键事件：只保留会改变后续剧情走向的事实，按时间顺序概括，不写流水账、不逐句复述台词。
+- 未解决悬念：仍未揭开的谜团、尚未兑现的约定、正在进行的行动。
+- 世界变化：世界、势力、地点的状态变化。没有变化就写「无重要变化」。
+- 旧摘要里的信息必须保留，除非新剧情明确推翻；新剧情里的新事实要补进去。
+- 不要写「后来」「之后」这类旁白，不要写你正在做什么。`;
+
+/** 清洗模型输出：去代码块、只保留认识的段落 */
+export function parseSessionSummary(raw: string): string {
+  const cleaned = raw
+    .replace(/^```[a-z]*\s*/i, '')
+    .replace(/```$/, '')
+    .replace(/^\s*[-*#>]+\s*/gm, '')
+    .replace(/\[([^\]\n]{1,10})\]/g, '【$1】')
+    .trim();
+  const parts: string[] = [];
+  let current: (typeof SECTIONS)[number] | null = null;
+  const buf: string[] = [];
+  const flush = () => {
+    if (!current) return;
+    const text = buf.join('\n').trim();
+    if (text) parts.push(`【${current}】\n${text}`);
+    buf.length = 0;
+  };
+  for (const line of cleaned.split(/\r?\n/)) {
+    const m = line.match(/^\s*【\s*([^】]{1,10})\s*】\s*[:：]?\s*(.*)$/);
+    const hit = m ? SECTIONS.find((s) => s === m[1].trim()) : undefined;
+    if (hit) {
+      flush();
+      current = hit;
+      if (m?.[2]?.trim()) buf.push(m[2].trim());
+    } else if (current) {
+      buf.push(line);
+    }
+  }
+  flush();
+  if (parts.length < 3) {
+    throw new Error('模型没有按摘要格式返回，本次总结已跳过（旧记忆未改动）');
+  }
+  return parts.join('\n\n').slice(0, SUMMARY_CHAR_LIMIT);
+}
+
+export interface SummarizeParams {
+  apiConfig: ApiConfig;
+  session: ChatSession;
+  character?: Character;
+  cast?: Character[];
+  previousSummary?: SessionSummary | null;
+  messages: ChatMessage[];
+  signal?: AbortSignal;
+}
+
+export async function summarizeSession({
+  apiConfig,
+  session,
+  character,
+  cast = [],
+  previousSummary,
+  messages,
+  signal,
+}: SummarizeParams): Promise<string> {
+  const named = [character?.name, ...cast.map((c) => c.name)].filter(Boolean).join('、');
+  const userContent = [
+    `存档名称：${session.title}`,
+    named ? `已知人物：${named}` : '',
+    '',
+    previousSummary
+      ? `【旧摘要（请合并，不要重复输出一遍旧剧情）】\n${previousSummary.content}`
+      : '（这是本存档第一次总结，没有旧摘要。）',
+    '',
+    `【上次总结之后的新剧情】\n${formatMessages(messages)}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const raw = await requestChatCompletion({
+    apiConfig,
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: userContent },
+    ] as OpenAIMessage[],
+    signal,
+    maxTokens: 1400,
+    temperature: 0.3,
+  });
+  return parseSessionSummary(raw);
+}
+
+/** 本存档摘要 → 提示词段落 */
+export function localMemoryText(summary: SessionSummary | null): string {
+  if (!summary?.content) return '';
+  return (
+    `【本存档长期记忆（已总结前 ${summary.toIndex} 条消息）｜这是已经发生的事实，` +
+    `不要推翻、也不要重新演一遍】\n${summary.content}`
+  );
+}
+
+/** 存档实际绑定的世界观：存档指定优先，否则继承主角的世界书 */
+export function resolvedWorldbookId(session: ChatSession, characters: Character[]): string {
+  if (session.worldbookId) return session.worldbookId;
+  return characters.find((c) => c.id === session.characterId)?.worldbookId || '';
+}
+
+/**
+ * 跨存档共享记忆摘录：优先提取【世界变化】【关键事件】【未解决悬念】，
+ * 避免前排的单个存档配角人设锚点把最重要的世界观事实挤掉。
+ */
+export function extractSharedSummaryExcerpt(
+  content: string,
+  limit = SHARED_SUMMARY_LIMIT
+): string {
+  const prioritySections = ['世界变化', '关键事件', '未解决悬念'];
+  const picked: string[] = [];
+  for (const title of prioritySections) {
+    const re = new RegExp(`【${title}】\\s*([\\s\\S]*?)(?=\\n【|$)`);
+    const m = re.exec(content);
+    const body = m?.[1]?.trim();
+    if (body && body !== '无重要变化') {
+      picked.push(`【${title}】\n${body}`);
+    }
+  }
+  const merged = picked.length > 0 ? picked.join('\n') : content.trim();
+  return merged.slice(0, limit);
+}
+
+/**
+ * 世界观共享记忆 → 提示词段落。
+ * 手写的 chronicle 总是生效；其他存档的摘要只有在世界书开启 shareMemory 后才互相注入，
+ * 按最近活跃排序并限制总预算，避免多存档撑爆上下文窗口。
+ */
+export function worldMemoryText(params: {
+  worldbook?: Worldbook;
+  sessions: ChatSession[];
+  summaries: SessionSummary[];
+  currentSessionId: string;
+  characters: Character[];
+}): string {
+  const { worldbook, sessions, summaries, currentSessionId, characters } = params;
+  if (!worldbook) return '';
+  const parts: string[] = [];
+  if (worldbook.chronicle?.trim()) {
+    parts.push(`【世界观共享记忆｜${worldbook.name}】\n${worldbook.chronicle.trim()}`);
+  }
+  if (worldbook.shareMemory) {
+    const candidates = sessions
+      .filter(
+        (s) => s.id !== currentSessionId && resolvedWorldbookId(s, characters) === worldbook.id
+      )
+      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+
+    let usedChars = 0;
+    let count = 0;
+    for (const session of candidates) {
+      if (count >= SHARED_MAX_SESSIONS || usedChars >= SHARED_TOTAL_BUDGET) break;
+      const latest = latestSummaryOf(summaries, session.id);
+      if (!latest?.shareable || !latest.content) continue;
+      const excerpt = extractSharedSummaryExcerpt(latest.content, SHARED_SUMMARY_LIMIT);
+      if (!excerpt) continue;
+      parts.push(
+        `【同一世界观下另一存档「${session.title}」的共享背景｜当作已发生的既成事实，` +
+          `不要在本存档重演，也不要把该线人物凭空搬来】\n${excerpt}`
+      );
+      usedChars += excerpt.length;
+      count += 1;
+    }
+  }
+  return parts.join('\n\n');
+}

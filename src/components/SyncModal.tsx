@@ -1,0 +1,531 @@
+import React, { useEffect, useState } from 'react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  FileArchive,
+  Link2,
+  Loader2,
+  ShieldCheck,
+  Upload,
+  Wifi,
+} from 'lucide-react';
+import { useAppStore } from '../store/useAppStore';
+import {
+  encodeOfflineSyncCode,
+  summarizeSyncBundle,
+  type SyncBundle,
+  type SyncImportMode,
+} from '../utils/syncBundle';
+import {
+  pingRelay,
+  probeLanRelay,
+  resolveSyncInput,
+  uploadSyncBundle,
+} from '../utils/syncClient';
+import { copyText } from '../utils/clipboard';
+import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui';
+
+export type SyncModalMode = 'export' | 'import';
+
+interface SyncModalProps {
+  open: boolean;
+  initialMode?: SyncModalMode;
+  initialCode?: string;
+  onClose: () => void;
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+export const SyncModal: React.FC<SyncModalProps> = ({
+  open,
+  initialMode = 'export',
+  initialCode = '',
+  onClose,
+}) => {
+  const { apiConfig, updateApiConfig, exportSyncBundle, applySyncBundle } = useAppStore();
+
+  const [mode, setMode] = useState<SyncModalMode>(initialMode);
+  const [relayUrl, setRelayUrl] = useState(apiConfig.syncRelayUrl || '');
+  const [includeImages, setIncludeImages] = useState(true);
+
+  // 导出状态
+  const [exporting, setExporting] = useState(false);
+  const [exportedCode, setExportedCode] = useState('');
+  const [exportedSize, setExportedSize] = useState<number | null>(null);
+  const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+
+  // 导入状态
+  const [importInput, setImportInput] = useState(initialCode);
+  const [resolving, setResolving] = useState(false);
+  const [previewBundle, setPreviewBundle] = useState<SyncBundle | null>(null);
+  const [importMode, setImportMode] = useState<SyncImportMode>('overwrite');
+  const [keepLocalConfig, setKeepLocalConfig] = useState(false);
+
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [doneMsg, setDoneMsg] = useState<string | null>(null);
+
+  // 中转服务连通性 & 局域网自动探测
+  const [pinging, setPinging] = useState(false);
+  const [pingState, setPingState] = useState<{ ok: boolean; detail: string } | null>(null);
+  const [lanInfo, setLanInfo] = useState<{ ok: boolean; lanHosts: string[]; url: string }>({
+    ok: false,
+    lanHosts: [],
+    url: '',
+  });
+  const [usedLanUpload, setUsedLanUpload] = useState(false);
+
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void probeLanRelay().then((info) => {
+      if (alive) setLanInfo(info);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [open]);
+
+  const handleRelayChange = (val: string) => {
+    setRelayUrl(val);
+    updateApiConfig({ syncRelayUrl: val.trim() });
+  };
+
+  const handleCloudExport = async () => {
+    setExporting(true);
+    setErrorMsg(null);
+    setDoneMsg(null);
+    try {
+      const bundle = exportSyncBundle(includeImages);
+      const res = await uploadSyncBundle(bundle, relayUrl);
+      setExportedCode(res.code);
+      setExportedSize(res.sizeBytes);
+      setUsedLanUpload(Boolean(res.usedLanRelay));
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '生成云端同步码失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const handleOfflineExport = async () => {
+    setExporting(true);
+    setErrorMsg(null);
+    setDoneMsg(null);
+    try {
+      const bundle = exportSyncBundle(includeImages);
+      const code = await encodeOfflineSyncCode(bundle);
+      setExportedCode(code);
+      setExportedSize(code.length);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '生成离线压缩码失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const copyWithFeedback = async (text: string, type: 'code' | 'link') => {
+    // 线上是 http，navigator.clipboard 不存在，必须走 execCommand 兜底
+    const ok = await copyText(text);
+    if (ok) {
+      setCopiedType(type);
+      setTimeout(() => setCopiedType(null), 1500);
+    } else {
+      setErrorMsg('复制失败，请手动选中文本复制');
+    }
+  };
+
+  const handleResolveImport = async () => {
+    const raw = importInput.trim();
+    if (!raw) {
+      setErrorMsg('请先输入或粘贴同步码');
+      return;
+    }
+    setResolving(true);
+    setErrorMsg(null);
+    setDoneMsg(null);
+    setPreviewBundle(null);
+    try {
+      const bundle = await resolveSyncInput(raw, relayUrl);
+      setPreviewBundle(bundle);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '解析同步码失败');
+    } finally {
+      setResolving(false);
+    }
+  };
+
+  // 通过 URL ?sync=XXXX 打开时自动尝试解析（支持局域网内置中转免配置直连）
+  useEffect(() => {
+    if (!open || initialMode !== 'import' || !initialCode) return;
+    let cancelled = false;
+    resolveSyncInput(initialCode, relayUrl)
+      .then((bundle) => {
+        if (!cancelled) setPreviewBundle(bundle);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setErrorMsg(err instanceof Error ? err.message : '解析同步码失败');
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, initialMode, initialCode, relayUrl]);
+
+  const handleConfirmImport = () => {
+    if (!previewBundle) return;
+    applySyncBundle(previewBundle, {
+      mode: importMode,
+      keepLocalConfig: importMode === 'merge' ? keepLocalConfig : false,
+    });
+    setDoneMsg('全部设置与剧情已成功导入！');
+    setPreviewBundle(null);
+  };
+
+  const summary = previewBundle ? summarizeSyncBundle(previewBundle) : null;
+  const shareUrl = (() => {
+    if (!exportedCode || !exportedCode.startsWith('SL-') || typeof window === 'undefined') {
+      return '';
+    }
+    let origin = window.location.origin;
+    const host = window.location.hostname;
+    if ((host === 'localhost' || host === '127.0.0.1') && lanInfo.lanHosts.length > 0) {
+      const portPart = window.location.port ? `:${window.location.port}` : '';
+      origin = `${window.location.protocol}//${lanInfo.lanHosts[0]}${portPart}`;
+    }
+    return `${origin}${window.location.pathname}?sync=${encodeURIComponent(exportedCode)}`;
+  })();
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="多端数据互通（设置与剧情同步）"
+      subtitle="支持端到端加密短码跨 APP / Web 一键同步全部设置、角色、世界书与剧情存档"
+      icon={<Cloud className="h-4 w-4 text-accent" />}
+      maxWidthClass="max-w-lg"
+      z={60}
+    >
+      <div className="space-y-4">
+        {/* 模式切换 */}
+        <div className="grid grid-cols-2 gap-2 rounded-xl bg-hover p-1">
+          <button
+            type="button"
+            onClick={() => {
+              setMode('export');
+              setErrorMsg(null);
+              setDoneMsg(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+              mode === 'export' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            导出同步码
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setMode('import');
+              setErrorMsg(null);
+              setDoneMsg(null);
+            }}
+            className={`flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-medium transition ${
+              mode === 'import' ? 'bg-surface text-fg shadow-sm' : 'text-fg-muted hover:text-fg'
+            }`}
+          >
+            <Download className="h-3.5 w-3.5" />
+            导入同步码
+          </button>
+        </div>
+
+        {/* 中转服务地址 */}
+        <Field
+          label="同步中转服务地址"
+          hint={
+            lanInfo.ok
+              ? '留空或点「局域网中转」即可直接同 Wi-Fi 互传（密文仅在本地内存暂存 24 小时）；也支持自建 sync-relay.py 或 Cloudflare Worker。'
+              : '密钥只写在同步码里，中转端只存密文。可用仓库内 server/sync-relay.py（自托管）或 workers/sync-worker.js（Cloudflare）。'
+          }
+          action={
+            <div className="flex items-center gap-1.5">
+              {lanInfo.ok && (
+                <Button
+                  size="xs"
+                  icon={<Wifi className="h-3 w-3" />}
+                  onClick={() => {
+                    handleRelayChange(lanInfo.url);
+                    setPingState({ ok: true, detail: '星语剧场 · 局域网同步中转，保留 1 天' });
+                  }}
+                >
+                  局域网中转
+                </Button>
+              )}
+              <Button
+                size="xs"
+                disabled={pinging || (!relayUrl.trim() && !lanInfo.ok)}
+                onClick={() => {
+                  setPinging(true);
+                  void pingRelay(relayUrl).then((r) => {
+                    setPingState(r);
+                    setPinging(false);
+                  });
+                }}
+              >
+                {pinging ? '检测中…' : '测试连接'}
+              </Button>
+            </div>
+          }
+        >
+          <Input
+            type="url"
+            value={relayUrl}
+            onChange={(e) => {
+              handleRelayChange(e.target.value);
+              setPingState(null);
+            }}
+            placeholder={lanInfo.ok ? '留空则自动使用本机局域网同步中转' : 'https://your-sync-worker.workers.dev'}
+          />
+          {pingState && (
+            <span
+              className={`mt-1 block text-[10px] ${
+                pingState.ok ? 'text-success-fg' : 'text-danger-fg'
+              }`}
+            >
+              {pingState.ok ? `已连通：${pingState.detail}` : `连不上：${pingState.detail}`}
+            </span>
+          )}
+        </Field>
+
+        {errorMsg && <Alert tone="danger">{errorMsg}</Alert>}
+        {doneMsg && <Alert tone="success">{doneMsg}</Alert>}
+
+        {mode === 'export' ? (
+          <div className="space-y-3">
+            <Switch
+              checked={includeImages}
+              onChange={setIncludeImages}
+              label="包含剧情配图"
+              description="关闭后仅同步设置、角色卡、世界书与文字剧情，体积大幅减小（推荐纯文字迁移时关闭）。"
+            />
+
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={
+                  exporting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Cloud className="h-3.5 w-3.5" />
+                  )
+                }
+                disabled={exporting}
+                onClick={() => void handleCloudExport()}
+              >
+                生成云端加密短码
+              </Button>
+              <Button
+                size="sm"
+                icon={<FileArchive className="h-3.5 w-3.5" />}
+                disabled={exporting}
+                onClick={() => void handleOfflineExport()}
+                title="不经过任何服务器，直接把数据压缩成一串长文本码"
+              >
+                生成离线压缩码
+              </Button>
+            </div>
+
+            {exportedCode && (
+              <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
+                <div className="flex items-center justify-between text-[11px] text-fg-muted">
+                  <span className="inline-flex items-center gap-1 text-success-fg">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    {exportedCode.startsWith('SL-')
+                      ? usedLanUpload
+                        ? '已加密暂存至局域网中转（24 小时有效）'
+                        : '已端到端加密上传（7 天有效）'
+                      : '已生成离线压缩码'}
+                  </span>
+                  {exportedSize !== null && <span>{formatBytes(exportedSize)}</span>}
+                </div>
+                <Textarea
+                  rows={exportedCode.length > 120 ? 4 : 2}
+                  readOnly
+                  value={exportedCode}
+                  className="font-mono text-xs"
+                  onFocus={(e) => e.currentTarget.select()}
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    icon={
+                      copiedType === 'code' ? (
+                        <Check className="h-3.5 w-3.5" />
+                      ) : (
+                        <Copy className="h-3.5 w-3.5" />
+                      )
+                    }
+                    onClick={() => void copyWithFeedback(exportedCode, 'code')}
+                  >
+                    {copiedType === 'code' ? '已复制' : '复制同步码'}
+                  </Button>
+                  {shareUrl && (
+                    <Button
+                      size="xs"
+                      icon={
+                        copiedType === 'link' ? (
+                          <Check className="h-3.5 w-3.5" />
+                        ) : (
+                          <Link2 className="h-3.5 w-3.5" />
+                        )
+                      }
+                      onClick={() => void copyWithFeedback(shareUrl, 'link')}
+                    >
+                      {copiedType === 'link' ? '已复制链接' : '复制直达链接'}
+                    </Button>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <Field label="粘贴同步码 / 直达链接 / 离线压缩码">
+              <Textarea
+                rows={3}
+                value={importInput}
+                onChange={(e) => {
+                  setImportInput(e.target.value);
+                  setPreviewBundle(null);
+                }}
+                placeholder="支持 SL-XXXX.YYYY 短码、包含 ?sync= 的链接、SL1:... 离线码或 JSON"
+                className="font-mono text-xs"
+              />
+            </Field>
+
+            <Button
+              variant="primary"
+              size="sm"
+              icon={
+                resolving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Download className="h-3.5 w-3.5" />
+                )
+              }
+              disabled={resolving || !importInput.trim()}
+              onClick={() => void handleResolveImport()}
+            >
+              {resolving ? '正在拉取并解密…' : '解析并预览内容'}
+            </Button>
+
+            {summary && previewBundle && (
+              <div className="space-y-3 rounded-xl border border-line-strong bg-surface p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-fg">将要导入的数据内容</span>
+                  <Badge tone="neutral">
+                    {summary.includesImages ? `含 ${summary.images} 张配图` : '不含配图'}
+                  </Badge>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.characters}</div>
+                    <div className="text-fg-muted">角色卡</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.worldbooks}</div>
+                    <div className="text-fg-muted">世界书</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.personas}</div>
+                    <div className="text-fg-muted">面具</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.sessions}</div>
+                    <div className="text-fg-muted">剧情存档</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.messages}</div>
+                    <div className="text-fg-muted">对话消息</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{summary.summaries}</div>
+                    <div className="text-fg-muted">长期记忆</div>
+                  </div>
+                </div>
+
+                {summary.isLocalApi && (
+                  <Alert tone="warn">
+                    原设备使用的是本地模型地址（<code>{summary.apiBaseUrl}</code>
+                    ）。如果当前是手机端或另一台设备，导入后请按需改为局域网 IP 或云端 API。
+                  </Alert>
+                )}
+
+                <div className="space-y-2 border-t border-line pt-2.5">
+                  <div className="text-xs font-medium text-fg">导入方式</div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('overwrite')}
+                      className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                        importMode === 'overwrite'
+                          ? 'border-accent bg-accent/10 text-fg'
+                          : 'border-line text-fg-muted hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="font-medium">全量覆盖（新设备引继）</div>
+                      <div className="mt-0.5 text-[10px] opacity-80">
+                        用同步包完整替换本机设置与剧情
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setImportMode('merge')}
+                      className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                        importMode === 'merge'
+                          ? 'border-accent bg-accent/10 text-fg'
+                          : 'border-line text-fg-muted hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="font-medium">智能合并（双端同步）</div>
+                      <div className="mt-0.5 text-[10px] opacity-80">
+                        按 ID 合并，有分歧的存档自动保留副本
+                      </div>
+                    </button>
+                  </div>
+
+                  {importMode === 'merge' && (
+                    <Switch
+                      checked={keepLocalConfig}
+                      onChange={setKeepLocalConfig}
+                      label="保留本机 API 与生图/语音设置"
+                      description="适合电脑用本地模型、手机用云端接口的多端日常同步。"
+                    />
+                  )}
+                </div>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button size="sm" onClick={() => setPreviewBundle(null)}>
+                    取消
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={handleConfirmImport}>
+                    确认导入
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </Modal>
+  );
+};

@@ -1,0 +1,17 @@
+{
+  "name": "星语剧场 · AI 角色扮演与世界观互动",
+  "short_name": "星语剧场",
+  "description": "可自定义世界观、角色卡与身份面具的 AI 沉浸式角色扮演 PWA 应用",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0d0f14",
+  "theme_color": "#151822",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

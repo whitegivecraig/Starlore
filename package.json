@@ -1,0 +1,41 @@
+{
+  "name": "textai",
+  "private": true,
+  "version": "0.2.0",
+  "description": "星语剧场（Starlore）— 纯前端、本地优先的多角色 AI 互动剧场与角色扮演应用",
+  "license": "MIT",
+  "homepage": "https://github.com/whitegivecraig/textai#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/whitegivecraig/textai.git"
+  },
+  "bugs": {
+    "url": "https://github.com/whitegivecraig/textai/issues"
+  },
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "lint": "oxlint",
+    "preview": "vite preview",
+    "test": "node --test tests/*.test.ts",
+    "tauri": "tauri"
+  },
+  "dependencies": {
+    "@tailwindcss/vite": "^4.3.5",
+    "lucide-react": "^1.88.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.0",
+    "oxlint": "^1.94.0",
+    "typescript": "~7.0.2",
+    "vite": "^8.4.0"
+  }
+}

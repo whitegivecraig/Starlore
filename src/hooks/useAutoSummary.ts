@@ -1,0 +1,151 @@
+import { useEffect, useRef, useState } from 'react';
+import { useAppStore } from '../store/useAppStore';
+import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock';
+import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory';
+
+interface AutoSummaryOptions {
+  isStreaming: boolean;
+  paused: boolean;
+  demoMode: boolean;
+  input: string;
+}
+
+/** 达到阈值后再安静这么久才总结，避免和刚结束的生成抢模型 */
+const QUIET_MS = 5000;
+/** 自动总结失败后同一存档冷却 60 秒，避免每 5 秒轮询重复轰炸模型 */
+const FAILURE_COOLDOWN_MS = 60_000;
+
+/**
+ * 长剧情自动总结：
+ * 距上次总结攒够 N 条新消息、且用户没在打字/生成/设置里时，
+ * 让模型把旧摘要与新剧情合并成一份长期记忆，防止人设漂移和早期剧情丢失。
+ */
+export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSummaryOptions) {
+  const store = useAppStore();
+  const [noticeState, setNoticeState] = useState<{ sessionId: string; text: string } | null>(null);
+  const [summarizingId, setSummarizingId] = useState<string | null>(null);
+  const summaryNotice = noticeState?.sessionId === store.activeSession.id ? noticeState.text : null;
+
+  const enabled =
+    store.apiConfig.autoSummary !== false &&
+    !demoMode &&
+    (!!store.apiConfig.model.trim() || !!store.apiConfig.apiKey.trim());
+  const threshold = Math.min(120, Math.max(8, store.apiConfig.autoSummaryMessages ?? 30));
+
+  const latest = useRef({ ...store, isStreaming, paused, demoMode, input });
+  useEffect(() => {
+    latest.current = { ...store, isStreaming, paused, demoMode, input };
+  });
+
+  const activityAt = useRef(0);
+  useEffect(() => {
+    activityAt.current = Date.now();
+  }, [
+    store.activeSession.id,
+    store.activeSession.messages.length,
+    store.activeSession.updatedAt,
+    isStreaming,
+    paused,
+    input,
+  ]);
+
+  const busy = useRef(false);
+  const controllerRef = useRef<AbortController | null>(null);
+  const failure = useRef<{ sessionId: string; at: number } | null>(null);
+
+  useEffect(() => {
+    return () => controllerRef.current?.abort();
+  }, []);
+  useEffect(() => {
+    // 换存档时放弃在途总结：绝不把 A 存档的剧情写进 B 存档的记忆
+    controllerRef.current?.abort();
+    failure.current = null;
+  }, [store.activeSession.id]);
+  useEffect(() => {
+    if (!noticeState) return;
+    const timer = window.setTimeout(() => setNoticeState(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [noticeState]);
+
+  useEffect(() => {
+    if (!enabled) return;
+    const check = async () => {
+      const s = latest.current;
+      if (
+        busy.current ||
+        s.isStreaming ||
+        s.paused ||
+        s.input.trim() ||
+        document.visibilityState === 'hidden'
+      ) {
+        return;
+      }
+      const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
+      if (quietMs < QUIET_MS) return;
+
+      const session = s.activeSession;
+      const failed = failure.current;
+      if (failed && failed.sessionId === session.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS) {
+        return;
+      }
+      const stats = pendingSummaryStats(session, s.summaries);
+      // 导入长剧情或从深层历史派生分支且尚无摘要时，提前到 12 条即生成初始前情提要
+      const effectiveThreshold = !stats.latest ? Math.min(threshold, 12) : threshold;
+      if (stats.count < effectiveThreshold) return;
+      if (!tryAcquireAutoTask('session-summary')) return;
+
+      const main = s.characters.find((c) => c.id === session.characterId);
+      const cast = (session.castIds ?? [])
+        .map((id) => s.characters.find((c) => c.id === id))
+        .filter((c): c is NonNullable<typeof c> => !!c && c.id !== main?.id);
+      busy.current = true;
+      setSummarizingId(session.id);
+      const controller = new AbortController();
+      controllerRef.current = controller;
+      try {
+        const content = await summarizeSession({
+          apiConfig: s.apiConfig,
+          session,
+          character: main,
+          cast,
+          previousSummary: stats.latest,
+          messages: stats.messages,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || latest.current.activeSession.id !== session.id) return;
+        s.addSummary({
+          sessionId: session.id,
+          fromIndex: stats.fromIndex,
+          toIndex: stats.toIndex,
+          messageCount: stats.toIndex,
+          content,
+          source: 'auto',
+          shareable: true,
+        });
+        failure.current = null;
+        setNoticeState({
+          sessionId: session.id,
+          text: `已自动总结最近 ${stats.count} 条新剧情，长期记忆已更新`,
+        });
+      } catch (err) {
+        if ((err as Error)?.name !== 'AbortError') {
+          failure.current = { sessionId: session.id, at: Date.now() };
+        }
+        // 自动总结失败不打断聊天：冷却 60 秒后再试
+      } finally {
+        busy.current = false;
+        releaseAutoTask('session-summary');
+        setSummarizingId(null);
+        controllerRef.current = null;
+      }
+    };
+    const timer = window.setInterval(() => void check(), 5000);
+    return () => window.clearInterval(timer);
+  }, [enabled, threshold]);
+
+  return {
+    summaryNotice,
+    dismissSummaryNotice: () => setNoticeState(null),
+    summarizingId,
+  };
+}

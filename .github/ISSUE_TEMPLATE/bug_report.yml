@@ -1,0 +1,44 @@
+name: Bug 报告
+description: 反馈在使用星语剧场时遇到的异常、界面问题或兼容问题
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 运行形态
+      options:
+        - Web 网页版（本地 dev / 个人站）
+        - Windows 桌面端（EXE / MSI）
+        - Android 手机端（APK）
+    validations:
+      required: true
+  - type: input
+    id: model
+    attributes:
+      label: 使用的模型与接口类型
+      placeholder: 例如：LM Studio (Qwen2.5-14B) / DeepSeek API / 硅基流动 / OpenRouter
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 清晰描述发生了什么，以及你原本期望看到什么表现。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. 打开 ...
+        2. 点击 ...
+        3. 出现报错 ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 报错信息或截图（可选）
+      description: 如有浏览器控制台报错或页面提示，请粘贴到这里（注意隐藏你的 API Key）。

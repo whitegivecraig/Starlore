@@ -1,0 +1,345 @@
+/* 只扫描 app 源码：项目根目录里可能有浏览器调试缓存（.tmp-cdp2，几百 MB），
+   自动扫描会把它们当文本读进内存，导致构建卡死/爆内存。 */
+@import "tailwindcss" source(none);
+@source "../index.html";
+@source "./**/*.{ts,tsx}";
+
+/* ──────────────────────────────────────────────────────────────
+   设计令牌（Design Tokens）
+   所有界面颜色都从这里取，组件里不再写死 #hex。
+   切换主题 = 改 <html data-theme>，令牌随之整套替换。
+   ────────────────────────────────────────────────────────────── */
+
+:root {
+  /* 层级：app 页面底 → surface 主容器 → raised 卡片/顶底栏 → inset 输入框内壁 */
+  --bg-app: #07080d;
+  --bg-surface: #0e1018;
+  --bg-raised: #161926;
+  --bg-inset: #0a0c13;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-overlay: rgba(4, 5, 10, 0.72);
+
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+
+  --fg: #e9ebf4;
+  --fg-muted: #a3abbf;
+  --fg-subtle: #6e7689;
+
+  /* 品牌强调色：星夜紫 */
+  --accent: #7b6cf6;
+  --accent-hover: #9285ff;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(123, 108, 246, 0.16);
+  --accent-line: rgba(123, 108, 246, 0.42);
+
+  /* 语义色：每套给 基色 / 底 / 描边 / 文字 四档 */
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --success-line: rgba(52, 211, 153, 0.28);
+  --success-fg: #a7f3d0;
+
+  --warn: #fbbf24;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --warn-line: rgba(251, 191, 36, 0.28);
+  --warn-fg: #fde3a1;
+
+  --danger: #fb7185;
+  --danger-soft: rgba(251, 113, 133, 0.14);
+  --danger-line: rgba(251, 113, 133, 0.3);
+  --danger-fg: #fecdd3;
+
+  --info: #38bdf8;
+  --info-soft: rgba(56, 189, 248, 0.12);
+  --info-line: rgba(56, 189, 248, 0.28);
+  --info-fg: #bae6fd;
+
+  /* AI 扮演的配角/面具 */
+  --cast: #2dd4bf;
+  --cast-soft: rgba(45, 212, 191, 0.12);
+  --cast-line: rgba(45, 212, 191, 0.3);
+  --cast-fg: #99f6e4;
+
+  /* 生图 / 立绘 */
+  --art: #e879f9;
+  --art-soft: rgba(232, 121, 249, 0.14);
+  --art-line: rgba(232, 121, 249, 0.3);
+  --art-fg: #f5d0fe;
+
+  /* 气泡 */
+  --bubble-user: linear-gradient(135deg, #6f5ef0 0%, #8a5cf0 100%);
+  --bubble-user-fg: #ffffff;
+  --bubble-other: rgba(82, 92, 118, 0.62);
+  --bubble-other-fg: #eef0f7;
+  --bubble-ai: #181c2b;
+  --bubble-ai-fg: #e4e7f1;
+  --bubble-ai-line: rgba(255, 255, 255, 0.07);
+  --bubble-cast: rgba(45, 212, 191, 0.1);
+  --bubble-cast-fg: #dff7f3;
+  --bubble-cast-line: rgba(45, 212, 191, 0.28);
+  --bubble-directive: rgba(52, 211, 153, 0.16);
+  --bubble-directive-fg: #e6fff5;
+  --bubble-directive-line: rgba(52, 211, 153, 0.32);
+
+  /* 正文里的旁白（*动作*）与对白 */
+  --prose-action: #fcd9a0;
+  --prose-speech: #ffffff;
+
+  --shadow-soft: 0 10px 30px -12px rgba(0, 0, 0, 0.6);
+  --shadow-pop: 0 18px 48px -12px rgba(0, 0, 0, 0.72);
+
+  --radius-card: 1rem;
+  --radius-control: 0.625rem;
+
+  color-scheme: dark;
+}
+
+/* 浅色「晨雾」：白天看不刺眼 */
+[data-theme='light'] {
+  --bg-app: #f1efe9;
+  --bg-surface: #faf9f5;
+  --bg-raised: #ffffff;
+  --bg-inset: #f0eee8;
+  --bg-hover: rgba(28, 32, 48, 0.05);
+  --bg-overlay: rgba(28, 30, 40, 0.42);
+
+  --line: rgba(28, 32, 48, 0.1);
+  --line-strong: rgba(28, 32, 48, 0.2);
+
+  --fg: #1c2030;
+  --fg-muted: #565e73;
+  --fg-subtle: #878ea1;
+
+  --accent: #5a49d8;
+  --accent-hover: #4a3ac6;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(90, 73, 216, 0.1);
+  --accent-line: rgba(90, 73, 216, 0.34);
+
+  --success: #059669;
+  --success-soft: rgba(5, 150, 105, 0.1);
+  --success-line: rgba(5, 150, 105, 0.28);
+  --success-fg: #056a4b;
+
+  --warn: #b4690e;
+  --warn-soft: rgba(180, 105, 14, 0.1);
+  --warn-line: rgba(180, 105, 14, 0.28);
+  --warn-fg: #8a4d06;
+
+  --danger: #d92d4a;
+  --danger-soft: rgba(217, 45, 74, 0.09);
+  --danger-line: rgba(217, 45, 74, 0.26);
+  --danger-fg: #b4233d;
+
+  --info: #0b6fae;
+  --info-soft: rgba(11, 111, 174, 0.1);
+  --info-line: rgba(11, 111, 174, 0.26);
+  --info-fg: #0a5b8c;
+
+  --cast: #0d7f77;
+  --cast-soft: rgba(13, 127, 119, 0.1);
+  --cast-line: rgba(13, 127, 119, 0.28);
+  --cast-fg: #0a655f;
+
+  --art: #a21caf;
+  --art-soft: rgba(162, 28, 175, 0.1);
+  --art-line: rgba(162, 28, 175, 0.28);
+  --art-fg: #86198f;
+
+  --bubble-user: linear-gradient(135deg, #5a49d8 0%, #7a4fd6 100%);
+  --bubble-user-fg: #ffffff;
+  --bubble-other: #dfe2ea;
+  --bubble-other-fg: #23283a;
+  --bubble-ai: #ffffff;
+  --bubble-ai-fg: #222637;
+  --bubble-ai-line: rgba(28, 32, 48, 0.1);
+  --bubble-cast: rgba(13, 127, 119, 0.08);
+  --bubble-cast-fg: #1d2b33;
+  --bubble-cast-line: rgba(13, 127, 119, 0.26);
+  --bubble-directive: rgba(5, 150, 105, 0.1);
+  --bubble-directive-fg: #16382c;
+  --bubble-directive-line: rgba(5, 150, 105, 0.28);
+
+  --prose-action: #96590a;
+  --prose-speech: #10131f;
+
+  --shadow-soft: 0 10px 28px -14px rgba(30, 34, 50, 0.24);
+  --shadow-pop: 0 20px 48px -14px rgba(30, 34, 50, 0.3);
+
+  color-scheme: light;
+}
+
+/* 把令牌接进 Tailwind：bg-surface / text-fg-muted / border-line 这类类名直接可用 */
+@theme inline {
+  --color-app: var(--bg-app);
+  --color-surface: var(--bg-surface);
+  --color-raised: var(--bg-raised);
+  --color-inset: var(--bg-inset);
+  --color-hover: var(--bg-hover);
+  --color-overlay: var(--bg-overlay);
+
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-accent-line: var(--accent-line);
+
+  --color-success: var(--success);
+  --color-success-soft: var(--success-soft);
+  --color-success-line: var(--success-line);
+  --color-success-fg: var(--success-fg);
+
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-warn-line: var(--warn-line);
+  --color-warn-fg: var(--warn-fg);
+
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-line: var(--danger-line);
+  --color-danger-fg: var(--danger-fg);
+
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-line: var(--info-line);
+  --color-info-fg: var(--info-fg);
+
+  --color-cast: var(--cast);
+  --color-cast-soft: var(--cast-soft);
+  --color-cast-line: var(--cast-line);
+  --color-cast-fg: var(--cast-fg);
+
+  --color-art: var(--art);
+  --color-art-soft: var(--art-soft);
+  --color-art-line: var(--art-line);
+  --color-art-fg: var(--art-fg);
+
+  --shadow-soft: var(--shadow-soft);
+  --shadow-pop: var(--shadow-pop);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    background-color: var(--bg-app);
+    color: var(--fg);
+    -webkit-tap-highlight-color: transparent;
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'PingFang SC',
+      'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+    font-feature-settings: 'cv02', 'cv03', 'cv04';
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--fg);
+  }
+
+  /* 键盘用户能看到焦点环，鼠标点击不打扰 */
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+/* 细滚动条：不抢内容的注意力 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--fg-subtle);
+}
+
+/* ── 复用样式：气泡与卡片 ─────────────────────────────────── */
+
+.bubble {
+  max-width: min(92%, 46rem);
+  border-radius: 1.125rem;
+  padding: 0.625rem 0.875rem;
+  line-height: 1.7;
+  transition: box-shadow 0.2s ease;
+}
+
+.bubble-user {
+  background: var(--bubble-user);
+  color: var(--bubble-user-fg);
+  border-top-right-radius: 0.3rem;
+  box-shadow: var(--shadow-soft);
+}
+
+.bubble-other {
+  background: var(--bubble-other);
+  color: var(--bubble-other-fg);
+  border-top-right-radius: 0.3rem;
+}
+
+.bubble-ai {
+  background: var(--bubble-ai);
+  color: var(--bubble-ai-fg);
+  border: 1px solid var(--bubble-ai-line);
+  border-top-left-radius: 0.3rem;
+}
+
+.bubble-cast {
+  background: var(--bubble-cast);
+  color: var(--bubble-cast-fg);
+  border: 1px solid var(--bubble-cast-line);
+  border-top-left-radius: 0.3rem;
+}
+
+.bubble-directive {
+  background: var(--bubble-directive);
+  color: var(--bubble-directive-fg);
+  border: 1px solid var(--bubble-directive-line);
+  border-top-right-radius: 0.3rem;
+}
+
+.card {
+  background: var(--bg-raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-card);
+}
+
+/* 新消息进场：轻微上浮，避免流式输出时内容跳动 */
+@keyframes msg-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.animate-msg-in {
+  animation: msg-in 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-msg-in {
+    animation: none;
+  }
+}

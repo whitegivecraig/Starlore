@@ -1,0 +1,500 @@
+import React, { useRef, useState } from 'react';
+import { BookOpen, Plus, Save, Trash2, Upload } from 'lucide-react';
+import { useAppStore } from '../../store/useAppStore';
+import { uid } from '../../utils/id';
+import { Alert, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui';
+import { parseImportText, readImportFile } from '../../utils/importAssets';
+import type { Worldbook, WorldbookEntry } from '../../types';
+
+export const WorldbooksPanel: React.FC = () => {
+  const { worldbooks, upsertWorldbook, deleteWorldbook, importWorldbooks } = useAppStore();
+  const [editing, setEditing] = useState<Worldbook | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const startNew = () => {
+    setEditing({
+      id: uid('wb'),
+      name: '新世界观',
+      description: '',
+      globalLore: '',
+      entries: [],
+    });
+  };
+
+  const addEntry = () => {
+    if (!editing) return;
+    const newEntry: WorldbookEntry = {
+      id: uid('wbe'),
+      title: '新设定条目',
+      keywords: [],
+      alwaysActive: false,
+      enabled: true,
+      content: '',
+    };
+    setEditing({ ...editing, entries: [...editing.entries, newEntry] });
+  };
+
+  const updateEntry = (entryId: string, patch: Partial<WorldbookEntry>) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      entries: editing.entries.map((e) => (e.id === entryId ? { ...e, ...patch } : e)),
+    });
+  };
+
+  const removeEntry = (entryId: string) => {
+    if (!editing) return;
+    setEditing({
+      ...editing,
+      entries: editing.entries.filter((e) => e.id !== entryId),
+    });
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setNotice(null);
+    setError(null);
+    try {
+      const parsed = parseImportText(await readImportFile(file), file.name);
+      if (parsed.worldbooks.length === 0) {
+        setError(
+          parsed.warnings.join('；') || '没有在这个文件里找到世界书（支持世界书 JSON 或整包备份 JSON）'
+        );
+        return;
+      }
+      const { added, renamed } = importWorldbooks(parsed.worldbooks);
+      setNotice(
+        `已导入 ${added} 本世界书${renamed > 0 ? `，${renamed} 个重名已自动加后缀` : ''}`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '导入世界书失败');
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editing || !editing.name.trim()) return;
+    upsertWorldbook(editing);
+    setEditing(null);
+  };
+
+  if (editing) {
+    return (
+      <form onSubmit={handleSave} className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold text-fg">编辑世界观 / 世界书</h3>
+          <Button variant="ghost" size="xs" onClick={() => setEditing(null)}>
+            返回列表
+          </Button>
+        </div>
+
+        <Field label="世界观名称 *">
+          <Input
+            required
+            type="text"
+            value={editing.name}
+            onChange={(e) => setEditing({ ...editing, name: e.target.value })}
+          />
+        </Field>
+
+        <Field label="简介">
+          <Input
+            type="text"
+            value={editing.description}
+            onChange={(e) => setEditing({ ...editing, description: e.target.value })}
+          />
+        </Field>
+
+        <Field label="世界观总纲（对话时始终注入给 AI）">
+          <Textarea
+            rows={4}
+            value={editing.globalLore}
+            onChange={(e) => setEditing({ ...editing, globalLore: e.target.value })}
+            placeholder="描述时代背景、地理环境、社会规则、科技/魔法体系等..."
+          />
+        </Field>
+
+        <div className="space-y-2 border-t border-line pt-2">
+          <div className="text-xs font-medium text-fg">跨存档记忆</div>
+          <Switch
+            checked={editing.shareMemory === true}
+            onChange={(checked) => setEditing({ ...editing, shareMemory: checked })}
+            label="同一世界观下的存档互相传递剧情摘要"
+            description="开启后，绑定本书的其他存档的长期摘要会注入本存档提示词；可在「剧情记忆」里单独关闭某条摘要的共享。"
+          />
+          <Field
+            label="世界观共享记忆（始终注入）"
+            hint="世界观级长期事实，所有绑定本书的存档都会看到；与自动生成的剧情摘要互不覆盖。"
+          >
+            <Textarea
+              rows={3}
+              value={editing.chronicle ?? ''}
+              onChange={(e) => setEditing({ ...editing, chronicle: e.target.value })}
+              placeholder="例如：北岸同盟与星港的停火协议不可推翻。"
+            />
+          </Field>
+        </div>
+
+        <div className="space-y-2 border-t border-line pt-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-fg">关键词设定条目（Lorebook）</span>
+            <Button
+              size="xs"
+              variant="warn"
+              icon={<Plus className="h-3.5 w-3.5" />}
+              onClick={addEntry}
+            >
+              添加条目
+            </Button>
+          </div>
+
+          {editing.entries.length === 0 && (
+            <EmptyState
+              icon={<BookOpen className="h-5 w-5" />}
+              title="还没有条目"
+              hint="点上方「添加条目」可以设置按关键词触发的地点、物品或人物设定。"
+            />
+          )}
+
+          {editing.entries.map((entry) => (
+            <div key={entry.id} className="space-y-2 rounded-xl border border-line bg-raised p-2.5">
+              <div className="flex items-center gap-2">
+                <Input
+                  type="text"
+                  value={entry.title}
+                  onChange={(e) => updateEntry(entry.id, { title: e.target.value })}
+                  placeholder="条目标题"
+                  className="flex-1 py-1.5"
+                />
+                <label className="flex shrink-0 items-center gap-1 text-[11px] text-fg-muted">
+                  <input
+                    type="checkbox"
+                    checked={entry.alwaysActive}
+                    onChange={(e) => updateEntry(entry.id, { alwaysActive: e.target.checked })}
+                    className="accent-accent"
+                  />
+                  常驻
+                </label>
+                <label className="flex shrink-0 items-center gap-1 text-[11px] text-fg-muted">
+                  <input
+                    type="checkbox"
+                    checked={entry.enabled}
+                    onChange={(e) => updateEntry(entry.id, { enabled: e.target.checked })}
+                    className="accent-accent"
+                  />
+                  启用
+                </label>
+                <IconButton size="icon-sm" label="删除条目" onClick={() => removeEntry(entry.id)}>
+                  <Trash2 className="h-3.5 w-3.5" />
+                </IconButton>
+              </div>
+
+              {!entry.alwaysActive && (
+                <div className="space-y-1.5">
+                  <Input
+                    type="text"
+                    value={entry.keywords.join(', ')}
+                    onChange={(e) =>
+                      updateEntry(entry.id, {
+                        keywords: e.target.value
+                          .split(/[,，]/)
+                          .map((s) => s.trim())
+                          .filter(Boolean),
+                      })
+                    }
+                    placeholder="主触发关键词，逗号分隔；也可以写 /正则/i（例如：酒馆, /吧台|柜台/）"
+                    className="py-1.5"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={entry.logicMode ?? 'and_any'}
+                      onChange={(e) =>
+                        updateEntry(entry.id, {
+                          logicMode: e.target.value as typeof entry.logicMode,
+                        })
+                      }
+                      aria-label="主次关键词逻辑门"
+                      className="rounded-lg border border-line bg-surface px-2 py-1 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                    >
+                      <option value="and_any">AND ANY（含任一）</option>
+                      <option value="and_all">AND ALL（全含）</option>
+                      <option value="not_any">NOT ANY（不含任一）</option>
+                      <option value="not_all">NOT ALL（不全含）</option>
+                    </select>
+                    <Input
+                      type="text"
+                      value={(entry.secondaryKeywords ?? []).join(', ')}
+                      onChange={(e) =>
+                        updateEntry(entry.id, {
+                          secondaryKeywords: e.target.value
+                            .split(/[,，]/)
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      placeholder="次要关键词（可选，配合左侧逻辑门）"
+                      className="flex-1 py-1 text-xs"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[11px] text-fg-muted">
+                {!entry.alwaysActive && (
+                  <label className="flex items-center gap-1" title="关键词按正则解释，可写 /pattern/flags">
+                    <input
+                      type="checkbox"
+                      checked={entry.useRegex === true}
+                      onChange={(e) => updateEntry(entry.id, { useRegex: e.target.checked })}
+                      className="accent-accent"
+                    />
+                    正则
+                  </label>
+                )}
+                <label className="flex items-center gap-1" title="只看最近几条消息，0 表示扫全部历史">
+                  扫描
+                  <Input
+                    type="number"
+                    min={0}
+                    max={99}
+                    value={entry.scanDepth ?? 0}
+                    onChange={(e) =>
+                      updateEntry(entry.id, { scanDepth: Math.max(0, Number(e.target.value) || 0) })
+                    }
+                    className="max-w-12 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1" title="数字小的先注入">
+                  顺序
+                  <Input
+                    type="number"
+                    value={entry.order ?? 100}
+                    onChange={(e) => updateEntry(entry.id, { order: Number(e.target.value) || 0 })}
+                    className="max-w-12 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                </label>
+                <label className="flex items-center gap-1" title="命中概率 0~100，同一条消息结果稳定">
+                  概率
+                  <Input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={entry.probability ?? 100}
+                    onChange={(e) =>
+                      updateEntry(entry.id, {
+                        probability: Math.max(0, Math.min(100, Number(e.target.value) || 0)),
+                      })
+                    }
+                    className="max-w-12 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                  />
+                </label>
+                {!entry.alwaysActive && (
+                  <>
+                    <label className="flex items-center gap-1" title="粘滞回合：触发后持续生效的轮数（0=不粘滞）">
+                      粘滞
+                      <Input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={entry.sticky ?? 0}
+                        onChange={(e) =>
+                          updateEntry(entry.id, { sticky: Math.max(0, Number(e.target.value) || 0) || undefined })
+                        }
+                        className="max-w-11 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1" title="冷却回合：失效后多少轮内不再触发">
+                      冷却
+                      <Input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={entry.cooldown ?? 0}
+                        onChange={(e) =>
+                          updateEntry(entry.id, { cooldown: Math.max(0, Number(e.target.value) || 0) || undefined })
+                        }
+                        className="max-w-11 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                    </label>
+                    <label className="flex items-center gap-1" title="延迟回合：对话消息达到 N 条后才允许触发">
+                      延迟
+                      <Input
+                        type="number"
+                        min={0}
+                        max={999}
+                        value={entry.delay ?? 0}
+                        onChange={(e) =>
+                          updateEntry(entry.id, { delay: Math.max(0, Number(e.target.value) || 0) || undefined })
+                        }
+                        className="max-w-11 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                    </label>
+                  </>
+                )}
+                <label className="flex items-center gap-1" title="这条命中后，允许它的内容再触发其他条目">
+                  <input
+                    type="checkbox"
+                    checked={entry.recursive === true}
+                    onChange={(e) => updateEntry(entry.id, { recursive: e.target.checked })}
+                    className="accent-accent"
+                  />
+                  递归
+                </label>
+                <label className="flex items-center gap-1" title="注入位置：系统提示词，或按 @D 深度插进最近对话">
+                  位置
+                  <select
+                    value={entry.position ?? 'default'}
+                    onChange={(e) =>
+                      updateEntry(entry.id, {
+                        position: e.target.value as typeof entry.position,
+                      })
+                    }
+                    className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                  >
+                    <option value="default">系统提示</option>
+                    <option value="at_depth">@D 深度</option>
+                  </select>
+                </label>
+                {entry.position === 'at_depth' && (
+                  <>
+                    <label className="flex items-center gap-1" title="插在倒数第几条消息之前（0=最新消息之后）">
+                      @D
+                      <Input
+                        type="number"
+                        min={0}
+                        max={99}
+                        value={entry.depth ?? 4}
+                        onChange={(e) =>
+                          updateEntry(entry.id, { depth: Math.max(0, Number(e.target.value) || 0) })
+                        }
+                        className="max-w-11 px-1 py-1 text-center tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                      />
+                    </label>
+                    <select
+                      value={entry.role ?? 'system'}
+                      onChange={(e) =>
+                        updateEntry(entry.id, {
+                          role: e.target.value as typeof entry.role,
+                        })
+                      }
+                      aria-label="@D 注入角色"
+                      className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                    >
+                      <option value="system">System</option>
+                      <option value="user">User</option>
+                      <option value="assistant">Assistant</option>
+                    </select>
+                  </>
+                )}
+              </div>
+
+              <Textarea
+                rows={2}
+                value={entry.content}
+                onChange={(e) => updateEntry(entry.id, { content: e.target.value })}
+                placeholder="当关键词出现时，自动注入给 AI 的背景设定..."
+                className="py-1.5"
+              />
+            </div>
+          ))}
+        </div>
+
+        <div className="flex justify-end gap-2 pt-2">
+          <Button size="md" onClick={() => setEditing(null)}>
+            取消
+          </Button>
+          <Button type="submit" variant="primary" size="md" icon={<Save className="h-3.5 w-3.5" />}>
+            保存世界观
+          </Button>
+        </div>
+      </form>
+    );
+  }
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
+          支持全局世界观总纲 + 关键词动态触发条目（Lorebook）
+        </p>
+        <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+          <input
+            ref={importInputRef}
+            type="file"
+            accept=".json,application/json"
+            onChange={(e) => void handleImportFile(e)}
+            className="hidden"
+          />
+          <Button
+            size="sm"
+            icon={<Upload className="h-3.5 w-3.5" />}
+            onClick={() => importInputRef.current?.click()}
+            title="导入世界书 JSON（单本 / 数组 / 整包备份）"
+          >
+            导入
+          </Button>
+          <Button
+            variant="primary"
+            size="sm"
+            icon={<Plus className="h-3.5 w-3.5" />}
+            onClick={startNew}
+          >
+            新建世界观
+          </Button>
+        </div>
+      </div>
+
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <div className="space-y-2">
+        {worldbooks.length === 0 && (
+          <EmptyState
+            icon={<BookOpen className="h-5 w-5" />}
+            title="还没有世界观"
+            hint="新建一个，把时代背景、地理、规则写进总纲，再按关键词补充细节。"
+          />
+        )}
+        {worldbooks.map((w) => (
+          <div
+            key={w.id}
+            className="flex items-center justify-between gap-3 rounded-xl border border-line bg-raised p-3 transition-colors hover:border-line-strong"
+          >
+            <div
+              onClick={() => setEditing(w)}
+              role="button"
+              tabIndex={0}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  setEditing(w);
+                }
+              }}
+              className="min-w-0 flex-1 cursor-pointer"
+            >
+              <div className="truncate text-sm font-medium text-fg">
+                {w.name}
+                <span className="ml-1.5 text-[11px] font-normal text-warn-fg">
+                  ({w.entries.length} 条目)
+                </span>
+                {w.shareMemory && (
+                  <span className="ml-1.5 text-[11px] font-normal text-info-fg">共享记忆</span>
+                )}
+              </div>
+              <div className="mt-0.5 truncate text-xs text-fg-muted">
+                {w.description || w.globalLore || '点击编辑世界观设定'}
+              </div>
+            </div>
+            <IconButton label="删除世界观" onClick={() => deleteWorldbook(w.id)}>
+              <Trash2 className="h-4 w-4" />
+            </IconButton>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+};

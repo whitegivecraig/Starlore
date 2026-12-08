@@ -1,0 +1,259 @@
+import type { Worldbook, WorldbookEntry } from '../types';
+
+/**
+ * 世界书触发引擎
+ *
+ * 支持：
+ * - 正则：条目可写 /pattern/flags，或打开 useRegex 直接把关键词当正则
+ * - 逻辑门：主关键词 + 次要关键词（and_any / and_all / not_any / not_all）
+ * - 扫描深度：只看最近 N 条消息，避免开场提过一次的地名永远常驻
+ * - 时序控制：delay（延迟登场）、sticky（粘滞回合）、cooldown（冷却回合）
+ * - 注入顺序：按 order 升序，重要的设定先出现
+ * - 概率：用「种子 + 条目 id」做稳定哈希，同一条消息重生成结果不变
+ * - 递归：命中条目的内容可以再触发别的条目，最多两层
+ */
+
+export interface MatchInput {
+  /** 全量扫描文本（历史 + 当前输入），大小写不敏感 */
+  fullText: string;
+  /** 按时间正序的消息文本，scanDepth / sticky / cooldown / delay 从这里读取 */
+  recent: string[];
+  /** 稳定随机种子，一般传最后一条消息的 id 或内容摘要 */
+  seed: string;
+}
+
+export type MatchReason = 'always' | 'keyword' | 'regex' | 'recursive' | 'sticky';
+
+export interface MatchResult {
+  entries: WorldbookEntry[];
+  reasons: Record<string, MatchReason>;
+}
+
+const regexCache = new Map<string, RegExp | null>();
+
+/** 编译正则；/pattern/flags 形式的按给定 flags，否则默认 i。g/y 会被去掉，避免 lastIndex 串状态 */
+function toRegex(pattern: string): RegExp | null {
+  if (regexCache.has(pattern)) return regexCache.get(pattern) ?? null;
+  let compiled: RegExp | null = null;
+  try {
+    const wrapped = /^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(pattern);
+    if (wrapped) {
+      const flags = wrapped[2].replace(/[gy]/g, '');
+      compiled = new RegExp(wrapped[1], flags);
+    } else {
+      compiled = new RegExp(pattern, 'i');
+    }
+  } catch {
+    compiled = null;
+  }
+  regexCache.set(pattern, compiled);
+  return compiled;
+}
+
+function hash32(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+/** 稳定概率：同一条消息 + 同一个条目，结果不变 */
+function rollHit(seed: string, entryId: string, probability: number): boolean {
+  if (probability >= 100) return true;
+  if (probability <= 0) return false;
+  return hash32(`${seed}|${entryId}`) % 100 < probability;
+}
+
+function sliceScanText(recent: string[], fullText: string, depth: number): string {
+  if (depth > 0 && recent.length > 0) {
+    return recent.slice(-depth).join('\n').toLowerCase();
+  }
+  return fullText;
+}
+
+function matchSingleKeyword(kw: string, text: string, lower: string, forceRegex: boolean): MatchReason | null {
+  const asRegex = forceRegex || /^\/[\s\S]+\/[dgimsuvy]*$/.test(kw);
+  if (asRegex) {
+    const re = toRegex(kw);
+    if (re && re.test(text)) return 'regex';
+    if (!re && lower.includes(kw.toLowerCase())) return 'keyword';
+    return null;
+  }
+  return lower.includes(kw.toLowerCase()) ? 'keyword' : null;
+}
+
+function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
+  if (!text) return null;
+  const keywords = entry.keywords.map((k) => k.trim()).filter(Boolean);
+  if (keywords.length === 0) return null;
+
+  const lower = text.toLowerCase();
+  const forceRegex = Boolean(entry.useRegex);
+
+  let primaryReason: MatchReason | null = null;
+  for (const kw of keywords) {
+    const hit = matchSingleKeyword(kw, text, lower, forceRegex);
+    if (hit) {
+      primaryReason = hit;
+      break;
+    }
+  }
+  if (!primaryReason) return null;
+
+  const secondary = (entry.secondaryKeywords ?? []).map((k) => k.trim()).filter(Boolean);
+  if (secondary.length === 0) return primaryReason;
+
+  const hits = secondary.map((kw) => matchSingleKeyword(kw, text, lower, forceRegex) !== null);
+  const hitCount = hits.filter(Boolean).length;
+  const mode = entry.logicMode ?? 'and_any';
+
+  if (mode === 'and_any') return hitCount > 0 ? primaryReason : null;
+  if (mode === 'and_all') return hitCount === secondary.length ? primaryReason : null;
+  if (mode === 'not_any') return hitCount === 0 ? primaryReason : null;
+  if (mode === 'not_all') return hitCount < secondary.length ? primaryReason : null;
+  return primaryReason;
+}
+
+/**
+ * 基于历史消息序列的无状态 sticky / cooldown 推演：
+ * 回溯最近若干轮，计算当前回合处于激活、粘滞还是冷却状态。
+ */
+function evaluateTimingState(
+  entry: WorldbookEntry,
+  input: MatchInput
+): { active: boolean; reason: MatchReason | null } {
+  const sticky = Math.max(0, Math.floor(entry.sticky ?? 0));
+  const cooldown = Math.max(0, Math.floor(entry.cooldown ?? 0));
+  const scanDepth = entry.scanDepth ?? 0;
+
+  if (sticky === 0 && cooldown === 0) {
+    const text = sliceScanText(input.recent, input.fullText, scanDepth);
+    const reason = keywordHit(entry, text);
+    return { active: reason !== null, reason };
+  }
+
+  const recent = input.recent;
+  if (recent.length === 0) {
+    const reason = keywordHit(entry, input.fullText);
+    return { active: reason !== null, reason };
+  }
+
+  const lookback = Math.min(recent.length, Math.max(24, sticky + cooldown + 6));
+  const startIdx = recent.length - lookback;
+  let stickyLeft = 0;
+  let cooldownLeft = 0;
+  let lastActive = false;
+  let lastReason: MatchReason | null = null;
+
+  for (let i = startIdx; i < recent.length; i += 1) {
+    if (stickyLeft > 0) {
+      lastActive = true;
+      lastReason = 'sticky';
+      stickyLeft -= 1;
+      if (stickyLeft === 0 && cooldown > 0) {
+        cooldownLeft = cooldown;
+      }
+      continue;
+    }
+    if (cooldownLeft > 0) {
+      lastActive = false;
+      lastReason = null;
+      cooldownLeft -= 1;
+      continue;
+    }
+
+    const prefix = recent.slice(0, i + 1);
+    const slice = scanDepth > 0 ? prefix.slice(-scanDepth) : prefix;
+    const text = slice.join('\n').toLowerCase();
+    const hit = keywordHit(entry, text);
+    if (hit) {
+      lastActive = true;
+      lastReason = hit;
+      if (sticky > 1) {
+        stickyLeft = sticky - 1;
+      } else if (cooldown > 0) {
+        cooldownLeft = cooldown;
+      }
+    } else {
+      lastActive = false;
+      lastReason = null;
+    }
+  }
+
+  return { active: lastActive, reason: lastReason };
+}
+
+export function matchWorldbook(
+  worldbook: Worldbook | undefined,
+  input: MatchInput,
+  maxDepth = 2
+): MatchResult {
+  if (!worldbook) return { entries: [], reasons: {} };
+
+  const enabled = worldbook.entries.filter((e) => e.enabled && e.content.trim());
+  const selected = new Map<string, WorldbookEntry>();
+  const reasons: Record<string, MatchReason> = {};
+
+  // 第一轮：常驻 + 历史消息命中（含逻辑门 / delay / sticky / cooldown）
+  for (const entry of enabled) {
+    const delay = Math.max(0, Math.floor(entry.delay ?? 0));
+    if (delay > 0 && input.recent.length < delay) continue;
+
+    const prob = entry.probability ?? 100;
+    if (entry.alwaysActive) {
+      if (rollHit(input.seed, entry.id, prob)) {
+        selected.set(entry.id, entry);
+        reasons[entry.id] = 'always';
+      }
+      continue;
+    }
+
+    const timing = evaluateTimingState(entry, input);
+    if (!timing.active || !timing.reason) continue;
+    if (rollHit(input.seed, entry.id, prob)) {
+      selected.set(entry.id, entry);
+      reasons[entry.id] = timing.reason;
+    }
+  }
+
+  // 递归：已选条目（且 recursive 打开的）的内容可以再触发其他条目，最多 maxDepth 层
+  let frontier = Array.from(selected.values()).filter((e) => e.recursive);
+  for (let depth = 0; depth < maxDepth && frontier.length > 0; depth += 1) {
+    const cascadeText = frontier.map((e) => e.content).join('\n');
+    const nextFrontier: WorldbookEntry[] = [];
+    for (const entry of enabled) {
+      if (selected.has(entry.id) || entry.alwaysActive) continue;
+      const delay = Math.max(0, Math.floor(entry.delay ?? 0));
+      if (delay > 0 && input.recent.length < delay) continue;
+      const reason = keywordHit(entry, cascadeText);
+      if (!reason) continue;
+      if (!rollHit(input.seed, entry.id, entry.probability ?? 100)) continue;
+      selected.set(entry.id, entry);
+      reasons[entry.id] = 'recursive';
+      if (entry.recursive) nextFrontier.push(entry);
+    }
+    frontier = nextFrontier;
+  }
+
+  // 按 order 升序（默认 100），同 order 保持世界书原顺序
+  const originalIndex = new Map(enabled.map((e, i) => [e.id, i]));
+  const entries = Array.from(selected.values()).sort((a, b) => {
+    const oa = a.order ?? 100;
+    const ob = b.order ?? 100;
+    if (oa !== ob) return oa - ob;
+    return (originalIndex.get(a.id) ?? 0) - (originalIndex.get(b.id) ?? 0);
+  });
+
+  return { entries, reasons };
+}
+
+export function matchWorldbookEntries(
+  worldbook: Worldbook | undefined,
+  fullText: string,
+  recent: string[] = [],
+  seed = ''
+): string[] {
+  return matchWorldbook(worldbook, { fullText, recent, seed }).entries.map((e) => e.title);
+}

@@ -1,0 +1,131 @@
+import {
+  DEFAULT_API_CONFIG,
+  DEFAULT_MEDIA_CONFIG,
+  PRESET_CHARACTERS,
+  PRESET_PERSONAS,
+  PRESET_WORLDBOOKS,
+} from '../data/presets';
+import type {
+  ApiConfig,
+  Character,
+  ChatSession,
+  MediaConfig,
+  SessionSummary,
+  UserPersona,
+} from '../types';
+import { uid } from '../utils/id';
+import { replacePlaceholders } from '../utils/promptBuilder';
+import { normalizeSummary } from '../utils/sessionMemory';
+import type { PersistedState } from './useAppStore';
+
+export function numOrNow(value: number | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** 导入时避免和现有名字撞车：同名就加「（2）」「（3）」 */
+export function uniqueImportedName(
+  base: string,
+  used: Set<string>
+): { name: string; renamed: boolean } {
+  const name = base.trim() || '未命名';
+  if (!used.has(name)) {
+    used.add(name);
+    return { name, renamed: false };
+  }
+  let i = 2;
+  while (used.has(`${name}（${i}）`)) i += 1;
+  const finalName = `${name}（${i}）`;
+  used.add(finalName);
+  return { name: finalName, renamed: true };
+}
+
+export function mergeMediaConfig(raw?: Partial<MediaConfig> | null): MediaConfig {
+  return {
+    image: { ...DEFAULT_MEDIA_CONFIG.image, ...(raw?.image || {}) },
+    voice: { ...DEFAULT_MEDIA_CONFIG.voice, ...(raw?.voice || {}) },
+  };
+}
+
+export function buildInitialSession(
+  character: Character,
+  persona: UserPersona,
+  worldbookId?: string,
+  title?: string
+): ChatSession {
+  const firstMsgRaw = character.firstMessage || `*${character.name} 向你微笑致意。*`;
+  const firstMsgContent = replacePlaceholders(firstMsgRaw, character.name, persona.name);
+  return {
+    id: uid('sess'),
+    title: title || `${character.name} · 初遇`,
+    characterId: character.id,
+    personaId: persona.id,
+    worldbookId: worldbookId ?? character.worldbookId,
+    castIds: [],
+    messages: [
+      {
+        id: uid('msg'),
+        role: 'assistant',
+        content: firstMsgContent,
+        rawContent: firstMsgRaw,
+        timestamp: Date.now(),
+        swipes: [firstMsgContent],
+        swipeIndex: 0,
+      },
+    ],
+    updatedAt: Date.now(),
+  };
+}
+
+export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {
+  const characters = parsed.characters?.length ? parsed.characters : PRESET_CHARACTERS;
+  const worldbooks = parsed.worldbooks?.length ? parsed.worldbooks : PRESET_WORLDBOOKS;
+  const personas = parsed.personas?.length ? parsed.personas : PRESET_PERSONAS;
+  const sessions = parsed.sessions?.length
+    ? parsed.sessions
+    : [buildInitialSession(characters[0], personas[0])];
+  const activeSessionId =
+    parsed.activeSessionId && sessions.some((s) => s.id === parsed.activeSessionId)
+      ? parsed.activeSessionId
+      : sessions[0].id;
+  const apiConfig: ApiConfig = {
+    ...DEFAULT_API_CONFIG,
+    ...(parsed.apiConfig || {}),
+  };
+  // 旧版默认值是 OpenAI 且用户从没填过 key，说明没真正配置过：
+  // 跟随新版默认值切到本地服务（LM Studio），免得用户以为还是演示模式
+  if (
+    !apiConfig.apiKey.trim() &&
+    apiConfig.baseUrl.includes('api.openai.com') &&
+    apiConfig.model === 'gpt-4o-mini'
+  ) {
+    apiConfig.baseUrl = DEFAULT_API_CONFIG.baseUrl;
+    apiConfig.model = DEFAULT_API_CONFIG.model;
+  }
+  return {
+    characters,
+    worldbooks,
+    personas,
+    sessions,
+    summaries: Array.isArray(parsed.summaries)
+      ? parsed.summaries
+          .map((s) => normalizeSummary(s))
+          .filter((s): s is SessionSummary => !!s)
+      : [],
+    activeSessionId,
+    apiConfig,
+    mediaConfig: mergeMediaConfig(parsed.mediaConfig),
+    balance: parsed.balance ?? null,
+    textRules: Array.isArray(parsed.textRules) ? parsed.textRules : [],
+  };
+}
+
+export function parsePersistedState(raw: string | null): PersistedState | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    return normalizePersistedState(parsed);
+  } catch {
+    return null;
+  }
+}

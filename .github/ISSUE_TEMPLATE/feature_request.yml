@@ -1,0 +1,24 @@
+name: 功能建议
+description: 提出新功能想法、生态兼容需求或体验优化建议
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: 你想解决什么痛点或场景？
+      description: 描述在当前使用过程中觉得不便或缺失的地方。
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: 期望的实现方式
+      description: 你希望界面或交互如何工作？如果有参考的酒馆/预设规范也可以一并说明。
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息（可选）
+      description: 相关截图、示例角色卡格式或其它上下文。

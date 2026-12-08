@@ -1,0 +1,321 @@
+import type { PromptBlock } from '../utils/promptPreset';
+
+/** 由角色卡推断出的声音画像：决定「用什么音色、多快、什么情绪」 */
+export interface VoiceProfile {
+  /** 演绎提示：给配音演员（或支持 instructions 的 TTS）的指导，人也能看懂 */
+  direction: string;
+  /** 接口音色名（alloy / nova / onyx…） */
+  voice: string;
+  /** 基线语速，0.7 ~ 1.5 */
+  speed: number;
+  gender: 'male' | 'female' | 'neutral';
+  age: 'child' | 'teen' | 'young' | 'middle' | 'old';
+  /** llm：文本模型读过角色卡后判断；rule：模型不可用时的关键词兜底 */
+  source: 'llm' | 'rule';
+  /** 生成时角色卡的指纹，卡片改了自动失效重算 */
+  key: string;
+  createdAt: number;
+}
+
+export interface Character {
+  id: string;
+  name: string;
+  avatar: string;
+  tagline: string;
+  personality: string;
+  scenario: string;
+  speakingStyle: string;
+  /** 人际关系与态度印象（可由角色卡自动优化随剧情演进，也可手动编辑） */
+  relationships?: string;
+  firstMessage: string;
+  exampleDialogue: string;
+  /** 外貌 / 服装 / 气质，供「生图」组装提示词；不填时退回 tagline + personality */
+  appearance?: string;
+  /** 朗读音色：OpenAI 兼容接口的 voice 名（alloy/nova…）或系统语音名称；留空用全局音色 */
+  voice?: string;
+  /** 由角色卡推断出的声音画像：音色、语速、演绎提示。角色卡改动后自动失效重算 */
+  voiceProfile?: VoiceProfile;
+  worldbookId?: string;
+  createdAt: number;
+  /** manual：用户手动创建；story：剧情里自动登场后被登记进来 */
+  origin?: 'manual' | 'story';
+  /** 首次登场的存档（origin 为 story 时有值） */
+  sessionId?: string;
+  /** 最近一次在剧情里露面的时间 */
+  lastSeenAt?: number;
+  /** 角色卡优化记录：用于判断「上次优化后又发生了多少新剧情」 */
+  cardRefine?: CardRefineMeta;
+  /** 角色卡自带的系统提示（SillyTavern 的 system_prompt），注入到系统消息里 */
+  systemPrompt?: string;
+  /** 作者注释：按指定深度插进对话历史，用来压文风 / 防出戏 */
+  authorNote?: string;
+  /** 备用开场白（来自 SillyTavern alternate_greetings） */
+  alternateGreetings?: string[];
+  /** 标签（来自 SillyTavern tags） */
+  tags?: string[];
+  /** 作者备注（来自 SillyTavern creator_notes） */
+  creatorNotes?: string;
+  /** 无损保留 SillyTavern 扩展字段，导出时原样写回 */
+  tavernExtensions?: Record<string, unknown>;
+  /** 情绪差分头像：根据回复情绪自动切换角色头像 */
+  emotionAvatars?: Partial<Record<'neutral' | 'happy' | 'sad' | 'angry' | 'shy' | 'surprised', string>>;
+  /** 角色专属背景音乐 URL（可选） */
+  bgmUrl?: string;
+}
+
+/** 一次角色卡优化（手动或自动）留下的水位线 */
+export interface CardRefineMeta {
+  /** 优化完成时间 */
+  lastRefinedAt: number;
+  /** 这次优化基于哪个存档 */
+  sessionId?: string;
+  /** 优化时该存档的消息总数 */
+  messageCount: number;
+  /** 优化时最后一条消息 id；分支/删消息后用它找水位更准 */
+  lastMessageId?: string;
+  /** 最近一次用户手动保存角色卡的时间（只用于界面说明） */
+  manualEditAt?: number;
+  /** 上次是谁发起的优化 */
+  source?: 'manual' | 'auto-idle' | 'auto-story';
+}
+
+export interface WorldbookEntry {
+  id: string;
+  title: string;
+  keywords: string[];
+  alwaysActive: boolean;
+  content: string;
+  enabled: boolean;
+  /** 关键词按正则解释（SillyTavern 里写成 /pattern/flags 的条目） */
+  useRegex?: boolean;
+  /** 注入顺序：数字小的先注入（默认 100） */
+  order?: number;
+  /** 只看最近 N 条消息里有没有关键词；不填或 0 表示扫全部历史 */
+  scanDepth?: number;
+  /** 命中概率 0~100，默认 100；用来给随机事件留口子 */
+  probability?: number;
+  /** 命中后是否允许它的内容再去触发其他条目（最多递归两层） */
+  recursive?: boolean;
+  /** 次要关键词：配合 logicMode 做 AND / OR / NOT 组合判定 */
+  secondaryKeywords?: string[];
+  /** 主次关键词组合逻辑（有次要关键词时生效，默认 and_any） */
+  logicMode?: 'and_any' | 'and_all' | 'not_any' | 'not_all';
+  /** 粘滞回合：触发后持续生效的轮数（含触发当轮） */
+  sticky?: number;
+  /** 冷却回合：触发（或粘滞期）结束后，多少轮内不再触发 */
+  cooldown?: number;
+  /** 延迟回合：对话消息数达到多少条后才允许触发 */
+  delay?: number;
+  /** 注入位置：default 放进系统提示；at_depth 按 depth 插到对话历史中（@D） */
+  position?: 'default' | 'at_depth';
+  /** @D 插入深度：0 表示最新一条之后，4 表示倒数第 4 条前（默认 4） */
+  depth?: number;
+  /** @D 插入时的消息角色（默认 system） */
+  role?: 'system' | 'user' | 'assistant';
+}
+
+export interface Worldbook {
+  id: string;
+  name: string;
+  description: string;
+  globalLore: string;
+  entries: WorldbookEntry[];
+  /** 把本世界观下各存档的摘要互相注入提示词（默认关闭，需手动打开） */
+  shareMemory?: boolean;
+  /** 玩家手写的共享记忆：世界观级长期事实，所有绑定本书的存档都能看到 */
+  chronicle?: string;
+  /** 世界观专属背景音乐 URL（可选） */
+  bgmUrl?: string;
+}
+
+/** 一段剧情的长期摘要：防止长对话丢设定、人设漂移 */
+export interface SessionSummary {
+  id: string;
+  sessionId: string;
+  /** 覆盖的消息下标区间（左闭右开），新消息从这里往后算 */
+  fromIndex: number;
+  toIndex: number;
+  /** 生成时的消息总数，兼容旧数据 */
+  messageCount: number;
+  /** 摘要正文（模型输出，已清洗） */
+  content: string;
+  createdAt: number;
+  source: 'auto' | 'manual';
+  /** 关闭后不再注入其他存档，本存档自己仍可用 */
+  shareable: boolean;
+}
+
+export interface UserPersona {
+  id: string;
+  name: string;
+  avatar: string;
+  description: string;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: 'user' | 'assistant' | 'system';
+  /** directive：用户以旁白/导演口吻给出的剧情推进指令，不是任何角色的台词 */
+  kind?: 'directive';
+  content: string;
+  /** 保留 {{user}} 等占位符的原始文本（开场白用），切换面具时据此重新渲染 */
+  rawContent?: string;
+  timestamp: number;
+  personaId?: string;
+  personaName?: string;
+  swipes?: string[];
+  swipeIndex?: number;
+  /** 本条回复里首次登场的新人物名字（用于气泡下方显示「新登场」标记） */
+  castNames?: string[];
+  /** assistant 消息的发言人：不填则为主角角色，填了表示 AI 在扮演面具/剧情配角 */
+  speakerId?: string;
+  speakerName?: string;
+  /** 这条消息的场景配图（压缩后的 data URL，或远端图片地址） */
+  image?: MessageImage;
+  /** MVU 变量快照：记录本条消息生成/处理后的存档变量状态，用于重生成/删消息/分支回滚 */
+  variables?: Record<string, string | number>;
+}
+
+export interface MessageImage {
+  /** data URL（默认，压缩后）或 http 图片地址 */
+  url: string;
+  /** 生成时用的提示词，便于复现或微调重绘 */
+  prompt: string;
+  size?: string;
+  model?: string;
+  createdAt: number;
+}
+
+/** 玩家给当前存档规定的阶段目标（按顺序推进，可手动勾选或由模型标记完成） */
+export interface PlotGoal {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+/** 玩家规定的大致剧情走向与玩法：每个存档独立，随备份一起导出 */
+export interface PlotPlan {
+  /** 关闭后完全不注入提示词 */
+  enabled: boolean;
+  /** 大致剧情/故事前提：只定方向，不代替角色说具体台词 */
+  premise: string;
+  /** 玩法规则，一行一条（例如「每轮末尾给两个可选行动」） */
+  rules: string;
+  /** 阶段目标；按序号推进 */
+  goals: PlotGoal[];
+  /** 模型对大纲的遵循强度：loose 只作参考；balanced 顺势引导；strict 严格照大纲走 */
+  strictness?: 'loose' | 'balanced' | 'strict';
+}
+
+export interface ChatSession {
+  id: string;
+  title: string;
+  characterId: string;
+  personaId: string;
+  /** multi：多人同场（所有面具发言都进上下文）；solo：单线隔离（只有当前面具进上下文） */
+  sceneMode?: 'multi' | 'solo';
+  worldbookId?: string;
+  /** 剧情中自动登场的配角角色 id（按登场顺序），会一起进入上下文与「在场人物」 */
+  castIds?: string[];
+  /** 玩家规定的大致剧情与玩法（随存档保存、导入导出） */
+  plot?: PlotPlan;
+  messages: ChatMessage[];
+  /** 当前存档的 MVU 变量表（由最近一条带变量快照的消息同步） */
+  variables?: Record<string, string | number>;
+  updatedAt: number;
+}
+
+export type LlmProtocol = 'openai' | 'anthropic' | 'gemini';
+
+export interface ApiConfig {
+  /** 接口协议：默认 openai（兼容本地与绝大多数中转站），可选 anthropic / gemini 原生协议 */
+  protocol?: LlmProtocol;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  temperature: number;
+  /** top_p 核采样：截断低概率长尾，防止蹦出孤立的英文脏 token */
+  topP?: number;
+  /** min_p：相对最高概率的阈值，比 top_p 更适合压制量化模型的长尾（仅本地服务发送） */
+  minP?: number;
+  /** 重复惩罚：略大于 1 可减少退化循环，过高会伤害文风（仅本地服务发送） */
+  repetitionPenalty?: number;
+  maxTokens: number;
+  contextWindow: number;
+  /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
+  maxPromptChars?: number;
+  /** 关闭思考型模型的 reasoning（本地 llama.cpp / LM Studio 支持 reasoning_effort=none） */
+  disableThinking?: boolean;
+  /** 允许剧情随情节自动引入新人物，并自动登记成角色卡 */
+  autoCast?: boolean;
+  /** 空闲一段时间后 / 剧情累积足够长时，自动根据新对话微调角色卡 */
+  autoRefineCards?: boolean;
+  /** 多久没有操作就算「空闲」，单位分钟（默认 2） */
+  autoRefineIdleMinutes?: number;
+  /** 距上次优化累积多少条新消息就主动优化，单位条（默认 16） */
+  autoRefineMessageThreshold?: number;
+  /** 剧情攒够一定对话后自动生成长期摘要（默认开启） */
+  autoSummary?: boolean;
+  /** 距上次总结累积多少条新消息就自动总结（默认 30） */
+  autoSummaryMessages?: number;
+  /** 自定义余额查询接口（留空则按厂商自动识别） */
+  balanceUrl?: string;
+  /** 多端同步中转服务地址（Cloudflare Worker 等，留空使用离线压缩码或提示配置） */
+  syncRelayUrl?: string;
+  /** 可选 CORS 跨域代理地址（如 /__llm_proxy 或 Cloudflare Worker / sync-relay 的 /llm-proxy），仅对非本地接口生效 */
+  proxyUrl?: string;
+  /** 提示词预设编排器：自定义各提示词块的顺序、开关与额外注入块 */
+  promptPreset?: PromptBlock[];
+  /** 是否启用纯前端 RAG 历史记忆检索（从超出上下文窗口的旧消息中捞回相关片段） */
+  enableRag?: boolean;
+  /** RAG 检索条数（默认 3） */
+  ragTopK?: number;
+  systemDirective: string;
+}
+
+/** 生图接口配置（OpenAI 兼容的 /images/generations） */
+export interface ImageGenConfig {
+  /** 留空则复用文本模型的 Base URL */
+  baseUrl: string;
+  /** 留空则复用文本模型的 API Key */
+  apiKey: string;
+  model: string;
+  /** 默认出图尺寸，如 1024x1024；部分模型会忽略 */
+  size: string;
+  /** 统一画风前缀，会拼在每次生图提示词最前面 */
+  stylePrompt: string;
+  /** 入库前把图片压到最长边不超过这个像素，控制本地存储占用 */
+  maxEdge?: number;
+  /** 配图时让文本模型先读角色卡与剧情做分镜，而不是简单拼接字段 */
+  autoPrompt: boolean;
+}
+
+/** 语音配置：朗读（TTS）+ 语音输入（STT） */
+export interface VoiceConfig {
+  /** browser：浏览器内置语音，零配置可用；openai：OpenAI 兼容的 /audio/speech */
+  ttsProvider: 'browser' | 'openai';
+  ttsBaseUrl: string;
+  ttsApiKey: string;
+  ttsModel: string;
+  /** 默认音色：接口音色名，或系统语音名称；留空自动挑中文音色 */
+  ttsVoice: string;
+  /** 语速，0.5 ~ 2 */
+  ttsSpeed: number;
+  /** 新回复生成完自动朗读 */
+  autoRead: boolean;
+  /** 朗读前按角色卡推断音色、语速与演绎提示（角色卡里手填的音色优先） */
+  autoFromCard: boolean;
+  sttBaseUrl: string;
+  sttApiKey: string;
+  sttModel: string;
+}
+
+export interface MediaConfig {
+  image: ImageGenConfig;
+  voice: VoiceConfig;
+}
+
+export interface OpenAIMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
+}

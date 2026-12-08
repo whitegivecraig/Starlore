@@ -1,0 +1,66 @@
+import React from 'react';
+import { cn } from './cn';
+
+export interface TabItem<T extends string> {
+  id: T;
+  label: string;
+  icon?: React.ReactNode;
+  /** 右侧补充说明，例如条目数量 */
+  badge?: React.ReactNode;
+}
+
+interface TabsProps<T extends string> {
+  items: TabItem<T>[];
+  value: T;
+  onChange: (id: T) => void;
+  ariaLabel?: string;
+  className?: string;
+}
+
+/**
+ * 分类切换：窄屏是顶部横向标签条（可滑动），宽屏（lg+）自动变成左侧竖排导航。
+ * 同一个组件同时覆盖手机和桌面，设置弹窗不用写两套布局。
+ */
+export function Tabs<T extends string>({
+  items,
+  value,
+  onChange,
+  ariaLabel = '分类',
+  className,
+}: TabsProps<T>) {
+  return (
+    <div
+      role="tablist"
+      aria-label={ariaLabel}
+      className={cn(
+        'flex gap-1 overflow-x-auto border-b border-line px-2 pt-1.5 shrink-0',
+        'lg:w-44 lg:flex-col lg:gap-1 lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3',
+        className
+      )}
+    >
+      {items.map((item) => {
+        const active = item.id === value;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(item.id)}
+            className={cn(
+              'flex shrink-0 items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
+              'border-b-2 lg:border-b-0 lg:border-l-2 lg:rounded-lg',
+              active
+                ? 'border-accent bg-accent-soft text-fg lg:pl-2.5'
+                : 'border-transparent text-fg-muted hover:bg-hover hover:text-fg'
+            )}
+          >
+            {item.icon}
+            <span className="whitespace-nowrap">{item.label}</span>
+            {item.badge && <span className="ml-auto text-[10px] text-fg-subtle">{item.badge}</span>}
+          </button>
+        );
+      })}
+    </div>
+  );
+}

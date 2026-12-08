@@ -1,0 +1,689 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  DEFAULT_API_CONFIG,
+  DEFAULT_MEDIA_CONFIG,
+  PRESET_CHARACTERS,
+  PRESET_PERSONAS,
+  PRESET_WORLDBOOKS,
+} from '../data/presets';
+import type {
+  ApiConfig,
+  Character,
+  UserPersona,
+  VoiceProfile,
+  Worldbook,
+} from '../types';
+import type { BalanceResult } from '../utils/balanceClient';
+import {
+  buildSyncBundle,
+  mergePersistedState,
+  parseSyncInput,
+  type SyncBundle,
+  type SyncImportOptions,
+} from '../utils/syncBundle';
+import {
+  hasLocalOverflowed,
+  loadIdbSnapshot,
+  loadLocalSnapshot,
+  loadShardedState,
+  markLocalOverflowed,
+  saveLocalSnapshot,
+  saveShardedState,
+} from '../utils/persistStore';
+import {
+  deleteCharacterInState,
+  importCharactersInState,
+  registerStoryCharactersInState,
+  setCharacterVoiceProfileInState,
+  upsertCharacterInState,
+} from './domains/characterActions';
+import {
+  addSummaryInState,
+  deletePersonaInState,
+  deleteSummaryInState,
+  updateSummaryInState,
+  upsertPersonaInState,
+} from './domains/personaAndSummaryActions';
+import {
+  appendMessageInState,
+  branchSessionInState,
+  clearAllImagesInState,
+  createSessionInState,
+  deleteMessageInState,
+  deleteSessionInState,
+  dropMessageSwipeInState,
+  importStoryInState,
+  markPlotGoalsDoneInState,
+  restorePendingDeleteInState,
+  setMessageImageInState,
+  switchMessageSwipeInState,
+  updateMessageContentInState,
+  updateSessionVariablesInState,
+} from './domains/sessionActions';
+import {
+  deleteWorldbookInState,
+  importWorldbooksInState,
+  registerWorldbookPlacesInState,
+  upsertWorldbookInState,
+} from './domains/worldbookActions';
+import {
+  buildInitialSession,
+  normalizePersistedState,
+  parsePersistedState,
+} from './stateNormalizer';
+import {
+  AppStoreContext,
+  type AppStoreContextValue,
+  type PendingDelete,
+  type PersistedState,
+} from './useAppStore';
+
+function defaultState(): PersistedState {
+  const firstSession = buildInitialSession(PRESET_CHARACTERS[0], PRESET_PERSONAS[0]);
+  return {
+    characters: PRESET_CHARACTERS,
+    worldbooks: PRESET_WORLDBOOKS,
+    personas: PRESET_PERSONAS,
+    sessions: [firstSession],
+    summaries: [],
+    activeSessionId: firstSession.id,
+    apiConfig: DEFAULT_API_CONFIG,
+    mediaConfig: DEFAULT_MEDIA_CONFIG,
+    balance: null,
+    textRules: [],
+  };
+}
+
+/**
+ * 启动时的同步快照：先读 localStorage 立刻渲染，IndexedDB 里更新的版本稍后异步补上
+ * （localStorage 写满后仍在玩的进度就存在 IndexedDB 里）。
+ */
+function loadInitialState(): { state: PersistedState; ts: number; hadLocal: boolean } {
+  const snapshot = loadLocalSnapshot();
+  const parsed = parsePersistedState(snapshot?.json ?? null);
+  return {
+    state: parsed ?? defaultState(),
+    ts: snapshot?.ts ?? 0,
+    hadLocal: !!parsed,
+  };
+}
+
+export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const [boot] = useState(loadInitialState);
+  const [state, setState] = useState<PersistedState>(boot.state);
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
+  const undoTimer = useRef<number | null>(null);
+  const storedTs = useRef(boot.ts);
+  const persistEnabled = useRef(false);
+
+  const latestState = useRef(state);
+  const prevPersistedState = useRef<PersistedState | null>(null);
+  const localOverflowed = useRef(hasLocalOverflowed());
+  const persistTimer = useRef<number | null>(null);
+
+  /**
+   * 同步更新 latestState.current 与 React state：
+   * 避免同 tick 内连续调用多个 action 时读到旧闭包状态。
+   */
+  const commitState = useCallback((updater: (prev: PersistedState) => PersistedState) => {
+    const next = updater(latestState.current);
+    if (next !== latestState.current) {
+      latestState.current = next;
+      setState(next);
+    }
+  }, []);
+
+  const applyDomain = useCallback(
+    <R,>(fn: (prev: PersistedState) => { state: PersistedState; result: R }): R => {
+      const { state: next, result } = fn(latestState.current);
+      if (next !== latestState.current) {
+        latestState.current = next;
+        setState(next);
+      }
+      return result;
+    },
+    []
+  );
+
+  const dismissUndo = useCallback(() => {
+    if (undoTimer.current !== null) {
+      window.clearTimeout(undoTimer.current);
+      undoTimer.current = null;
+    }
+    setPendingDelete(null);
+  }, []);
+
+  const scheduleUndoExpiry = useCallback(() => {
+    if (undoTimer.current !== null) window.clearTimeout(undoTimer.current);
+    undoTimer.current = window.setTimeout(() => {
+      undoTimer.current = null;
+      setPendingDelete(null);
+    }, 6000);
+  }, []);
+
+  const persist = useCallback((snapshot: PersistedState) => {
+    const ts = Date.now();
+    storedTs.current = ts;
+    const prevSnapshot = prevPersistedState.current;
+    prevPersistedState.current = snapshot;
+
+    const shardedPromise = saveShardedState(prevSnapshot, snapshot, ts);
+
+    if (!localOverflowed.current) {
+      try {
+        const json = JSON.stringify(snapshot);
+        const localOk = saveLocalSnapshot({ json, ts });
+        if (localOk) {
+          setStorageError((prev) => (prev === null ? prev : null));
+          void shardedPromise;
+          return;
+        }
+        localOverflowed.current = true;
+        markLocalOverflowed(true);
+      } catch {
+        localOverflowed.current = true;
+        markLocalOverflowed(true);
+      }
+    }
+
+    void shardedPromise.then((idbOk) => {
+      setStorageError(
+        idbOk
+          ? null
+          : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
+      );
+    });
+  }, []);
+
+  // 启动水合：localStorage 已经用于首屏，这里从 IndexedDB v2 分片（或旧版 v1）补齐最新状态
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      try {
+        const sharded = await loadShardedState();
+        if (sharded && sharded.ts > 0) {
+          if (alive && (sharded.ts >= storedTs.current || !boot.hadLocal)) {
+            const normalized = normalizePersistedState(sharded.state);
+            storedTs.current = sharded.ts;
+            prevPersistedState.current = normalized;
+            latestState.current = normalized;
+            setState(normalized);
+          }
+          return;
+        }
+
+        const idb = await loadIdbSnapshot();
+        if (idb) {
+          const parsed = parsePersistedState(idb.json);
+          if (parsed) {
+            if (alive && idb.ts > storedTs.current) {
+              storedTs.current = idb.ts;
+              prevPersistedState.current = parsed;
+              latestState.current = parsed;
+              setState(parsed);
+            }
+            void saveShardedState(null, parsed, idb.ts);
+            return;
+          }
+        }
+
+        if (boot.hadLocal) {
+          prevPersistedState.current = latestState.current;
+          void saveShardedState(null, latestState.current, storedTs.current || Date.now());
+        }
+      } finally {
+        if (alive) {
+          persistEnabled.current = true;
+          setHydrated(true);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [boot.hadLocal]);
+
+  // 600ms 防抖落盘，避免流式输出时主线程频繁序列化
+  useEffect(() => {
+    latestState.current = state;
+    if (!persistEnabled.current) return;
+    if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+    persistTimer.current = window.setTimeout(() => {
+      persistTimer.current = null;
+      persist(latestState.current);
+    }, 600);
+    return () => {
+      if (persistTimer.current !== null) {
+        window.clearTimeout(persistTimer.current);
+        persistTimer.current = null;
+      }
+    };
+  }, [state, persist]);
+
+  // 页面隐藏/关闭时立刻落盘
+  useEffect(() => {
+    const flush = () => {
+      if (!persistEnabled.current) return;
+      if (persistTimer.current !== null) {
+        window.clearTimeout(persistTimer.current);
+        persistTimer.current = null;
+      }
+      persist(latestState.current);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [persist]);
+
+  const activeSession = useMemo(
+    () => state.sessions.find((s) => s.id === state.activeSessionId) || state.sessions[0],
+    [state.sessions, state.activeSessionId]
+  );
+  const activeCharacter = useMemo(
+    () => state.characters.find((c) => c.id === activeSession.characterId) || state.characters[0],
+    [state.characters, activeSession.characterId]
+  );
+  const activePersona = useMemo(
+    () => state.personas.find((p) => p.id === activeSession.personaId) || state.personas[0],
+    [state.personas, activeSession.personaId]
+  );
+  const activeWorldbook = useMemo(
+    () =>
+      state.worldbooks.find(
+        (w) => w.id === (activeSession.worldbookId ?? activeCharacter.worldbookId)
+      ),
+    [state.worldbooks, activeSession.worldbookId, activeCharacter.worldbookId]
+  );
+  const activeSessionCast = useMemo(
+    () =>
+      (activeSession.castIds ?? [])
+        .map((id) => state.characters.find((c) => c.id === id))
+        .filter((c): c is Character => !!c && c.id !== activeCharacter.id),
+    [activeSession.castIds, state.characters, activeCharacter.id]
+  );
+
+  // ── Session & Message ──────────────────────────────────
+  const createSession = useCallback<AppStoreContextValue['createSession']>(
+    (params) => applyDomain((prev) => createSessionInState(prev, params)),
+    [applyDomain]
+  );
+
+  const branchSessionFromMessage = useCallback<AppStoreContextValue['branchSessionFromMessage']>(
+    (sessionId, messageId) =>
+      applyDomain((prev) => branchSessionInState(prev, sessionId, messageId)),
+    [applyDomain]
+  );
+
+  const switchSession = useCallback(
+    (sessionId: string) => {
+      commitState((prev) => ({ ...prev, activeSessionId: sessionId }));
+    },
+    [commitState]
+  );
+
+  const updateSessionMeta = useCallback<AppStoreContextValue['updateSessionMeta']>(
+    (sessionId, patch) => {
+      commitState((prev) => ({
+        ...prev,
+        sessions: prev.sessions.map((s) =>
+          s.id === sessionId ? { ...s, ...patch, updatedAt: Date.now() } : s
+        ),
+      }));
+    },
+    [commitState]
+  );
+
+  const markPlotGoalsDone = useCallback<AppStoreContextValue['markPlotGoalsDone']>(
+    (sessionId, indices) =>
+      applyDomain((prev) => markPlotGoalsDoneInState(prev, sessionId, indices)),
+    [applyDomain]
+  );
+
+  const deleteSession = useCallback(
+    (sessionId: string) => {
+      const pending = applyDomain((prev) => {
+        const res = deleteSessionInState(prev, sessionId);
+        return { state: res.state, result: res.pending };
+      });
+      if (pending) {
+        setPendingDelete(pending);
+        scheduleUndoExpiry();
+      }
+    },
+    [applyDomain, scheduleUndoExpiry]
+  );
+
+  const appendMessage = useCallback<AppStoreContextValue['appendMessage']>(
+    (sessionId, msg) => applyDomain((prev) => appendMessageInState(prev, sessionId, msg)),
+    [applyDomain]
+  );
+
+  const updateMessageContent = useCallback<AppStoreContextValue['updateMessageContent']>(
+    (sessionId, messageId, newContent, addAsSwipe = false, extra) => {
+      commitState((prev) =>
+        updateMessageContentInState(prev, sessionId, messageId, newContent, addAsSwipe, extra)
+      );
+    },
+    [commitState]
+  );
+
+  const switchMessageSwipe = useCallback<AppStoreContextValue['switchMessageSwipe']>(
+    (sessionId, messageId, delta) => {
+      commitState((prev) => switchMessageSwipeInState(prev, sessionId, messageId, delta));
+    },
+    [commitState]
+  );
+
+  const dropMessageSwipe = useCallback<AppStoreContextValue['dropMessageSwipe']>(
+    (sessionId, messageId) => {
+      commitState((prev) => dropMessageSwipeInState(prev, sessionId, messageId));
+    },
+    [commitState]
+  );
+
+  const deleteMessage = useCallback<AppStoreContextValue['deleteMessage']>(
+    (sessionId, messageId, opts) => {
+      const pending = applyDomain((prev) => {
+        const res = deleteMessageInState(prev, sessionId, messageId, opts);
+        return { state: res.state, result: res.pending };
+      });
+      if (pending) {
+        setPendingDelete(pending);
+        scheduleUndoExpiry();
+      }
+    },
+    [applyDomain, scheduleUndoExpiry]
+  );
+
+  const setMessageImage = useCallback<AppStoreContextValue['setMessageImage']>(
+    (sessionId, messageId, image) => {
+      commitState((prev) => setMessageImageInState(prev, sessionId, messageId, image));
+    },
+    [commitState]
+  );
+
+  const clearAllImages = useCallback(() => {
+    commitState(clearAllImagesInState);
+  }, [commitState]);
+
+  const updateSessionVariables = useCallback<AppStoreContextValue['updateSessionVariables']>(
+    (sessionId, patch) => {
+      commitState((prev) => updateSessionVariablesInState(prev, sessionId, patch));
+    },
+    [commitState]
+  );
+
+  const undoDelete = useCallback(() => {
+    setPendingDelete((pending) => {
+      if (!pending) return null;
+      commitState((prev) => restorePendingDeleteInState(prev, pending));
+      if (undoTimer.current !== null) {
+        window.clearTimeout(undoTimer.current);
+        undoTimer.current = null;
+      }
+      return null;
+    });
+  }, [commitState]);
+
+  // ── Summaries ──────────────────────────────────────────
+  const addSummary = useCallback<AppStoreContextValue['addSummary']>(
+    (input) => applyDomain((prev) => addSummaryInState(prev, input)),
+    [applyDomain]
+  );
+
+  const updateSummary = useCallback<AppStoreContextValue['updateSummary']>(
+    (id, patch) => commitState((prev) => updateSummaryInState(prev, id, patch)),
+    [commitState]
+  );
+
+  const deleteSummary = useCallback<AppStoreContextValue['deleteSummary']>(
+    (id) => commitState((prev) => deleteSummaryInState(prev, id)),
+    [commitState]
+  );
+
+  // ── Characters ─────────────────────────────────────────
+  const upsertCharacter = useCallback<AppStoreContextValue['upsertCharacter']>(
+    (char, opts) => commitState((prev) => upsertCharacterInState(prev, char, opts)),
+    [commitState]
+  );
+
+  const setCharacterVoiceProfile = useCallback(
+    (charId: string, profile: VoiceProfile) =>
+      commitState((prev) => setCharacterVoiceProfileInState(prev, charId, profile)),
+    [commitState]
+  );
+
+  const deleteCharacter = useCallback(
+    (charId: string) => commitState((prev) => deleteCharacterInState(prev, charId)),
+    [commitState]
+  );
+
+  const registerStoryCharacters = useCallback<AppStoreContextValue['registerStoryCharacters']>(
+    (sessionId, npcs, context) =>
+      applyDomain((prev) => registerStoryCharactersInState(prev, sessionId, npcs, context)),
+    [applyDomain]
+  );
+
+  const importCharacters = useCallback<AppStoreContextValue['importCharacters']>(
+    (chars) => applyDomain((prev) => importCharactersInState(prev, chars)),
+    [applyDomain]
+  );
+
+  // ── Worldbooks ─────────────────────────────────────────
+  const upsertWorldbook = useCallback(
+    (wb: Worldbook) => commitState((prev) => upsertWorldbookInState(prev, wb)),
+    [commitState]
+  );
+
+  const deleteWorldbook = useCallback(
+    (wbId: string) => commitState((prev) => deleteWorldbookInState(prev, wbId)),
+    [commitState]
+  );
+
+  const importWorldbooks = useCallback<AppStoreContextValue['importWorldbooks']>(
+    (books) => applyDomain((prev) => importWorldbooksInState(prev, books)),
+    [applyDomain]
+  );
+
+  const registerWorldbookPlaces = useCallback<AppStoreContextValue['registerWorldbookPlaces']>(
+    (sessionId, places, context) =>
+      applyDomain((prev) => registerWorldbookPlacesInState(prev, sessionId, places, context)),
+    [applyDomain]
+  );
+
+  const importStory = useCallback<AppStoreContextValue['importStory']>(
+    (draft, links) => applyDomain((prev) => importStoryInState(prev, draft, links)),
+    [applyDomain]
+  );
+
+  // ── Personas ───────────────────────────────────────────
+  const upsertPersona = useCallback(
+    (persona: UserPersona) => commitState((prev) => upsertPersonaInState(prev, persona)),
+    [commitState]
+  );
+
+  const deletePersona = useCallback(
+    (personaId: string) => commitState((prev) => deletePersonaInState(prev, personaId)),
+    [commitState]
+  );
+
+  // ── Config & Sync ──────────────────────────────────────
+  const updateApiConfig = useCallback(
+    (patch: Partial<ApiConfig>) =>
+      commitState((prev) => ({ ...prev, apiConfig: { ...prev.apiConfig, ...patch } })),
+    [commitState]
+  );
+
+  const setTextRules = useCallback<AppStoreContextValue['setTextRules']>(
+    (rules) => commitState((prev) => ({ ...prev, textRules: rules })),
+    [commitState]
+  );
+
+  const updateMediaConfig = useCallback<AppStoreContextValue['updateMediaConfig']>(
+    (patch) =>
+      commitState((prev) => ({
+        ...prev,
+        mediaConfig: {
+          image: { ...prev.mediaConfig.image, ...(patch.image || {}) },
+          voice: { ...prev.mediaConfig.voice, ...(patch.voice || {}) },
+        },
+      })),
+    [commitState]
+  );
+
+  const setBalance = useCallback(
+    (balance: BalanceResult | null) => commitState((prev) => ({ ...prev, balance })),
+    [commitState]
+  );
+
+  const exportSyncBundle = useCallback(
+    (includeImages = true): SyncBundle => buildSyncBundle(latestState.current, includeImages),
+    []
+  );
+
+  const exportAllData = useCallback(
+    () => JSON.stringify(buildSyncBundle(latestState.current, true), null, 2),
+    []
+  );
+
+  const applySyncBundle = useCallback(
+    (bundle: SyncBundle, options: SyncImportOptions = { mode: 'overwrite' }) => {
+      commitState((prev) => mergePersistedState(prev, bundle.state, options));
+    },
+    [commitState]
+  );
+
+  const importAllData = useCallback(
+    (jsonStr: string, options: SyncImportOptions = { mode: 'overwrite' }) => {
+      const parsed = parseSyncInput(jsonStr);
+      if (!parsed.ok) {
+        return { ok: false, error: parsed.error };
+      }
+      commitState((prev) => mergePersistedState(prev, parsed.bundle.state, options));
+      return { ok: true };
+    },
+    [commitState]
+  );
+
+  const contextValue = useMemo<AppStoreContextValue>(
+    () => ({
+      ...state,
+      activeSession,
+      activeCharacter,
+      activePersona,
+      activeWorldbook,
+      activeSessionCast,
+      createSession,
+      branchSessionFromMessage,
+      switchSession,
+      updateSessionMeta,
+      markPlotGoalsDone,
+      addSummary,
+      updateSummary,
+      deleteSummary,
+      deleteSession,
+      appendMessage,
+      updateMessageContent,
+      switchMessageSwipe,
+      dropMessageSwipe,
+      deleteMessage,
+      setMessageImage,
+      clearAllImages,
+      updateSessionVariables,
+      pendingDelete,
+      undoDelete,
+      dismissUndo,
+      upsertCharacter,
+      setCharacterVoiceProfile,
+      deleteCharacter,
+      importCharacters,
+      importWorldbooks,
+      importStory,
+      registerStoryCharacters,
+      upsertWorldbook,
+      deleteWorldbook,
+      registerWorldbookPlaces,
+      upsertPersona,
+      deletePersona,
+      updateApiConfig,
+      setTextRules,
+      updateMediaConfig,
+      setBalance,
+      exportAllData,
+      exportSyncBundle,
+      importAllData,
+      applySyncBundle,
+      storageError,
+    }),
+    [
+      state,
+      activeSession,
+      activeCharacter,
+      activePersona,
+      activeWorldbook,
+      activeSessionCast,
+      createSession,
+      branchSessionFromMessage,
+      switchSession,
+      updateSessionMeta,
+      markPlotGoalsDone,
+      addSummary,
+      updateSummary,
+      deleteSummary,
+      deleteSession,
+      appendMessage,
+      updateMessageContent,
+      switchMessageSwipe,
+      dropMessageSwipe,
+      deleteMessage,
+      setMessageImage,
+      clearAllImages,
+      updateSessionVariables,
+      pendingDelete,
+      undoDelete,
+      dismissUndo,
+      upsertCharacter,
+      setCharacterVoiceProfile,
+      deleteCharacter,
+      importCharacters,
+      importWorldbooks,
+      importStory,
+      registerStoryCharacters,
+      upsertWorldbook,
+      deleteWorldbook,
+      registerWorldbookPlaces,
+      upsertPersona,
+      deletePersona,
+      updateApiConfig,
+      setTextRules,
+      updateMediaConfig,
+      setBalance,
+      exportAllData,
+      exportSyncBundle,
+      importAllData,
+      applySyncBundle,
+      storageError,
+    ]
+  );
+
+  // 第一次进来且本地没有旧存档时，等 IndexedDB 读完再渲染，避免先闪一下预设角色
+  if (!hydrated && !boot.hadLocal) {
+    return (
+      <div className="flex h-dvh items-center justify-center bg-surface text-xs text-fg-muted">
+        正在读取本地存档…
+      </div>
+    );
+  }
+
+  return <AppStoreContext.Provider value={contextValue}>{children}</AppStoreContext.Provider>;
+};

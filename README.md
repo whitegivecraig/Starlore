@@ -1,0 +1,79 @@
+# 星语剧场（Starlore / textai）
+
+[![CI](https://github.com/whitegivecraig/textai/actions/workflows/ci.yml/badge.svg)](https://github.com/whitegivecraig/textai/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/whitegivecraig/textai?label=Download)](https://github.com/whitegivecraig/textai/releases/latest)
+
+> **一个纯前端、本地优先的多角色 AI 互动剧场应用。**
+> 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；兼容本地推理（LM Studio / Ollama）与任意 OpenAI 兼容接口，并提供 **Web 静态包（626 KB）/ Windows EXE（2~8 MB）/ Android APK（11 MB）** 全端交付。
+
+---
+
+## ✨ 核心亮点
+
+- **🎭 导演级多人剧场**：支持 **多人同场（`multi`）/ 单线隔离（`solo`）** 一键切换；AI 自动判断发言人并匹配气泡，也可手动指定回复人或用 **「推进剧情」** 旁白跳时间、切场景。
+- **🌱 剧情自演化与防爆炸记忆**：长对话自动生成 **五段式长期摘要** + 纯前端 **BM25 中文轻量 RAG**；自动微调角色性格与 **关系现状**，常驻薄配角自动转正补全，新地点 / 物品 / 势力 / 规则自动登记入世界书（支持增量更新与三道上下文预算防线）。
+- **📜 多协议与酒馆生态兼容**：原生支持 **OpenAI 兼容 / Anthropic Claude（Prompt Caching）/ Google Gemini** 三大协议；兼容导入/导出 **SillyTavern V1/V2/V3 角色卡（PNG / JSON）**、内嵌世界书、正则脚本与预设。
+- **🎨 媒体导演与交互状态卡**：文本模型自动分镜生图与推断音色（TTS 流水线预合成零卡顿）；沙盒隔离渲染 HTML 状态栏卡片并支持 `window.Starlore` 安全读写会话变量。
+- **🔐 端到端加密与局域网秒传**：支持 **ChaCha20-Poly1305 加密短码**、离线压缩码以及 **同 Wi-Fi 零配置局域网中转**，电脑接本地模型、手机走云端 API，进度无缝合并。
+
+<details>
+<summary>展开查看完整功能清单（流式续写、显示清洗、主题与响应式等）</summary>
+
+- **流式输出与分支**：思考型模型 reasoning 单独计数；支持随时中断、截断就地续写（自动去重）、swipe 多版本重生成、从任意消息派生分支、6 秒误删撤销。
+- **AI 一句话建卡**：输入自然语言描述即可生成带外在习惯、内心执念与反差记忆点的立体角色卡。
+- **展示层清洗规则**：按顺序执行字面量/正则查找替换，只改显示不改存档原文。
+- **双主题与响应式**：内置「星夜（深色）」与「晨雾（浅色）」双主题，刷新不闪白；宽屏常驻侧栏、移动端自动适配抽屉与安全区。
+- **纯前端容错存储**：`localStorage` 优先，超过 5MB 自动转存分片 `IndexedDB`（配图独立剥离）；内置全局与单卡 `ErrorBoundary`，支持抢救导出本地快照。
+
+</details>
+
+---
+
+## 🚀 快速开始
+
+### 方式一：直接下载安装包（开箱即用）
+
+前往 [GitHub Releases](https://github.com/whitegivecraig/textai/releases/latest) 下载：
+- **Windows 绿色单文件版**：`Starlore-Portable-x64.exe`（免安装，双击即用）
+- **Windows 安装版**：`Starlore-Setup-x64.exe` / `Starlore-x64.msi`
+- **Android 手机端**：`Starlore-Android-arm64.apk`
+- **个人站 Web 静态包**：`Starlore-Web-dist.zip`
+
+### 方式二：本地开发运行
+
+前置要求：**Node.js >= 22**
+
+```bash
+git clone https://github.com/whitegivecraig/textai.git
+cd textai
+npm install
+npm run dev        # 默认 http://localhost:5173（内置跨域代理与局域网同步中转）
+```
+
+常用校验与构建命令：
+
+```bash
+npm test           # 运行核心纯逻辑单元测试
+npm run lint       # oxlint 代码检查
+npm run build      # TypeScript 检查 + 生产包构建（输出至 dist/）
+VITE_BASE=rp npm run build   # 部署到 /rp/ 子路径
+```
+
+---
+
+## 📚 进阶文档
+
+- [世界书触发、宏引擎与长期记忆机制](docs/worldbook.md)
+- [本地推理调优（LM Studio / Ollama / AMD Vulkan）与跨域代理](docs/local-inference.md)
+- [媒体导演（生图 / 语音）与多端加密同步 / 自托管中转](docs/media-and-sync.md)
+- [项目路线图（Roadmap）](ROADMAP.md)
+- [参与贡献指南（Contributing）](CONTRIBUTING.md)
+
+---
+
+## 🤝 参与贡献 & 开源协议
+
+欢迎通过 [Issues](https://github.com/whitegivecraig/textai/issues) 反馈问题或认领 [`good first issue`](https://github.com/whitegivecraig/textai/labels/good%20first%20issue) 提交 PR，详情请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+
+本项目基于 [MIT License](LICENSE) 开源。

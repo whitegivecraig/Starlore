@@ -1,0 +1,323 @@
+import React, { useState } from 'react';
+import { Brain, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { useAppStore } from '../../store/useAppStore';
+import type { SessionSummary } from '../../types';
+import {
+  latestSummaryOf,
+  pendingSummaryStats,
+  resolvedWorldbookId,
+  summarizeSession,
+} from '../../utils/sessionMemory';
+import { Alert, Button, Field, IconButton, Switch, Textarea } from '../ui';
+
+/**
+ * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。
+ * 摘要是「已经发生过的事实」，生成时被注入提示词，用来对抗长剧情的人设漂移。
+ */
+export const MemoryPanel: React.FC = () => {
+  const {
+    activeSession,
+    activeWorldbook,
+    sessions,
+    characters,
+    summaries,
+    apiConfig,
+    addSummary,
+    updateSummary,
+    deleteSummary,
+    upsertWorldbook,
+    updateApiConfig,
+  } = useAppStore();
+
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingText, setEditingText] = useState('');
+
+  const stats = pendingSummaryStats(activeSession, summaries);
+  const own = summaries
+    .filter((s) => s.sessionId === activeSession.id)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const main = characters.find((c) => c.id === activeSession.characterId);
+  const cast = (activeSession.castIds ?? [])
+    .map((id) => characters.find((c) => c.id === id))
+    .filter((c): c is NonNullable<typeof c> => !!c && c.id !== main?.id);
+
+  const handleSummarize = async () => {
+    if (busy) return;
+    if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
+      setError('还没配置模型：请先在「模型与数据」里连上本地服务或填入 API Key');
+      return;
+    }
+    const fresh = pendingSummaryStats(activeSession, summaries);
+    const usePending = fresh.count > 0;
+    const messages = usePending ? fresh.messages : activeSession.messages.slice(-12);
+    const fromIndex = usePending
+      ? fresh.fromIndex
+      : Math.max(0, activeSession.messages.length - messages.length);
+    if (messages.length === 0) {
+      setError('这段剧情还没有可总结的对话');
+      return;
+    }
+    setBusy(true);
+    setNotice(null);
+    setError(null);
+    try {
+      const content = await summarizeSession({
+        apiConfig,
+        session: activeSession,
+        character: main,
+        cast,
+        previousSummary: fresh.latest,
+        messages,
+      });
+      addSummary({
+        sessionId: activeSession.id,
+        fromIndex,
+        toIndex: activeSession.messages.length,
+        messageCount: activeSession.messages.length,
+        content,
+        source: 'manual',
+        shareable: true,
+      });
+      setNotice('总结完成：新的长期记忆会在下一次回复开始生效');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '总结失败');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveEdit = (summary: SessionSummary) => {
+    if (editingText.trim()) {
+      updateSummary(summary.id, { content: editingText.trim() });
+      setNotice('摘要已更新');
+    }
+    setEditingId(null);
+  };
+
+  const sharedOthers = activeWorldbook
+    ? sessions
+        .filter(
+          (s) =>
+            s.id !== activeSession.id &&
+            resolvedWorldbookId(s, characters) === activeWorldbook.id
+        )
+        .map((s) => ({ session: s, summary: latestSummaryOf(summaries, s.id) }))
+        .filter((x) => x.summary?.shareable && x.summary.content)
+    : [];
+
+  return (
+    <div className="space-y-4">
+      <div>
+        <h2 className="flex items-center gap-2 text-sm font-semibold text-fg">
+          <Brain className="h-4 w-4 text-accent" />
+          剧情记忆与人设防漂移
+        </h2>
+        <p className="mt-1 text-xs leading-relaxed text-fg-muted">
+          长对话里模型只看最近若干条消息，早期的性格设定和关键事件容易被冲淡。
+          定期把剧情压成摘要、随每次生成一起带上，能让角色和世界保持一致。
+        </p>
+      </div>
+
+      {notice && <Alert tone="success">{notice}</Alert>}
+      {error && <Alert tone="danger">{error}</Alert>}
+
+      <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="text-xs font-medium text-fg">纯前端 RAG 历史记忆检索</div>
+            <p className="mt-0.5 text-[11px] text-fg-subtle">
+              对话超出上下文窗口时，自动从被裁剪的早期消息里按关键词与双字词频捞回最相关片段（零外部依赖）。
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+              条数
+              <select
+                value={apiConfig.ragTopK ?? 3}
+                onChange={(e) => updateApiConfig({ ragTopK: Number(e.target.value) || 3 })}
+                disabled={apiConfig.enableRag === false}
+                className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg focus:outline-none focus:border-accent"
+              >
+                {[1, 2, 3, 5, 8].map((n) => (
+                  <option key={n} value={n}>
+                    {n} 条
+                  </option>
+                ))}
+              </select>
+            </label>
+            <Switch
+              checked={apiConfig.enableRag !== false}
+              onChange={(checked) => updateApiConfig({ enableRag: checked })}
+              label="启用 RAG 检索"
+            />
+          </div>
+        </div>
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="text-xs font-medium text-fg">
+            本存档摘要
+            <span className="ml-1.5 text-[11px] font-normal text-fg-subtle">
+              已总结至第 {stats.latest?.toIndex ?? 0} 条 · 待总结 {stats.count} 条新消息
+            </span>
+          </div>
+          <Button
+            size="xs"
+            variant="primary"
+            icon={
+              busy ? (
+                <RefreshCw className="h-3 w-3 animate-spin" />
+              ) : (
+                <Plus className="h-3 w-3" />
+              )
+            }
+            disabled={busy}
+            onClick={() => void handleSummarize()}
+          >
+            {busy ? '总结中…' : '立即总结'}
+          </Button>
+        </div>
+        <p className="text-[11px] leading-relaxed text-fg-subtle">
+          自动总结在「设置 → 模型与数据 → 生成参数」里开关，默认每攒 30 条新消息、且你停下来之后自动跑一次。
+        </p>
+
+        {own.length === 0 ? (
+          <p className="rounded-[var(--radius-control)] border border-dashed border-line px-3 py-3 text-[11px] text-fg-subtle">
+            还没有摘要。点「立即总结」把这段剧情变成长期记忆。
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {own.map((summary) => (
+              <div
+                key={summary.id}
+                className="space-y-2 rounded-[var(--radius-control)] border border-line bg-inset p-2.5"
+              >
+                <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
+                  <span>{new Date(summary.createdAt).toLocaleString()}</span>
+                  <span className="text-fg-subtle">
+                    第 {summary.fromIndex}–{summary.toIndex} 条
+                  </span>
+                  <span className="text-fg-subtle">
+                    {summary.source === 'manual' ? '手动总结' : '自动总结'}
+                  </span>
+                  <label className="ml-auto flex items-center gap-1 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={summary.shareable}
+                      onChange={(e) =>
+                        updateSummary(summary.id, { shareable: e.target.checked })
+                      }
+                      className="accent-accent"
+                      title="关掉后这份摘要不再传给同世界观的其他存档"
+                    />
+                    允许共享
+                  </label>
+                  <IconButton
+                    size="icon-sm"
+                    label="删除这条摘要"
+                    onClick={() => deleteSummary(summary.id)}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                  </IconButton>
+                </div>
+                {editingId === summary.id ? (
+                  <>
+                    <Textarea
+                      rows={8}
+                      value={editingText}
+                      onChange={(e) => setEditingText(e.target.value)}
+                      className="text-[11px]"
+                    />
+                    <div className="flex justify-end gap-1.5">
+                      <Button size="xs" onClick={() => setEditingId(null)}>
+                        取消
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        icon={<Save className="h-3 w-3" />}
+                        onClick={() => saveEdit(summary)}
+                      >
+                        保存
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-fg-muted">
+                      {summary.content}
+                    </pre>
+                    <Button
+                      size="xs"
+                      onClick={() => {
+                        setEditingId(summary.id);
+                        setEditingText(summary.content);
+                      }}
+                    >
+                      编辑
+                    </Button>
+                  </>
+                )}
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
+        <div className="text-xs font-medium text-fg">世界观共享记忆</div>
+        {!activeWorldbook ? (
+          <p className="text-[11px] text-fg-subtle">
+            当前存档还没绑定世界观。到存档面板选择「绑定世界书」后，就能和其他存档共享记忆。
+          </p>
+        ) : (
+          <>
+            <Switch
+              checked={activeWorldbook.shareMemory === true}
+              onChange={(checked) =>
+                upsertWorldbook({ ...activeWorldbook, shareMemory: checked })
+              }
+              label="与其他存档互相传递剧情记忆（推荐长线系列开启）"
+              description={`开启后，绑定「${activeWorldbook.name}」的其他存档的摘要会注入本存档提示词；你标为「不允许共享」的摘要不会传出去。`}
+            />
+            <Field
+              label="世界观共享记忆（始终注入所有绑定本书的存档）"
+              hint="手写世界观级长期事实：已确立的规则、势力关系、不可推翻的历史。与自动摘要互不覆盖。"
+            >
+              <Textarea
+                rows={4}
+                value={activeWorldbook.chronicle ?? ''}
+                onChange={(e) =>
+                  upsertWorldbook({ ...activeWorldbook, chronicle: e.target.value })
+                }
+                placeholder="例如：北岸同盟与星港的停火协议已于 2140 年冬签署，任何存档都不能让双方重新开战。"
+              />
+            </Field>
+            <div className="text-[11px] text-fg-muted">
+              同世界观其他存档可传递的摘要：
+              {sharedOthers.length === 0
+                ? '暂无（对方需要先生成至少一份摘要，并允许共享）'
+                : sharedOthers.map(({ session, summary }) => (
+                    <details
+                      key={session.id}
+                      className="mt-1.5 rounded-[var(--radius-control)] border border-line bg-inset px-2 py-1.5"
+                    >
+                      <summary className="cursor-pointer text-[11px] text-fg">
+                        {session.title}（更新至第 {summary!.toIndex} 条）
+                      </summary>
+                      <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-fg-subtle">
+                        {summary!.content}
+                      </pre>
+                    </details>
+                  ))}
+            </div>
+          </>
+        )}
+      </section>
+    </div>
+  );
+};

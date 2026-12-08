@@ -1,0 +1,422 @@
+import { normalizePlotPlan } from './plotPlan';
+import { normalizeSummary } from './sessionMemory';
+import { isPngBytes, parsePngCard, parseTavernCardJson, type ImportedCharacter } from './cardImport';
+import type {
+  CardRefineMeta,
+  Character,
+  ChatMessage,
+  PlotPlan,
+  SessionSummary,
+  Worldbook,
+  WorldbookEntry,
+} from '../types';
+
+/**
+ * 通用导入解析器
+ *
+ * 支持三类数据：
+ * - 角色卡：单个角色 JSON / 角色数组 / 整包备份 JSON 里的 characters
+ * - 世界书：单个世界书 JSON / 数组 / 整包备份里的 worldbooks
+ * - 剧情：存档 JSON / 数组 / 整包备份里的 sessions，以及本应用导出的 Markdown 故事
+ *
+ * 这里只做「解析 + 归一化」，不碰 store：导入时统一发新 id，避免和现有数据撞车。
+ */
+
+export interface StoryDraft {
+  title: string;
+  messages: ChatMessage[];
+  /** 从文件里读到的角色/世界书名字，仅作为 UI 默认选择建议 */
+  sourceCharacterName?: string;
+  sourceWorldbookName?: string;
+  /** 整包备份里存档自带的剧情玩法，导入时一并带过来 */
+  plot?: PlotPlan;
+  /** 存档自带的长期摘要，导入时重新分配 id 并指向新存档 */
+  summaries?: SessionSummary[];
+}
+
+export interface ParsedImport {
+  characters: ImportedCharacter[];
+  worldbooks: Worldbook[];
+  stories: StoryDraft[];
+  warnings: string[];
+}
+
+const MAX_IMPORT_CHARS = 10 * 1024 * 1024;
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null;
+}
+
+function str(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function num(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function strArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : [];
+}
+
+function normalizeCardRefine(value: unknown): CardRefineMeta | undefined {
+  const raw = asRecord(value);
+  if (!raw) return undefined;
+  const lastRefinedAt = num(raw.lastRefinedAt, 0);
+  if (!lastRefinedAt) return undefined;
+  return {
+    lastRefinedAt,
+    sessionId: typeof raw.sessionId === 'string' ? raw.sessionId : undefined,
+    messageCount: Math.max(0, num(raw.messageCount, 0)),
+    lastMessageId: typeof raw.lastMessageId === 'string' ? raw.lastMessageId : undefined,
+    manualEditAt: num(raw.manualEditAt, 0) || undefined,
+    source:
+      raw.source === 'manual' ||
+      raw.source === 'auto-idle' ||
+      raw.source === 'auto-story'
+        ? raw.source
+        : undefined,
+  };
+}
+
+function normalizeCharacter(raw: Record<string, unknown>): Character | null {
+  const name = str(raw.name).trim();
+  if (!name) return null;
+  return {
+    id: makeId('char'),
+    name,
+    avatar: str(raw.avatar, '🌟') || '🌟',
+    tagline: str(raw.tagline),
+    personality: str(raw.personality),
+    scenario: str(raw.scenario),
+    speakingStyle: str(raw.speakingStyle),
+    firstMessage: str(raw.firstMessage),
+    exampleDialogue: str(raw.exampleDialogue),
+    appearance: str(raw.appearance) || undefined,
+    voice: str(raw.voice) || undefined,
+    systemPrompt: str(raw.systemPrompt) || undefined,
+    authorNote: str(raw.authorNote) || undefined,
+    // voiceProfile 带角色卡指纹，导入后一定会失效，交给朗读时重新推断
+    worldbookId: undefined,
+    createdAt: num(raw.createdAt, Date.now()),
+    origin: raw.origin === 'story' ? 'story' : 'manual',
+    lastSeenAt: num(raw.lastSeenAt, 0) || undefined,
+    cardRefine: normalizeCardRefine(raw.cardRefine),
+  };
+}
+
+function normalizeEntry(raw: unknown): WorldbookEntry | null {
+  const entry = asRecord(raw);
+  if (!entry) return null;
+  const title = str(entry.title).trim();
+  if (!title) return null;
+  return {
+    id: makeId('wbe'),
+    title,
+    keywords: strArray(entry.keywords),
+    alwaysActive: entry.alwaysActive === true,
+    content: str(entry.content),
+    enabled: entry.enabled !== false,
+    ...(entry.useRegex === true ? { useRegex: true } : {}),
+    order: num(entry.order, 100),
+    ...(num(entry.scanDepth, 0) > 0 ? { scanDepth: num(entry.scanDepth, 0) } : {}),
+    probability: Math.max(0, Math.min(100, num(entry.probability, 100))),
+    ...(entry.recursive === true ? { recursive: true } : {}),
+  };
+}
+
+function normalizeWorldbook(raw: Record<string, unknown>): Worldbook | null {
+  const name = str(raw.name).trim();
+  if (!name) return null;
+  const entries = Array.isArray(raw.entries)
+    ? raw.entries.map(normalizeEntry).filter((e): e is WorldbookEntry => !!e)
+    : [];
+  return {
+    id: makeId('wb'),
+    name,
+    description: str(raw.description),
+    globalLore: str(raw.globalLore),
+    entries,
+  };
+}
+
+function normalizeMessage(raw: unknown, index: number): ChatMessage | null {
+  const msg = asRecord(raw);
+  if (!msg) return null;
+  const content = str(msg.content);
+  if (!content.trim()) return null;
+  const role = msg.role === 'assistant' || msg.role === 'system' ? msg.role : 'user';
+  const result: ChatMessage = {
+    id: makeId('msg'),
+    role,
+    content,
+    timestamp: num(msg.timestamp, Date.now() + index),
+  };
+  if (msg.kind === 'directive') result.kind = 'directive';
+  if (typeof msg.personaName === 'string') result.personaName = msg.personaName;
+  if (typeof msg.speakerName === 'string') result.speakerName = msg.speakerName;
+  if (role === 'assistant') {
+    result.swipes = [content];
+    result.swipeIndex = 0;
+  }
+  return result;
+}
+
+function normalizeStory(
+  raw: Record<string, unknown>,
+  filename: string,
+  lookup?: {
+    characters?: { id: string; name: string }[];
+    worldbooks?: { id: string; name: string }[];
+  }
+): StoryDraft | null {
+  if (!Array.isArray(raw.messages)) return null;
+  const messages = raw.messages
+    .map(normalizeMessage)
+    .filter((m): m is ChatMessage => !!m);
+  if (messages.length === 0) return null;
+  const characterId = str(raw.characterId);
+  const worldbookId = str(raw.worldbookId);
+  return {
+    title: str(raw.title).trim() || filename || '导入剧情',
+    messages,
+    sourceCharacterName: lookup?.characters?.find((c) => c.id === characterId)?.name,
+    sourceWorldbookName: lookup?.worldbooks?.find((w) => w.id === worldbookId)?.name,
+    ...(raw.plot ? { plot: normalizePlotPlan(raw.plot as Partial<PlotPlan>) } : {}),
+    ...(Array.isArray(raw.summaries)
+      ? {
+          summaries: raw.summaries
+            .map((s) => normalizeSummary(s as Partial<SessionSummary>))
+            .filter((s): s is SessionSummary => !!s),
+        }
+      : {}),
+  };
+}
+
+/** 解析本应用导出的 Markdown：# 标题 / - 角色：xxx / **说话人** + 正文 */
+function markdownToStory(text: string, filename: string): StoryDraft {
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let title = filename || '导入剧情';
+  let sourceCharacterName: string | undefined;
+
+  for (const line of lines.slice(0, 20)) {
+    const heading = line.match(/^#\s+(.+?)\s*$/);
+    if (heading) {
+      title = heading[1];
+      break;
+    }
+  }
+  for (const line of lines.slice(0, 20)) {
+    const metadata = line.match(/^-\s*角色[：:]\s*(.+?)\s*$/);
+    if (metadata) {
+      sourceCharacterName = metadata[1].replace(/（.*$|\(.*$/, '').trim();
+      break;
+    }
+  }
+
+  const blocks: { speaker: string; body: string[] }[] = [];
+  let current: { speaker: string; body: string[] } | null = null;
+  for (const line of lines) {
+    const speaker = line.match(/^\*\*(.+?)\*\*\s*$/);
+    if (speaker) {
+      if (current) blocks.push(current);
+      current = { speaker: speaker[1].trim(), body: [] };
+      continue;
+    }
+    if (!current) continue;
+    if (/^---+\s*$/.test(line)) continue;
+    if (/^[-#]\s/.test(line)) continue; // 导出文件头部的元信息
+    current.body.push(line);
+  }
+  if (current) blocks.push(current);
+
+  const messages: ChatMessage[] = [];
+  for (const block of blocks) {
+    const content = block.body.join('\n').trim();
+    if (!content) continue;
+    const isMain = !!sourceCharacterName && block.speaker === sourceCharacterName;
+    const msg: ChatMessage = {
+      id: makeId('msg'),
+      role: isMain ? 'assistant' : 'user',
+      content,
+      timestamp: Date.now() + messages.length,
+    };
+    if (!isMain) msg.personaName = block.speaker;
+    if (isMain) {
+      msg.swipes = [content];
+      msg.swipeIndex = 0;
+    }
+    messages.push(msg);
+  }
+
+  // 纯文本小说 / 没写成 **名字** 的故事：作为一条旁白指令导入，方便接着往下写
+  if (messages.length === 0) {
+    const body = text
+      .split('\n')
+      .filter((line) => !/^#\s/.test(line) && !/^-\s/.test(line) && !/^---+\s*$/.test(line))
+      .join('\n')
+      .trim();
+    if (body) {
+      messages.push({
+        id: makeId('msg'),
+        role: 'user',
+        kind: 'directive',
+        content: body,
+        personaName: '导入旁白',
+        timestamp: Date.now(),
+      });
+    }
+  }
+
+  return { title, messages, sourceCharacterName };
+}
+
+function collectRecords(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
+  const record = asRecord(value);
+  if (!record) return [];
+  // 整包备份：每个分类各取各的
+  if (
+    'characters' in record ||
+    'worldbooks' in record ||
+    'sessions' in record ||
+    'personas' in record
+  ) {
+    return [
+      ...(Array.isArray(record.characters) ? record.characters : []),
+      ...(Array.isArray(record.worldbooks) ? record.worldbooks : []),
+      ...(Array.isArray(record.sessions) ? record.sessions : []),
+    ];
+  }
+  return [value];
+}
+
+/**
+ * 解析导入文件内容。文件格式不对时返回空结果 + warnings，不抛异常，
+ * 让调用方统一展示「没识别到可导入的内容」。
+ */
+export function parseImportText(text: string, filename = ''): ParsedImport {
+  const result: ParsedImport = { characters: [], worldbooks: [], stories: [], warnings: [] };
+  if (!text || !text.trim()) {
+    result.warnings.push('文件是空的');
+    return result;
+  }
+  if (text.length > MAX_IMPORT_CHARS) {
+    result.warnings.push('文件超过 10 MB，请先拆分后再导入');
+    return result;
+  }
+
+  const cleanName = filename.replace(/\.(json|md|markdown|txt)$/i, '').trim();
+  const trimmed = text.trim();
+
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
+    result.stories.push(markdownToStory(text, cleanName));
+    return result;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(trimmed);
+  } catch (err) {
+    result.warnings.push(`JSON 解析失败：${err instanceof Error ? err.message : '格式错误'}`);
+    return result;
+  }
+
+  const records = collectRecords(parsed);
+  // 整包备份时先归一化角色/世界书，供存档里的 id 反查名字
+  const root = asRecord(parsed);
+  const backupCharacters = Array.isArray(root?.characters)
+    ? root.characters.map(asRecord).filter((r): r is Record<string, unknown> => !!r)
+    : [];
+  const backupWorldbooks = Array.isArray(root?.worldbooks)
+    ? root.worldbooks.map(asRecord).filter((r): r is Record<string, unknown> => !!r)
+    : [];
+  const lookup = {
+    characters: backupCharacters
+      .map((r) => ({ id: str(r.id), name: str(r.name) }))
+      .filter((c) => c.id && c.name),
+    worldbooks: backupWorldbooks
+      .map((r) => ({ id: str(r.id), name: str(r.name) }))
+      .filter((w) => w.id && w.name),
+  };
+
+  for (const item of records) {
+    const raw = asRecord(item);
+    if (!raw) {
+      result.warnings.push('跳过了一条不是对象的数据');
+      continue;
+    }
+    if (Array.isArray(raw.messages)) {
+      const story = normalizeStory(raw, cleanName, lookup);
+      if (story) result.stories.push(story);
+      else result.warnings.push(`剧情「${str(raw.title, '未命名')}」没有可用消息，已跳过`);
+      continue;
+    }
+    // 酒馆角色卡（V1 平铺 / V2、V3 的 { spec, data }）：字段名和本应用不一样，单独映射
+    const tavern = parseTavernCardJson(raw);
+    if (tavern) {
+      result.characters.push(...tavern.characters);
+      result.warnings.push(...tavern.warnings);
+      continue;
+    }
+    if (Array.isArray(raw.entries) && str(raw.name).trim()) {
+      const worldbook = normalizeWorldbook(raw);
+      if (worldbook) result.worldbooks.push(worldbook);
+      continue;
+    }
+    if (str(raw.name).trim()) {
+      const character = normalizeCharacter(raw);
+      if (character) result.characters.push(character);
+      continue;
+    }
+    result.warnings.push('有一条数据缺少名字或消息，已跳过');
+  }
+  return result;
+}
+
+/** 读取导入文件：限制体积，避免再被超大文件拖垮内存 */
+export async function readImportFile(file: File): Promise<string> {
+  if (file.size > MAX_IMPORT_CHARS) {
+    throw new Error('文件超过 10 MB，请先拆分后再导入');
+  }
+  return file.text();
+}
+
+/**
+ * 统一文件入口：PNG 当成酒馆角色卡解析（读 chara / ccv3 文本块），
+ * 其余按 JSON / Markdown / 纯文本走 parseImportText。
+ */
+export async function parseImportFile(file: File): Promise<ParsedImport> {
+  if (file.size > MAX_IMPORT_CHARS) {
+    throw new Error('文件超过 10 MB，请先拆分后再导入');
+  }
+  const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (isPngBytes(head)) {
+    const parsed = await parsePngCard(file);
+    return {
+      characters: parsed.characters,
+      worldbooks: [],
+      stories: [],
+      warnings: parsed.warnings,
+    };
+  }
+  return parseImportText(await file.text(), file.name);
+}
+
+/** 从整包备份里只挑某一类，供各面板的「导入」按钮使用 */
+export function pickImportCategory(parsed: ParsedImport, kind: 'character' | 'worldbook' | 'story') {
+  if (kind === 'character') return parsed.characters;
+  if (kind === 'worldbook') return parsed.worldbooks;
+  return parsed.stories;
+}
+
+/** 给会话标题用：去掉文件名后缀和路径 */
+export function importBaseName(filename: string): string {
+  return filename.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim();
+}

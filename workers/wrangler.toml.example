@@ -1,0 +1,7 @@
+name = "starlore-sync-relay"
+main = "sync-worker.js"
+compatibility_date = "2025-01-01"
+
+[[kv_namespaces]]
+binding = "SYNC_KV"
+id = "替换为你的_KV_NAMESPACE_ID"
