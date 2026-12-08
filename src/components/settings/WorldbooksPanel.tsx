@@ -1,17 +1,47 @@
-import React, { useRef, useState } from 'react';
-import { BookOpen, Plus, Save, Trash2, Upload } from 'lucide-react';
+import React, { useMemo, useRef, useState } from 'react';
+import { BookOpen, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
-import { Alert, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui';
+import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui';
 import { parseImportText, readImportFile } from '../../utils/importAssets';
 import type { Worldbook, WorldbookEntry } from '../../types';
+
+type EntryFilter = 'all' | '地点' | '物品' | '势力' | '规则' | 'always';
+
+function inferEntryCategory(entry: WorldbookEntry): '地点' | '物品' | '势力' | '规则' | null {
+  const c = entry.content.trim();
+  if (/^\[(?:物品|道具|信物|装备)\]/.test(c)) return '物品';
+  if (/^\[(?:势力|组织|派系)\]/.test(c)) return '势力';
+  if (/^\[(?:规则|契约|约定)\]/.test(c)) return '规则';
+  if (/^\[(?:地点|场景)\]/.test(c) || entry.id.startsWith('loc-')) return '地点';
+  return null;
+}
 
 export const WorldbooksPanel: React.FC = () => {
   const { worldbooks, upsertWorldbook, deleteWorldbook, importWorldbooks } = useAppStore();
   const [editing, setEditing] = useState<Worldbook | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [entryFilter, setEntryFilter] = useState<EntryFilter>('all');
+  const [entryQuery, setEntryQuery] = useState('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const filteredEntries = useMemo(() => {
+    if (!editing) return [];
+    const q = entryQuery.trim().toLowerCase();
+    return editing.entries.filter((entry) => {
+      if (entryFilter === 'always' && !entry.alwaysActive) return false;
+      if (entryFilter !== 'all' && entryFilter !== 'always') {
+        if (inferEntryCategory(entry) !== entryFilter) return false;
+      }
+      if (!q) return true;
+      return (
+        entry.title.toLowerCase().includes(q) ||
+        entry.content.toLowerCase().includes(q) ||
+        entry.keywords.some((k) => k.toLowerCase().includes(q))
+      );
+    });
+  }, [editing, entryFilter, entryQuery]);
 
   const startNew = () => {
     setEditing({
@@ -152,6 +182,46 @@ export const WorldbooksPanel: React.FC = () => {
             </Button>
           </div>
 
+          {editing.entries.length > 0 && (
+            <div className="space-y-2 rounded-xl border border-line/70 bg-surface/60 p-2.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2 text-fg-subtle" />
+                <Input
+                  type="text"
+                  value={entryQuery}
+                  onChange={(e) => setEntryQuery(e.target.value)}
+                  placeholder="搜索条目标题、关键词或正文…"
+                  className="py-1.5 pl-8 text-xs"
+                />
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {(
+                  [
+                    { id: 'all', label: `全部 (${editing.entries.length})` },
+                    { id: '地点', label: '地点' },
+                    { id: '物品', label: '物品' },
+                    { id: '势力', label: '势力' },
+                    { id: '规则', label: '规则' },
+                    { id: 'always', label: '常驻' },
+                  ] as const
+                ).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setEntryFilter(item.id)}
+                    className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
+                      entryFilter === item.id
+                        ? 'bg-accent text-white'
+                        : 'bg-raised text-fg-muted hover:text-fg'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {editing.entries.length === 0 && (
             <EmptyState
               icon={<BookOpen className="h-5 w-5" />}
@@ -160,9 +230,20 @@ export const WorldbooksPanel: React.FC = () => {
             />
           )}
 
-          {editing.entries.map((entry) => (
+          {editing.entries.length > 0 && filteredEntries.length === 0 && (
+            <EmptyState
+              icon={<Search className="h-5 w-5" />}
+              title="没有匹配的条目"
+              hint="换个关键词或切回「全部」查看所有条目。"
+            />
+          )}
+
+          {filteredEntries.map((entry) => {
+            const cat = inferEntryCategory(entry);
+            return (
             <div key={entry.id} className="space-y-2 rounded-xl border border-line bg-raised p-2.5">
               <div className="flex items-center gap-2">
+                {cat && <Badge tone="neutral">{cat}</Badge>}
                 <Input
                   type="text"
                   value={entry.title}
@@ -400,7 +481,8 @@ export const WorldbooksPanel: React.FC = () => {
                 className="py-1.5"
               />
             </div>
-          ))}
+            );
+          })}
         </div>
 
         <div className="flex justify-end gap-2 pt-2">

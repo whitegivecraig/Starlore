@@ -13,6 +13,7 @@ import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import android.widget.Toast
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -25,11 +26,24 @@ import java.io.File
 class MainActivity : TauriActivity() {
   private var activeDownloadId: Long = -1L
   private var downloadReceiver: BroadcastReceiver? = null
+  private var lastBackPressAt: Long = 0L
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     applyImmersiveInsets()
+    onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+      override fun handleOnBackPressed() {
+        val now = System.currentTimeMillis()
+        if (now - lastBackPressAt < 2000L) {
+          isEnabled = false
+          onBackPressedDispatcher.onBackPressed()
+          return
+        }
+        lastBackPressAt = now
+        Toast.makeText(this@MainActivity, "再按一次退出星语剧场", Toast.LENGTH_SHORT).show()
+      }
+    })
   }
 
   override fun onDestroy() {

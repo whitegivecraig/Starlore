@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useRef, useState } from 'react';
-import { Cloud, Database, Download, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import { Cloud, Database, Download, ImageOff, RefreshCw, Sparkles, Upload } from 'lucide-react';
 import type { SyncModalMode } from '../SyncModal';
 import { useAppStore } from '../../store/useAppStore';
 import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater';
@@ -13,9 +13,11 @@ const UpdateModal = lazy(() =>
 );
 
 export const SyncAndAboutPanel: React.FC = () => {
-  const { exportAllData, importAllData } = useAppStore();
+  const { sessions, characters, worldbooks, exportAllData, importAllData, clearAllImages } =
+    useAppStore();
   const [syncModalMode, setSyncModalMode] = useState<SyncModalMode | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [confirmClearImages, setConfirmClearImages] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [manualUpdateInfo, setManualUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -96,6 +98,11 @@ export const SyncAndAboutPanel: React.FC = () => {
       <SectionCard
         title="整包数据备份"
         icon={<Database className="h-3.5 w-3.5 text-accent" />}
+        aside={
+          <Badge tone="neutral">
+            {sessions.length} 存档 · {characters.length} 角色 · {worldbooks.length} 世界书
+          </Badge>
+        }
         bodyClassName="space-y-2.5"
       >
         <p className="text-xs leading-relaxed text-fg-muted">
@@ -111,6 +118,22 @@ export const SyncAndAboutPanel: React.FC = () => {
             onClick={() => fileInputRef.current?.click()}
           >
             导入 JSON 备份
+          </Button>
+          <Button
+            size="sm"
+            variant={confirmClearImages ? 'danger' : undefined}
+            icon={<ImageOff className="h-3.5 w-3.5" />}
+            onClick={() => {
+              if (!confirmClearImages) {
+                setConfirmClearImages(true);
+                return;
+              }
+              clearAllImages();
+              setConfirmClearImages(false);
+              setStatusMsg('已清空所有剧情配图（角色头像保留），本地空间已释放。');
+            }}
+          >
+            {confirmClearImages ? '确认清空所有剧情配图？' : '清空剧情配图'}
           </Button>
           <input
             ref={fileInputRef}
