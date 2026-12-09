@@ -74,7 +74,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
           bodyClassName="space-y-2.5"
         >
           {people.map((person, idx) => {
-            const st = readCharacterAffection(activeSession.variables, person.name);
+            const st = readCharacterAffection(activeSession.variables, person.name, person);
             return (
               <div
                 key={person.id}

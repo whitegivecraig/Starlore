@@ -27,6 +27,10 @@ export interface Character {
   speakingStyle: string;
   /** 人际关系与态度印象（可由角色卡自动优化随剧情演进，也可手动编辑） */
   relationships?: string;
+  /** 开局初始好感度（0–100，不填则根据人际关系/人设自动推断） */
+  initialAffection?: number;
+  /** 开局初始心情（不填则根据初始好感度/关系自动推断） */
+  initialMood?: string;
   firstMessage: string;
   exampleDialogue: string;
   /** 外貌 / 服装 / 气质，供「生图」组装提示词；不填时退回 tagline + personality */

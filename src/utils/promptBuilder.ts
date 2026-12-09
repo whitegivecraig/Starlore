@@ -538,6 +538,7 @@ export function buildPromptMessages(params: {
     const affText = buildAffectionPrompt({
       charName,
       castNames: activeCast.map((c) => c.name),
+      characters: [params.character, ...activeCast],
       variables: mutableVars,
     });
     if (affText) {

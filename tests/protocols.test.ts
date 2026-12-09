@@ -18,6 +18,7 @@ import { compareSemver, parseUpdatePayload } from '../src/utils/appUpdater.ts';
 import {
   affectionTier,
   buildAffectionPrompt,
+  inferInitialAffection,
   readCharacterAffection,
   readCustomVariables,
 } from '../src/utils/affection.ts';
@@ -269,4 +270,38 @@ test('macroEngine: stripStreamingVariableTags hides complete and trailing unclos
     stripStreamingVariableTags('递给你一杯茶。{{addvar::林雾_好感'),
     '递给你一杯茶。'
   );
+});
+
+test('affection: infers initial affection from relationships/persona and respects overrides', () => {
+  assert.deepEqual(
+    inferInitialAffection({ relationships: '两家是百年世仇，见面就想拔刀。' }),
+    { score: 5, mood: '敌视' }
+  );
+  assert.deepEqual(
+    inferInitialAffection({ relationships: '青梅竹马的恋人，彼此深爱。' }),
+    { score: 82, mood: '温柔' }
+  );
+  assert.deepEqual(
+    inferInitialAffection({
+      relationships: '百年世仇',
+      initialAffection: 15,
+      initialMood: '冷笑',
+    }),
+    { score: 15, mood: '冷笑' }
+  );
+
+  const feud = readCharacterAffection(undefined, '谢渊', {
+    name: '谢渊',
+    relationships: '与 {{user}} 是不共戴天的宿敌。',
+  });
+  assert.equal(feud.score, 5);
+  assert.equal(feud.mood, '敌视');
+  assert.equal(feud.tier.label, '戒备疏离');
+
+  const prompt = buildAffectionPrompt({
+    charName: '谢渊',
+    characters: [{ name: '谢渊', relationships: '宿敌' }],
+    variables: {},
+  });
+  assert.ok(prompt.includes('谢渊：好感 5/100（戒备疏离），当前心情「敌视」'));
 });

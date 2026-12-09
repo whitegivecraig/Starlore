@@ -97,8 +97,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
 
   const mainAffection = useMemo(
-    () => readCharacterAffection(activeSession.variables, activeCharacter.name),
-    [activeSession.variables, activeCharacter.name]
+    () => readCharacterAffection(activeSession.variables, activeCharacter.name, activeCharacter),
+    [activeSession.variables, activeCharacter]
   );
 
   const lastAssistantText = useMemo(() => {

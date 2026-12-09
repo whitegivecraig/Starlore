@@ -539,6 +539,41 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           />
         </Field>
 
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Field
+            label="开局初始好感（0–100）"
+            hint="留空则按人际关系/人设自动推断（如世仇 5 / 恋人 82）"
+          >
+            <Input
+              type="number"
+              min={0}
+              max={100}
+              value={editing.initialAffection ?? ''}
+              onChange={(e) => {
+                const raw = e.target.value.trim();
+                setEditing({
+                  ...editing,
+                  initialAffection:
+                    raw === '' ? undefined : Math.max(0, Math.min(100, Math.round(Number(raw) || 0))),
+                });
+              }}
+              placeholder="留空自动推断（默认 30）"
+            />
+          </Field>
+          <Field label="开局初始心情" hint="留空则随关系与初始好感自动匹配">
+            <Input
+              value={editing.initialMood ?? ''}
+              onChange={(e) =>
+                setEditing({
+                  ...editing,
+                  initialMood: e.target.value || undefined,
+                })
+              }
+              placeholder="例如：敌视 / 戒备 / 温柔"
+            />
+          </Field>
+        </div>
+
         <Field
           label="开场白"
           action={
