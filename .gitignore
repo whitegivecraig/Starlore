@@ -47,3 +47,7 @@ src-tauri/gen/android/app/src/main/jniLibs/
 # 本地工具工作目录
 .workbuddy/
 .workbuddy-ai/
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]

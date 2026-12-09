@@ -1,8 +1,9 @@
 import React from 'react';
-import { BookOpen, Heart, Route, Sparkles, Sliders } from 'lucide-react';
+import { BookOpen, Heart, Puzzle, Route, Sparkles, Sliders } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { readCharacterAffection, readCustomVariables } from '../utils/affection';
 import { AvatarInline } from './Avatar';
+import { SandboxFrame } from './SandboxFrame';
 import { Badge, Button, Drawer, EmptyState, SectionCard, Switch } from './ui';
 import type { SettingsTab } from './chat/types';
 
@@ -24,8 +25,10 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
     activeCharacter,
     activeSessionCast,
     activeWorldbook,
+    extensions = [],
     updateSessionMeta,
   } = useAppStore();
+  const sideExtensions = extensions.filter((e) => e.enabled && e.mount === 'side-panel');
 
   const trackingEnabled = activeSession.trackAffection !== false;
   const people = [activeCharacter, ...activeSessionCast];
@@ -217,6 +220,33 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
             ))}
           </SectionCard>
         )}
+
+        {/* ── 侧栏沙盒扩展面板 ────────────────────────────── */}
+        {sideExtensions.map((ext) => (
+          <SectionCard
+            key={ext.id}
+            title={ext.name}
+            icon={<Puzzle className="h-3.5 w-3.5 text-accent" />}
+            aside={
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenSettings('extensions');
+                }}
+                className="text-[11px] text-accent hover:underline cursor-pointer"
+              >
+                管理扩展
+              </button>
+            }
+          >
+            <SandboxFrame
+              html={ext.html}
+              title={ext.name}
+              permissions={ext.permissions}
+            />
+          </SectionCard>
+        ))}
       </div>
     </Drawer>
   );

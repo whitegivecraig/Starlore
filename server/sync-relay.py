@@ -25,6 +25,7 @@ import json
 import os
 import random
 import re
+import socket
 import threading
 import time
 import urllib.error
@@ -39,16 +40,25 @@ PORT = int(os.environ.get('SYNC_PORT', '8099'))
 TTL = int(os.environ.get('SYNC_TTL', str(7 * 24 * 3600)))
 MAX_PAYLOAD = int(os.environ.get('SYNC_MAX', str(12 * 1024 * 1024)))
 PREFIX = os.environ.get('SYNC_PREFIX', '/sync-relay').rstrip('/')
+PROXY_AUTH_TOKEN = os.environ.get('PROXY_AUTH_TOKEN', '').strip()
 
 ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 ID_RE = re.compile(r'^[A-Z0-9]{4,32}$')
 
 CORS = {
-    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Origin': os.environ.get('SYNC_ALLOWED_ORIGIN', '*'),
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base, X-Proxy-Token',
     'Access-Control-Max-Age': '86400',
 }
+
+
+def _is_public_ip(ip_str):
+    try:
+        ip = ipaddress.ip_address(ip_str)
+        return not (ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved or ip.is_multicast)
+    except ValueError:
+        return False
 
 
 def is_allowed_upstream(raw_url):
@@ -59,15 +69,26 @@ def is_allowed_upstream(raw_url):
     if parsed.scheme not in ('http', 'https'):
         return False
     host = (parsed.hostname or '').lower()
-    if not host or host in ('localhost', '0.0.0.0'):
+    if not host or host in ('localhost', '0.0.0.0') or host.endswith('.local') or host.endswith('.internal'):
         return False
     try:
-        ip = ipaddress.ip_address(host)
-        if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_reserved:
-            return False
+        ipaddress.ip_address(host)
+        return _is_public_ip(host)
     except ValueError:
         pass
-    return True
+    try:
+        infos = socket.getaddrinfo(host, None)
+        return bool(infos) and all(_is_public_ip(info[4][0]) for info in infos)
+    except OSError:
+        return False
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def ensure_data_dir():
@@ -146,6 +167,12 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def handle_llm_proxy(self, method):
+        if PROXY_AUTH_TOKEN:
+            token = (self.headers.get('X-Proxy-Token') or '').strip()
+            if token != PROXY_AUTH_TOKEN:
+                self.send_json({'error': 'Unauthorized proxy request'}, 401)
+                return
+
         target_base = (self.headers.get('X-Target-Base') or '').strip().rstrip('/')
         if not is_allowed_upstream(target_base):
             self.send_json({'error': 'Invalid or disallowed X-Target-Base'}, 400)
@@ -179,7 +206,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         req = urllib.request.Request(target_url, data=body, headers=req_headers, method=method)
         try:
-            resp = urllib.request.urlopen(req, timeout=120)
+            resp = _NO_REDIRECT_OPENER.open(req, timeout=120)
         except urllib.error.HTTPError as exc:
             resp = exc
         except Exception as exc:

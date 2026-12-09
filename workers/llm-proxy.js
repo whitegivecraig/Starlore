@@ -15,26 +15,34 @@
  * 只做转发，不缓存、不落盘，消息内容不经过任何存储。
  */
 
-const CORS = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-  'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Target-Base,x-api-key,anthropic-version',
-  'Access-Control-Max-Age': '86400',
-};
+function getCorsHeaders(env) {
+  return {
+    'Access-Control-Allow-Origin': (env && env.ALLOWED_ORIGIN) || '*',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Target-Base,X-Proxy-Token,x-api-key,anthropic-version',
+    'Access-Control-Max-Age': '86400',
+  };
+}
 
 function isAllowedUpstream(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase();
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (
+      !host ||
       host === 'localhost' ||
       host === '127.0.0.1' ||
       host === '::1' ||
       host === '0.0.0.0' ||
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
       host.startsWith('10.') ||
       host.startsWith('192.168.') ||
       host.startsWith('169.254.') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('fe80:') ||
       /^172\.(1[6-9]|2\d|3[01])\./.test(host)
     ) {
       return false;
@@ -47,8 +55,18 @@ function isAllowedUpstream(rawUrl) {
 
 export default {
   async fetch(request, env) {
+    const CORS = getCorsHeaders(env);
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: CORS });
+    }
+
+    const requiredToken = String((env && env.PROXY_AUTH_TOKEN) || '').trim();
+    const providedToken = String(request.headers.get('x-proxy-token') || '').trim();
+    if (requiredToken && providedToken !== requiredToken) {
+      return new Response('未授权的代理请求（缺少或无效的 X-Proxy-Token）', {
+        status: 401,
+        headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
     }
 
     const headerTarget = (request.headers.get('x-target-base') || '').trim().replace(/\/+$/, '');
@@ -79,7 +97,9 @@ export default {
     headers.delete('origin');
     headers.delete('referer');
     headers.delete('x-target-base');
-    if (!headers.get('authorization') && env.UPSTREAM_KEY) {
+    headers.delete('x-proxy-token');
+    // 仅当配置了 PROXY_AUTH_TOKEN 且鉴权通过，或固定上游模式下才注入服务端密钥，防止开放代理泄露额度
+    if (!headers.get('authorization') && env.UPSTREAM_KEY && (requiredToken || !headerTarget)) {
       headers.set('authorization', `Bearer ${env.UPSTREAM_KEY}`);
     }
 
@@ -90,7 +110,7 @@ export default {
         method: request.method,
         headers,
         body: isBodyless ? undefined : request.body,
-        redirect: 'follow',
+        redirect: 'manual',
       });
     } catch (err) {
       return new Response(`上游请求失败：${err && err.message ? err.message : err}`, {

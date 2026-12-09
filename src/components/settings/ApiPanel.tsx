@@ -28,6 +28,7 @@ import {
   Switch,
   Textarea,
 } from '../ui';
+import { SetupWizard } from './SetupWizard';
 
 const API_PRESETS: Array<{
   label: string;
@@ -70,6 +71,9 @@ export const ApiPanel: React.FC = () => {
   } | null>(null);
   const [checking, setChecking] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
+  const [wizardOpen, setWizardOpen] = useState(
+    () => !apiConfig.apiKey.trim() && !isLocalBaseUrl(apiConfig.baseUrl)
+  );
 
   // 余额只对查询时的那个接口有效，切换接口后不再展示
   const balance =
@@ -119,9 +123,33 @@ export const ApiPanel: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      {wizardOpen && (
+        <SetupWizard
+          onApply={(patch, message) => {
+            updateApiConfig(patch);
+            setStatusMsg(message);
+            setErrState(null);
+            setWizardOpen(false);
+          }}
+        />
+      )}
       {/* ── 接口连接 ─────────────────────────────────────── */}
       <div data-setting-anchor="api-connection">
-      <SectionCard title="接口连接" icon={<Cpu className="h-3.5 w-3.5 text-accent" />}>
+      <SectionCard
+        title="接口连接"
+        icon={<Cpu className="h-3.5 w-3.5 text-accent" />}
+        aside={
+          !wizardOpen ? (
+            <button
+              type="button"
+              onClick={() => setWizardOpen(true)}
+              className="text-[11px] text-accent hover:underline cursor-pointer"
+            >
+              快速接入向导
+            </button>
+          ) : undefined
+        }
+      >
         <div>
           <span className="mb-1.5 block text-[11px] text-fg-muted">常用接口快速填入</span>
           <div className="flex flex-wrap gap-1.5">

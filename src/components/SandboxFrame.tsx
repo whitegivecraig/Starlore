@@ -1,99 +1,176 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import type { ExtensionPermission } from '../types';
+import { hasExtensionPermission } from '../utils/extensionRegistry';
 
 interface SandboxFrameProps {
   html: string;
+  title?: string;
+  permissions?: ExtensionPermission[];
+  onSendDirective?: (text: string) => void;
 }
 
+const DEFAULT_INLINE_PERMISSIONS: ExtensionPermission[] = ['vars:read', 'vars:write'];
+
 /**
- * 沙盒化前端卡片渲染器（用于酒馆状态栏 / 好感度面板 / HTML+CSS+JS 卡片）：
+ * 沙盒化前端卡片 / 扩展面板渲染器：
  * - 仅授予 allow-scripts，不授予 allow-same-origin，隔离 localStorage / IndexedDB 与主站 DOM；
  * - 通过 ResizeObserver + postMessage 自适应高度；
- * - 提供受限的 window.Starlore 变量桥接（只允许读取/更新当前存档的轻量变量表）；
+ * - 按权限白名单提供 window.Starlore 桥接（变量读写、只读会话摘要、受控旁白指令）；
  * - 同步主站亮/暗主题底色与字体，避免刺眼白底或样式割裂。
  */
-export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(({ html }) => {
-  const frameId = useId();
-  const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const [height, setHeight] = useState(120);
-  const { activeSession, updateSessionVariables } = useAppStore();
-  const variablesRef = useRef(activeSession?.variables ?? {});
+export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
+  ({ html, title = '角色状态卡片', permissions = DEFAULT_INLINE_PERMISSIONS, onSendDirective }) => {
+    const frameId = useId();
+    const iframeRef = useRef<HTMLIFrameElement | null>(null);
+    const [height, setHeight] = useState(120);
+    const {
+      activeSession,
+      activeCharacter,
+      activePersona,
+      updateSessionVariables,
+    } = useAppStore();
 
-  useEffect(() => {
-    variablesRef.current = activeSession?.variables ?? {};
-    const win = iframeRef.current?.contentWindow;
-    if (win) {
-      win.postMessage(
-        { type: 'starlore-vars-sync', id: frameId, variables: variablesRef.current },
-        '*'
-      );
-    }
-  }, [activeSession?.variables, frameId]);
+    const canReadVars = hasExtensionPermission(permissions, 'vars:read');
+    const canWriteVars = hasExtensionPermission(permissions, 'vars:write');
+    const canReadSession = hasExtensionPermission(permissions, 'session:read');
+    const canSendDirective = hasExtensionPermission(permissions, 'directive:send');
 
-  useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
-      const data = event.data as {
-        type?: string;
-        id?: string;
-        height?: number;
-        key?: unknown;
-        value?: unknown;
-        patch?: unknown;
-      } | null;
-      if (!data || data.id !== frameId) return;
+    const variablesRef = useRef(activeSession?.variables ?? {});
+    const sessionInfoRef = useRef({
+      sessionId: activeSession.id,
+      title: activeSession.title,
+      characterName: activeCharacter.name,
+      personaName: activePersona.name,
+      messageCount: activeSession.messages.length,
+    });
 
-      if (
-        data.type === 'starlore-frame-height' &&
-        typeof data.height === 'number' &&
-        Number.isFinite(data.height)
-      ) {
-        setHeight(Math.max(36, Math.min(2000, Math.ceil(data.height))));
-        return;
-      }
+    useEffect(() => {
+      sessionInfoRef.current = {
+        sessionId: activeSession.id,
+        title: activeSession.title,
+        characterName: activeCharacter.name,
+        personaName: activePersona.name,
+        messageCount: activeSession.messages.length,
+      };
+    }, [
+      activeSession.id,
+      activeSession.title,
+      activeSession.messages.length,
+      activeCharacter.name,
+      activePersona.name,
+    ]);
 
-      if (data.type === 'starlore-vars-request') {
-        iframeRef.current?.contentWindow?.postMessage(
+    useEffect(() => {
+      variablesRef.current = activeSession?.variables ?? {};
+      const win = iframeRef.current?.contentWindow;
+      if (win && canReadVars) {
+        win.postMessage(
           { type: 'starlore-vars-sync', id: frameId, variables: variablesRef.current },
           '*'
         );
-        return;
       }
+    }, [activeSession?.variables, frameId, canReadVars]);
 
-      if (
-        data.type === 'starlore-var-set' &&
-        typeof data.key === 'string' &&
-        (typeof data.value === 'string' || typeof data.value === 'number')
-      ) {
-        updateSessionVariables(activeSession.id, { [data.key]: data.value });
-        return;
-      }
+    useEffect(() => {
+      const onMessage = (event: MessageEvent) => {
+        if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
+        const data = event.data as {
+          type?: string;
+          id?: string;
+          height?: number;
+          key?: unknown;
+          value?: unknown;
+          patch?: unknown;
+          text?: unknown;
+        } | null;
+        if (!data || data.id !== frameId) return;
 
-      if (data.type === 'starlore-vars-patch' && data.patch && typeof data.patch === 'object') {
-        updateSessionVariables(
-          activeSession.id,
-          data.patch as Record<string, string | number>
-        );
-      }
-    };
-    window.addEventListener('message', onMessage);
-    return () => window.removeEventListener('message', onMessage);
-  }, [frameId, activeSession.id, updateSessionVariables]);
+        if (
+          data.type === 'starlore-frame-height' &&
+          typeof data.height === 'number' &&
+          Number.isFinite(data.height)
+        ) {
+          setHeight(Math.max(36, Math.min(2000, Math.ceil(data.height))));
+          return;
+        }
 
-  const srcDoc = useMemo(() => {
-    const isLight =
-      typeof document !== 'undefined' &&
-      document.documentElement.getAttribute('data-theme') === 'light';
-    const fg = isLight ? '#1e293b' : '#e2e8f0';
-    const muted = isLight ? '#64748b' : '#94a3b8';
-    const border = isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
-    const surface = isLight ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.45)';
+        if (data.type === 'starlore-vars-request' && canReadVars) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'starlore-vars-sync', id: frameId, variables: variablesRef.current },
+            '*'
+          );
+          return;
+        }
 
-    const bridgeScript = `<script>
+        if (data.type === 'starlore-session-request' && canReadSession) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'starlore-session-sync', id: frameId, info: sessionInfoRef.current },
+            '*'
+          );
+          return;
+        }
+
+        if (
+          data.type === 'starlore-var-set' &&
+          canWriteVars &&
+          typeof data.key === 'string' &&
+          (typeof data.value === 'string' || typeof data.value === 'number')
+        ) {
+          updateSessionVariables(activeSession.id, { [data.key]: data.value });
+          return;
+        }
+
+        if (
+          data.type === 'starlore-vars-patch' &&
+          canWriteVars &&
+          data.patch &&
+          typeof data.patch === 'object'
+        ) {
+          updateSessionVariables(
+            activeSession.id,
+            data.patch as Record<string, string | number>
+          );
+          return;
+        }
+
+        if (
+          data.type === 'starlore-directive-send' &&
+          canSendDirective &&
+          typeof data.text === 'string' &&
+          data.text.trim()
+        ) {
+          onSendDirective?.(data.text.trim());
+        }
+      };
+      window.addEventListener('message', onMessage);
+      return () => window.removeEventListener('message', onMessage);
+    }, [
+      frameId,
+      activeSession.id,
+      updateSessionVariables,
+      canReadVars,
+      canWriteVars,
+      canReadSession,
+      canSendDirective,
+      onSendDirective,
+    ]);
+
+    const srcDoc = useMemo(() => {
+      const isLight =
+        typeof document !== 'undefined' &&
+        document.documentElement.getAttribute('data-theme') === 'light';
+      const fg = isLight ? '#1e293b' : '#e2e8f0';
+      const muted = isLight ? '#64748b' : '#94a3b8';
+      const border = isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
+      const surface = isLight ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.45)';
+
+      const bridgeScript = `<script>
 (function() {
   var id = ${JSON.stringify(frameId)};
   var cachedVars = {};
   var listeners = [];
+  var sessionListeners = [];
   window.Starlore = {
     getVars: function() { return Object.assign({}, cachedVars); },
     setVar: function(key, value) {
@@ -109,12 +186,24 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(({ html }) =
     },
     onVarsChange: function(fn) {
       if (typeof fn === 'function') listeners.push(fn);
+    },
+    getSessionInfo: function(fn) {
+      if (typeof fn === 'function') sessionListeners.push(fn);
+      window.parent.postMessage({ type: 'starlore-session-request', id: id }, '*');
+    },
+    sendDirective: function(text) {
+      if (typeof text !== 'string' || !text.trim()) return;
+      window.parent.postMessage({ type: 'starlore-directive-send', id: id, text: text.trim() }, '*');
     }
   };
   window.addEventListener('message', function(ev) {
-    if (ev.data && ev.data.type === 'starlore-vars-sync' && ev.data.id === id) {
+    if (!ev.data || ev.data.id !== id) return;
+    if (ev.data.type === 'starlore-vars-sync') {
       cachedVars = ev.data.variables || {};
       listeners.forEach(function(fn) { try { fn(Object.assign({}, cachedVars)); } catch(e) {} });
+    } else if (ev.data.type === 'starlore-session-sync') {
+      var info = ev.data.info || {};
+      sessionListeners.forEach(function(fn) { try { fn(Object.assign({}, info)); } catch(e) {} });
     }
   });
   function postHeight() {
@@ -136,14 +225,14 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(({ html }) =
 })();
 </script>`;
 
-    if (/<html[\s>]/i.test(html)) {
-      if (/<\/body>/i.test(html)) {
-        return html.replace(/<\/body>/i, `${bridgeScript}</body>`);
+      if (/<html[\s>]/i.test(html)) {
+        if (/<\/body>/i.test(html)) {
+          return html.replace(/<\/body>/i, `${bridgeScript}</body>`);
+        }
+        return `${html}${bridgeScript}`;
       }
-      return `${html}${bridgeScript}`;
-    }
 
-    return `<!doctype html>
+      return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
@@ -171,16 +260,17 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(({ html }) =
 </head>
 <body>${html}${bridgeScript}</body>
 </html>`;
-  }, [html, frameId]);
+    }, [html, frameId]);
 
-  return (
-    <iframe
-      ref={iframeRef}
-      title="角色状态卡片"
-      sandbox="allow-scripts"
-      srcDoc={srcDoc}
-      style={{ height: `${height}px` }}
-      className="my-1.5 w-full rounded-xl border border-line/70 bg-transparent"
-    />
-  );
-});
+    return (
+      <iframe
+        ref={iframeRef}
+        title={title}
+        sandbox="allow-scripts"
+        srcDoc={srcDoc}
+        style={{ height: `${height}px` }}
+        className="my-1.5 w-full rounded-xl border border-line/70 bg-transparent"
+      />
+    );
+  }
+);

@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, Heart } from 'lucide-react';
+import { ArrowDown } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import {
   matchWorldbookEntries,
@@ -17,14 +17,6 @@ import { bgmPlayer } from '../utils/bgmPlayer';
 import { resolveEmotionAvatar } from '../utils/emotionSprite';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceClient';
 import { copyText } from '../utils/clipboard';
-import {
-  buildImagePrompt,
-  formatMediaError,
-  generateImage,
-  sceneTextForImage,
-} from '../utils/mediaClient';
-import { uid } from '../utils/id';
-import { directSceneImage, type SceneDirection } from '../utils/mediaDirector';
 import { useSpeech } from '../hooks/useSpeech';
 import { useVoiceDirector } from '../hooks/useVoiceDirector';
 import { useVoiceInput } from '../hooks/useVoiceInput';
@@ -32,14 +24,18 @@ import { useAutoCardRefine } from '../hooks/useAutoCardRefine';
 import { useAutoSummary } from '../hooks/useAutoSummary';
 import { useTheme } from '../hooks/useTheme';
 import { ImageLightbox } from './MessageImage';
-import { ImageJobDock, type ImageJob } from './ImageJobDock';
+import { ImageJobDock } from './ImageJobDock';
 
 const ImageStudio = lazy(() =>
   import('./ImageStudio').then((m) => ({ default: m.ImageStudio }))
 );
-import { Badge, Button } from './ui';
+const StageDock = lazy(() =>
+  import('./StageDock').then((m) => ({ default: m.StageDock }))
+);
+import { Button } from './ui';
 import { SceneStatusDrawer } from './SceneStatusDrawer';
 import { TopBar } from './chat/TopBar';
+import { SceneStatusBar } from './chat/SceneStatusBar';
 import {
   DemoBanner,
   LiveWorldbookStrip,
@@ -48,6 +44,7 @@ import {
 import { MessageItem, type BubbleVariant } from './chat/MessageItem';
 import { Composer } from './chat/Composer';
 import { useChatGeneration } from './chat/useChatGeneration';
+import { useChatImageJobs } from './chat/useChatImageJobs';
 import { useChatScroll } from './chat/useChatScroll';
 import type { SettingsTab } from './chat/types';
 import type { ChatMessage, Character, MessageImage } from '../types';
@@ -91,6 +88,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const { theme, toggleTheme } = useTheme();
   const [bgmOn, setBgmOn] = useState(false);
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
+  const [stageOpen, setStageOpen] = useState(false);
   /** 长对话分页：按存档记录展开条数，默认只渲染最近 50 条，避免长对话卡顿 */
   const [visibleLimits, setVisibleLimits] = useState<Record<string, number>>({});
   const visibleLimit = visibleLimits[activeSession.id] ?? 50;
@@ -128,15 +126,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [directiveMode, setDirectiveMode] = useState(false);
   /** 大图预览 */
   const [lightbox, setLightbox] = useState<MessageImage | null>(null);
-  /** 正在为哪条消息配图（附默认提示词 + 交给 AI 分镜的入口） */
-  const [imageTarget, setImageTarget] = useState<{
-    messageId: string;
-    prompt: string;
-    direct?: () => Promise<SceneDirection>;
-  } | null>(null);
-  /** 后台配图任务：关掉生图工作台也继续跑，跑完在右下角提醒 */
-  const [imageJobs, setImageJobs] = useState<ImageJob[]>([]);
-  const imageAborts = useRef<Map<string, AbortController>>(new Map());
+  const {
+    imageTarget,
+    setImageTarget,
+    imageJobs,
+    startImageJob,
+    openImageStudio,
+    adoptImageJob,
+    retryImageJob,
+    dismissImageJob,
+  } = useChatImageJobs({
+    activeSession,
+    activeCharacter,
+    activeSessionCast,
+    activeWorldbook,
+    personas,
+    apiConfig,
+    imageConfig: mediaConfig.image,
+    setMessageImage,
+  });
 
   const input = drafts[activeSession.id] ?? '';
   const setInput = (value: string) => {
@@ -255,126 +263,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setTimeout(() => setCopyHint(null), 4000);
   }, []);
 
-  /**
-   * 生图动辄十几二十秒，让用户守着弹窗不现实：提交后立刻关掉工作台，
-   * 任务在内存里继续跑，完成或失败都在右下角浮一张卡片。
-   */
-  const runImageJob = useCallback(
-    (job: ImageJob) => {
-      const controller = new AbortController();
-      imageAborts.current.set(job.id, controller);
-      void generateImage({
-        image: mediaConfig.image,
-        apiConfig,
-        prompt: job.prompt,
-        size: job.size,
-        signal: controller.signal,
-      })
-        .then((image) => {
-          setImageJobs((prev) =>
-            prev.map((item) => (item.id === job.id ? { ...item, status: 'done', image } : item))
-          );
-        })
-        .catch((err) => {
-          if ((err as Error)?.name === 'AbortError') return;
-          const friendly = formatMediaError(err, 'image');
-          setImageJobs((prev) =>
-            prev.map((item) =>
-              item.id === job.id
-                ? { ...item, status: 'error', error: `${friendly.title}：${friendly.hint}` }
-                : item
-            )
-          );
-        })
-        .finally(() => {
-          imageAborts.current.delete(job.id);
-        });
-    },
-    [apiConfig, mediaConfig.image]
-  );
-
-  const startImageJob = useCallback(
-    ({ prompt, size }: { prompt: string; size: string }) => {
-      if (!imageTarget) return;
-      const job: ImageJob = {
-        id: uid('imgjob'),
-        sessionId: activeSession.id,
-        sessionTitle: activeSession.title,
-        messageId: imageTarget.messageId,
-        prompt,
-        size,
-        status: 'running',
-      };
-      // 最多同时挂 3 张，新任务挤掉最旧的，免得堆满屏幕
-      setImageJobs((prev) => [...prev.slice(-2), job]);
-      setImageTarget(null);
-      runImageJob(job);
-    },
-    [activeSession.id, activeSession.title, imageTarget, runImageJob]
-  );
-
-  /** 这条消息的主人公：决定生图用谁的外貌、朗读用谁的音色 */
-  const imageSubjectFor = (msg: ChatMessage) => {
-    if (msg.speakerId && msg.speakerName) {
-      const cast = activeSessionCast.find((c) => c.id === msg.speakerId);
-      if (cast) {
-        return {
-          name: cast.name,
-          description: [cast.appearance, cast.tagline, cast.personality]
-            .filter(Boolean)
-            .join('；'),
-        };
-      }
-      const persona = personas.find((p) => p.id === msg.speakerId);
-      if (persona) return { name: persona.name, description: persona.description };
-      return { name: msg.speakerName, description: '' };
-    }
-    return {
-      name: activeCharacter.name,
-      description: [
-        activeCharacter.appearance,
-        activeCharacter.tagline,
-        activeCharacter.personality,
-      ]
-        .filter(Boolean)
-        .join('；'),
-    };
-  };
-
-  /** 这条消息是哪个角色在说：决定朗读/配图用哪张角色卡 */
+  /** 这条消息是哪个角色在说：决定朗读用哪张角色卡 */
   const characterForMessage = (msg: ChatMessage): Character | null => {
     if (msg.speakerId) {
       // 面具发言没有角色卡，落回全局默认声音
       return activeSessionCast.find((c) => c.id === msg.speakerId) ?? null;
     }
     return activeCharacter;
-  };
-
-  const openImageStudio = (msg: ChatMessage, content: string) => {
-    const index = activeSession.messages.findIndex((m) => m.id === msg.id);
-    const previousText =
-      index > 0 ? activeSession.messages[index - 1]?.content.trim() : undefined;
-    setImageTarget({
-      messageId: msg.id,
-      // 先给一份同步拼好的草稿，打开就能看到；AI 分镜回来后再替换
-      prompt: buildImagePrompt({
-        subject: imageSubjectFor(msg),
-        scene: sceneTextForImage(content),
-        stylePrompt: mediaConfig.image.stylePrompt,
-      }),
-      direct: mediaConfig.image.autoPrompt
-        ? (fresh?: boolean) =>
-            directSceneImage({
-              character: characterForMessage(msg) ?? activeCharacter,
-              text: content,
-              previousText,
-              worldbook: activeWorldbook,
-              stylePrompt: mediaConfig.image.stylePrompt,
-              apiConfig,
-              fresh,
-            })
-        : undefined,
-    });
   };
 
   const handleSpeak = async (msg: ChatMessage, text: string) => {
@@ -555,78 +450,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
         showMenuButton={showMenuButton}
       />
 
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
-        <button
-          type="button"
-          onClick={() => setSceneStatusOpen(true)}
-          className="flex min-w-0 items-center gap-2 rounded-full bg-ink/[0.04] px-2.5 py-1 text-left transition hover:bg-ink/[0.08]"
-          title="查看本场剧场档案与好感度"
-        >
-          <Heart className="h-3.5 w-3.5 shrink-0 text-rose-500" />
-          {activeSession.trackAffection !== false ? (
-            <>
-              <span className="truncate font-medium text-ink">{activeCharacter.name}</span>
-              <Badge tone={mainAffection.tier.tone}>
-                {mainAffection.tier.label} · {mainAffection.score}
-              </Badge>
-              {mainAffection.mood && (
-                <span className="hidden truncate text-[11px] text-muted sm:inline">
-                  心情：{mainAffection.mood}
-                </span>
-              )}
-            </>
-          ) : (
-            <span className="truncate text-muted">好感追踪已暂停</span>
-          )}
-        </button>
+      <SceneStatusBar
+        characterName={activeCharacter.name}
+        trackAffection={activeSession.trackAffection !== false}
+        mainAffection={mainAffection}
+        sceneMode={sceneMode}
+        multiSpeaker={multiSpeaker}
+        speakerNames={speakerNames}
+        isolatedCount={isolatedCount}
+        isolatedNames={isolatedNames}
+        activeCast={activeSessionCast}
+        omittedCount={gen.omittedCount}
+        contextWindow={apiConfig.contextWindow}
+        liveEntriesCount={liveEntries.length}
+        stageEnabled={activeCharacter.stageModel?.type !== 'none'}
+        stageOpen={stageOpen}
+        onToggleStage={() => setStageOpen((v) => !v)}
+        onOpenArchive={() => setSceneStatusOpen(true)}
+        onToggleSceneMode={() =>
+          updateSessionMeta(activeSession.id, {
+            sceneMode: sceneMode === 'multi' ? 'solo' : 'multi',
+          })
+        }
+        onOpenCharacters={() => onOpenSettings('characters')}
+      />
 
-        <div className="flex shrink-0 items-center gap-1">
-          {(multiSpeaker || (sceneMode === 'solo' && isolatedCount > 0)) && (
-            <button
-              type="button"
-              onClick={() =>
-                updateSessionMeta(activeSession.id, {
-                  sceneMode: sceneMode === 'multi' ? 'solo' : 'multi',
-                })
-              }
-              title={
-                sceneMode === 'multi'
-                  ? `多人同场（${speakerNames.join('、')}），点击切换为单线隔离`
-                  : `单线隔离中（已隔离${isolatedNames.length ? `「${isolatedNames.join('、')}」的` : ''} ${isolatedCount} 条），点击切换为多人同场`
-              }
-              className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-accent/50 hover:text-fg cursor-pointer"
-            >
-              {sceneMode === 'multi' ? `同场 ${speakerNames.length}` : `单线 · 隐${isolatedCount}`}
-            </button>
-          )}
-          {activeSessionCast.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onOpenSettings('characters')}
-              title={`本场配角：${activeSessionCast.map((c) => c.name).join('、')}`}
-              className="hidden rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[11px] text-success-fg transition hover:brightness-110 sm:inline-flex cursor-pointer"
-            >
-              配角 {activeSessionCast.length}
-            </button>
-          )}
-          {gen.omittedCount > 0 && (
-            <span
-              title={`模型仅看最近 ${Math.max(2, apiConfig.contextWindow || 20)} 条及预算内历史，更早 ${gen.omittedCount} 条已由摘要/RAG 接力`}
-              className="hidden rounded-full bg-ink/[0.04] px-2 py-0.5 text-[11px] text-fg-subtle md:inline-flex"
-            >
-              摘要/RAG +{gen.omittedCount}
-            </span>
-          )}
-          <button
-            type="button"
-            onClick={() => setSceneStatusOpen(true)}
-            className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-muted transition hover:bg-ink/[0.06] hover:text-ink cursor-pointer"
-          >
-            本场档案
-            {liveEntries.length > 0 ? ` · ${liveEntries.length}` : ''}
-          </button>
-        </div>
-      </div>
+      {stageOpen && activeCharacter.stageModel?.type !== 'none' && (
+        <Suspense fallback={null}>
+          <StageDock
+            character={activeCharacter}
+            lastAssistantText={lastAssistantText}
+            isSpeaking={speakingId !== null}
+            onClose={() => setStageOpen(false)}
+          />
+        </Suspense>
+      )}
 
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
@@ -832,29 +690,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       <ImageJobDock
         jobs={imageJobs}
-        onAdopt={(id) => {
-          const job = imageJobs.find((item) => item.id === id);
-          if (!job?.image) return;
-          setMessageImage(job.sessionId, job.messageId, job.image);
-          setImageJobs((prev) => prev.filter((item) => item.id !== id));
-        }}
-        onRetry={(id) => {
-          const job = imageJobs.find((item) => item.id === id);
-          if (!job) return;
-          const next: ImageJob = {
-            ...job,
-            status: 'running',
-            image: undefined,
-            error: undefined,
-          };
-          setImageJobs((prev) => prev.map((item) => (item.id === id ? next : item)));
-          runImageJob(next);
-        }}
-        onDismiss={(id) => {
-          imageAborts.current.get(id)?.abort();
-          imageAborts.current.delete(id);
-          setImageJobs((prev) => prev.filter((item) => item.id !== id));
-        }}
+        onAdopt={adoptImageJob}
+        onRetry={retryImageJob}
+        onDismiss={dismissImageJob}
         onPreview={(image) => setLightbox(image)}
       />
 

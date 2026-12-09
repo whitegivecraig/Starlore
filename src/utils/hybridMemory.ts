@@ -1,4 +1,9 @@
 import type { ApiConfig, ChatMessage, OpenAIMessage } from '../types';
+import {
+  getWebSessionEmbeddings,
+  makeEmbeddingKey,
+  putWebSessionEmbeddings,
+} from './embeddingCache.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
 
 interface TauriInternals {
@@ -227,6 +232,27 @@ export async function retrieveHybridHistory(params: {
         } catch {
           /* ignore */
         }
+      } else if (sessionId) {
+        try {
+          const cached = await getWebSessionEmbeddings(sessionId, embModel, omittedCount, 160);
+          for (const row of cached) {
+            vecMap.set(row.msgIndex, row.embedding);
+            webEmbeddingCache.set(makeEmbeddingKey(sessionId, embModel, row.msgIndex), row.embedding);
+            if (!candidates.some((c) => c.msgIndex === row.msgIndex)) {
+              const msg = allMessages[row.msgIndex];
+              if (msg) {
+                candidates.push({
+                  msgIndex: row.msgIndex,
+                  role: msg.role === 'user' ? 'user' : 'assistant',
+                  content: msg.content,
+                  score: 0,
+                });
+              }
+            }
+          }
+        } catch {
+          /* ignore */
+        }
       }
 
       // 为尚未缓存向量的候选/最新被裁剪消息补算向量（单次最多 12 条，防止卡顿）
@@ -248,7 +274,7 @@ export async function retrieveHybridHistory(params: {
       const missing = candidates
         .filter((c) => {
           if (vecMap.has(c.msgIndex)) return false;
-          const webKey = `${sessionId}:${c.msgIndex}`;
+          const webKey = makeEmbeddingKey(sessionId, embModel, c.msgIndex);
           const cached = webEmbeddingCache.get(webKey);
           if (cached) {
             vecMap.set(c.msgIndex, cached);
@@ -271,12 +297,14 @@ export async function retrieveHybridHistory(params: {
             const v = vecs[i];
             if (v && v.length > 0) {
               vecMap.set(m.msgIndex, v);
-              webEmbeddingCache.set(`${sessionId}:${m.msgIndex}`, v);
+              webEmbeddingCache.set(makeEmbeddingKey(sessionId, embModel, m.msgIndex), v);
               toPut.push({ msgIndex: m.msgIndex, embedding: v });
             }
           });
           if (invoke && sessionId && toPut.length > 0) {
             void invoke('memory_put_embeddings', { sessionId, items: toPut });
+          } else if (sessionId && toPut.length > 0) {
+            void putWebSessionEmbeddings(sessionId, embModel, toPut);
           }
         }
       }

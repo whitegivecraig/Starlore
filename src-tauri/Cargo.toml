@@ -1,10 +1,10 @@
 [package]
 name = "app"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+version = "0.2.7"
+description = "Starlore (星语剧场) - Local-first multi-character AI roleplay app"
+authors = ["whitegivecraig"]
+license = "MIT"
+repository = "https://github.com/whitegivecraig/textai"
 edition = "2024"
 rust-version = "1.92"
 

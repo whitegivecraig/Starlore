@@ -30,6 +30,7 @@ import {
   type BrowserPersistenceStatus,
   type NativeVaultInfo,
 } from '../../utils/localVault';
+import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault';
 import { Alert, Badge, Button, SectionCard } from '../ui';
 
 const SyncModal = lazy(() =>
@@ -62,6 +63,7 @@ export const SyncAndAboutPanel: React.FC = () => {
   const [manualUpdateInfo, setManualUpdateInfo] = useState<UpdateInfo | null>(null);
   const [vaultInfo, setVaultInfo] = useState<NativeVaultInfo | null>(null);
   const [persistStatus, setPersistStatus] = useState<BrowserPersistenceStatus>('unsupported');
+  const [opfsInfo, setOpfsInfo] = useState<OpfsVaultInfo | null>(null);
   const [linkedDir, setLinkedDir] = useState<string | null>(null);
   const [lastBackupTs, setLastBackupTs] = useState<number>(() => getLastBackupTs());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -76,13 +78,15 @@ export const SyncAndAboutPanel: React.FC = () => {
         const info = await getNativeVaultInfo();
         if (alive) setVaultInfo(info);
       } else {
-        const [st, dir] = await Promise.all([
+        const [st, dir, opfs] = await Promise.all([
           getBrowserPersistenceStatus(),
           getLinkedBackupDirectoryName(),
+          getOpfsVaultInfo(),
         ]);
         if (alive) {
           setPersistStatus(st);
           setLinkedDir(dir);
+          setOpfsInfo(opfs);
         }
       }
     })();
@@ -258,6 +262,16 @@ export const SyncAndAboutPanel: React.FC = () => {
                   ? new Date(lastBackupTs).toLocaleString('zh-CN', { hour12: false })
                   : '尚未备份（建议导出或绑定本地文件夹）'}
               </p>
+              {opfsInfo && (
+                <p className="text-[11px] text-fg-muted">
+                  OPFS 私有镜像：
+                  {!opfsInfo.supported
+                    ? '当前浏览器不支持'
+                    : opfsInfo.exists
+                      ? `已开启（${opfsInfo.sessionCount} 个存档分片）`
+                      : '已就绪（等待首次自动镜像）'}
+                </p>
+              )}
               {canPickDir && (
                 <div className="flex flex-wrap items-center gap-2 pt-1">
                   <Button

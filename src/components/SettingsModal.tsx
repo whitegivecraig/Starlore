@@ -31,6 +31,9 @@ const ApiPanel = lazy(() =>
 const MediaPanel = lazy(() =>
   import('./settings/MediaPanel').then((m) => ({ default: m.MediaPanel }))
 );
+const ExtensionsPanel = lazy(() =>
+  import('./settings/ExtensionsPanel').then((m) => ({ default: m.ExtensionsPanel }))
+);
 const SyncAndAboutPanel = lazy(() =>
   import('./settings/SyncAndAboutPanel').then((m) => ({ default: m.SyncAndAboutPanel }))
 );
@@ -73,6 +76,7 @@ const SUB_TABS: Record<GroupId, Array<{ id: SettingsTab; label: string }>> = {
     { id: 'media', label: '生图与语音' },
     { id: 'preset', label: '预设编排' },
     { id: 'text', label: '正文显示' },
+    { id: 'extensions', label: '扩展面板' },
   ],
   sync: [],
 };
@@ -113,6 +117,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'preset', label: '场景预设模板（默认 / 跑团 DM / 极简）', path: '预设编排', tab: 'preset', keywords: '预设 preset 模板 跑团 dm @d 深度 编排 破限' },
   { id: 'media', label: '生图接口与语音朗读（TTS / STT）', path: '生图与语音', tab: 'media', keywords: '生图 画画 语音 tts stt 音色 朗读' },
   { id: 'text', label: '正文正则替换 / 显示清洗', path: '正文显示', tab: 'text', keywords: '正则 清洗 替换 显示 规则' },
+  { id: 'extensions', label: '侧栏沙盒扩展面板（行囊 / 状态栏 / 插件）', path: '扩展面板', tab: 'extensions', keywords: '扩展 插件 沙盒 侧栏 背包 状态栏 extension' },
   { id: 'sync', label: '多端加密同步 / 导入导出全量备份', path: '同步与关于', tab: 'sync', keywords: '同步 加密 备份 导出 导入 二维码 局域网' },
 ];
 
@@ -256,6 +261,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               {activeTab === 'text' && <TextRulesPanel />}
               {activeTab === 'api' && <ApiPanel />}
               {activeTab === 'media' && <MediaPanel />}
+              {activeTab === 'extensions' && <ExtensionsPanel />}
               {activeTab === 'sync' && <SyncAndAboutPanel />}
             </Suspense>
           </div>

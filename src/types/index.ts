@@ -65,6 +65,13 @@ export interface Character {
   emotionAvatars?: Partial<Record<'neutral' | 'happy' | 'sad' | 'angry' | 'shy' | 'surprised', string>>;
   /** 角色专属背景音乐 URL（可选） */
   bgmUrl?: string;
+  /** 舞台形象联动配置（情绪差分 / VRM 3D / Live2D，按需加载） */
+  stageModel?: StageModelConfig;
+}
+
+export interface StageModelConfig {
+  type: 'none' | 'sprite' | 'vrm' | 'live2d';
+  modelUrl?: string;
 }
 
 /** 一次角色卡优化（手动或自动）留下的水位线 */
@@ -339,4 +346,23 @@ export interface MediaConfig {
 export interface OpenAIMessage {
   role: 'system' | 'user' | 'assistant';
   content: string;
+}
+
+export type ExtensionPermission =
+  | 'vars:read'
+  | 'vars:write'
+  | 'session:read'
+  | 'directive:send';
+
+export interface StarloreExtension {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author?: string;
+  mount: 'side-panel';
+  enabled: boolean;
+  permissions: ExtensionPermission[];
+  html: string;
+  updatedAt: number;
 }

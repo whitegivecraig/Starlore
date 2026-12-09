@@ -150,6 +150,7 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     mediaConfig: mergeMediaConfig(parsed.mediaConfig),
     balance: parsed.balance ?? null,
     textRules: Array.isArray(parsed.textRules) ? parsed.textRules : [],
+    extensions: Array.isArray(parsed.extensions) ? parsed.extensions : [],
     seededPresetIds: Array.from(seeded),
   };
 }

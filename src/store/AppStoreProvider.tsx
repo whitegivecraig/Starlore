@@ -41,7 +41,12 @@ import {
   saveShardedNativeVault,
   type VaultMetaPayload,
 } from '../utils/localVault';
-import type { ChatSession } from '../types';
+import {
+  getOpfsVaultInfo,
+  loadOpfsVaultState,
+  saveShardedOpfsVault,
+} from '../utils/opfsVault';
+import type { ChatSession, StarloreExtension } from '../types';
 import {
   deleteCharacterInState,
   importCharactersInState,
@@ -211,6 +216,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         void saveShardedNativeVault(prevVault, snapshot, ts);
       } else {
         void mirrorShardedToBackupDirectory(prevVault, snapshot, ts);
+        void saveShardedOpfsVault(prevVault, snapshot, ts);
       }
     }
 
@@ -337,6 +343,25 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
 
         if (sharded && sharded.ts > 0) {
+          // 纯浏览器端：若 OPFS 镜像比 IndexedDB 更新，优先从 OPFS 恢复
+          if (!isTauriVaultAvailable()) {
+            const opfsInfo = await getOpfsVaultInfo();
+            if (opfsInfo.exists && opfsInfo.ts !== null && opfsInfo.ts > Math.max(sharded.ts, storedTs.current)) {
+              const opfs = await loadOpfsVaultState();
+              if (opfs && opfs.ts > sharded.ts) {
+                const normalized = normalizePersistedState(opfs.state);
+                if (alive) {
+                  storedTs.current = opfs.ts;
+                  prevPersistedState.current = normalized;
+                  latestState.current = normalized;
+                  lastVaultState.current = normalized;
+                  setState(normalized);
+                }
+                void saveShardedState(null, normalized, opfs.ts);
+                return;
+              }
+            }
+          }
           if (alive && (sharded.ts >= storedTs.current || !boot.hadLocal)) {
             const normalized = normalizePersistedState(sharded.state);
             storedTs.current = sharded.ts;
@@ -345,6 +370,23 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             setState(normalized);
           }
           return;
+        }
+
+        // IndexedDB 缺失时，纯浏览器端尝试从 OPFS 私有文件系统抢救恢复
+        if (!isTauriVaultAvailable()) {
+          const opfs = await loadOpfsVaultState();
+          if (opfs && (opfs.state.sessions?.length || opfs.state.characters?.length)) {
+            const normalized = normalizePersistedState(opfs.state);
+            if (alive && (opfs.ts >= storedTs.current || !boot.hadLocal)) {
+              storedTs.current = opfs.ts;
+              prevPersistedState.current = normalized;
+              latestState.current = normalized;
+              lastVaultState.current = normalized;
+              setState(normalized);
+            }
+            void saveShardedState(null, normalized, opfs.ts);
+            return;
+          }
         }
 
         const idb = await loadIdbSnapshot();
@@ -683,6 +725,41 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const upsertExtension = useCallback(
+    (ext: StarloreExtension) =>
+      commitState((prev) => {
+        const list = prev.extensions ?? [];
+        const exists = list.some((e) => e.id === ext.id);
+        return {
+          ...prev,
+          extensions: exists
+            ? list.map((e) => (e.id === ext.id ? ext : e))
+            : [...list, ext],
+        };
+      }),
+    [commitState]
+  );
+
+  const toggleExtension = useCallback(
+    (id: string, enabled?: boolean) =>
+      commitState((prev) => ({
+        ...prev,
+        extensions: (prev.extensions ?? []).map((e) =>
+          e.id === id ? { ...e, enabled: enabled ?? !e.enabled } : e
+        ),
+      })),
+    [commitState]
+  );
+
+  const deleteExtension = useCallback(
+    (id: string) =>
+      commitState((prev) => ({
+        ...prev,
+        extensions: (prev.extensions ?? []).filter((e) => e.id !== id),
+      })),
+    [commitState]
+  );
+
   const exportSyncBundle = useCallback(
     (includeImages = true): SyncBundle => buildSyncBundle(latestState.current, includeImages),
     []
@@ -757,6 +834,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTextRules,
       updateMediaConfig,
       setBalance,
+      upsertExtension,
+      toggleExtension,
+      deleteExtension,
       exportAllData,
       exportSyncBundle,
       importAllData,
@@ -807,6 +887,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setTextRules,
       updateMediaConfig,
       setBalance,
+      upsertExtension,
+      toggleExtension,
+      deleteExtension,
       exportAllData,
       exportSyncBundle,
       importAllData,

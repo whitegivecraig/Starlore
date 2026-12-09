@@ -9,6 +9,7 @@ import type {
   MediaConfig,
   MessageImage,
   SessionSummary,
+  StarloreExtension,
   UserPersona,
   VoiceConfig,
   VoiceProfile,
@@ -41,6 +42,8 @@ export interface PersistedState {
   balance: BalanceResult | null;
   /** 正文替换规则：只在展示层清洗口癖 / 格式，不改存档原文 */
   textRules: TextRule[];
+  /** 已安装的沙盒扩展面板 */
+  extensions?: StarloreExtension[];
   /** 已增量下发过的内置预设 ID，避免用户手动删除后每次刷新又被补回 */
   seededPresetIds?: string[];
 }
@@ -160,6 +163,9 @@ export interface AppStoreContextValue extends PersistedState {
   updateApiConfig: (patch: Partial<ApiConfig>) => void;
   /** 整体替换正文规则列表（面板里增删改后统一提交） */
   setTextRules: (rules: TextRule[]) => void;
+  upsertExtension: (ext: StarloreExtension) => void;
+  toggleExtension: (id: string, enabled?: boolean) => void;
+  deleteExtension: (id: string) => void;
   updateMediaConfig: (patch: {
     image?: Partial<ImageGenConfig>;
     voice?: Partial<VoiceConfig>;
