@@ -14,6 +14,13 @@ val tauriProperties = Properties().apply {
     }
 }
 
+val keystoreProperties = Properties().apply {
+    val propFile = rootProject.file("keystore.properties")
+    if (propFile.exists()) {
+        propFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     compileSdk = 37
     namespace = "com.starlore.textai"
@@ -24,6 +31,25 @@ android {
         targetSdk = 37
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+    }
+    signingConfigs {
+        val storePath = keystoreProperties.getProperty("storeFile")
+            ?: System.getenv("STARLORE_KEYSTORE_FILE")
+        val storePass = keystoreProperties.getProperty("storePassword")
+            ?: System.getenv("STARLORE_KEYSTORE_PASSWORD")
+        val alias = keystoreProperties.getProperty("keyAlias")
+            ?: System.getenv("STARLORE_KEY_ALIAS")
+        val keyPass = keystoreProperties.getProperty("keyPassword")
+            ?: System.getenv("STARLORE_KEY_PASSWORD")
+        val resolvedStore = storePath?.let { rootProject.file(it) }
+        if (resolvedStore != null && resolvedStore.exists() && storePass != null && alias != null && keyPass != null) {
+            create("release") {
+                storeFile = resolvedStore
+                storePassword = storePass
+                keyAlias = alias
+                keyPassword = keyPass
+            }
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -40,6 +66,7 @@ android {
             }
         }
         getByName("release") {
+            signingConfig = signingConfigs.findByName("release")
             optimization {
                enable = true
             }
