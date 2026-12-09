@@ -1,5 +1,5 @@
-import React from 'react';
-import { Download, MessageSquare, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Download, MessageSquare, Sparkles, Trash2 } from 'lucide-react';
 import { AvatarInline } from '../Avatar';
 import { Badge, Button, IconButton } from '../ui';
 import { cn } from '../ui/cn';
@@ -26,6 +26,14 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
   onExportPng,
   onDelete,
 }) => {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const t = window.setTimeout(() => setConfirmDelete(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDelete]);
+
   return (
     <div className="flex flex-col gap-2 rounded-xl border border-line bg-raised p-3 transition-colors hover:border-line-strong sm:flex-row sm:items-center sm:justify-between sm:gap-3">
       <div
@@ -89,8 +97,19 @@ export const CharacterRow: React.FC<CharacterRowProps> = ({
           <Download className="h-4 w-4" />
         </IconButton>
         {canDelete && (
-          <IconButton label="删除角色" onClick={() => onDelete(c.id)}>
-            <Trash2 className="h-4 w-4" />
+          <IconButton
+            variant={confirmDelete ? 'danger' : 'ghost'}
+            label={confirmDelete ? '再点一次确认删除角色' : '删除角色'}
+            onClick={() => {
+              if (confirmDelete) {
+                setConfirmDelete(false);
+                onDelete(c.id);
+              } else {
+                setConfirmDelete(true);
+              }
+            }}
+          >
+            {confirmDelete ? <Check className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
           </IconButton>
         )}
       </div>

@@ -7,6 +7,7 @@ import {
   FolderCheck,
   FolderOpen,
   ImageOff,
+  Loader2,
   RefreshCw,
   ShieldCheck,
   Sparkles,
@@ -33,6 +34,7 @@ import {
   type NativeVaultInfo,
 } from '../../utils/localVault';
 import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault';
+import { readImportFile } from '../../utils/importAssets';
 import { lazyWithRetry } from '../../utils/lazyRetry';
 import { Alert, Badge, Button, SectionCard } from '../ui';
 
@@ -60,6 +62,8 @@ export const SyncAndAboutPanel: React.FC = () => {
   } = useAppStore();
   const [syncModalMode, setSyncModalMode] = useState<SyncModalMode | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [importingBackup, setImportingBackup] = useState(false);
+  const [pendingBackup, setPendingBackup] = useState<{ name: string; json: string } | null>(null);
   const [confirmClearImages, setConfirmClearImages] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
@@ -125,16 +129,28 @@ export const SyncAndAboutPanel: React.FC = () => {
     setLastBackupTs(now);
   };
 
-  const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      const res = importAllData(String(reader.result || ''));
-      setStatusMsg(res.ok ? '数据导入成功！' : `导入失败：${res.error}`);
-    };
-    reader.readAsText(file);
     e.target.value = '';
+    if (!file) return;
+    setImportingBackup(true);
+    setStatusMsg(null);
+    setPendingBackup(null);
+    try {
+      const json = await readImportFile(file, 50 * 1024 * 1024);
+      setPendingBackup({ name: file.name, json });
+    } catch (err) {
+      setStatusMsg(`导入失败：${err instanceof Error ? err.message : '读取备份文件失败'}`);
+    } finally {
+      setImportingBackup(false);
+    }
+  };
+
+  const confirmImportBackup = () => {
+    if (!pendingBackup) return;
+    const res = importAllData(pendingBackup.json);
+    setPendingBackup(null);
+    setStatusMsg(res.ok ? '数据导入成功！' : `导入失败：${res.error}`);
   };
 
   const handleCheckUpdate = async () => {
@@ -349,10 +365,11 @@ export const SyncAndAboutPanel: React.FC = () => {
           </Button>
           <Button
             size="sm"
-            icon={<Upload className="h-3.5 w-3.5" />}
+            loading={importingBackup}
+            icon={importingBackup ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             onClick={() => fileInputRef.current?.click()}
           >
-            导入 JSON 备份
+            {importingBackup ? '读取中…' : '导入 JSON 备份'}
           </Button>
           <Button
             size="sm"
@@ -374,10 +391,27 @@ export const SyncAndAboutPanel: React.FC = () => {
             ref={fileInputRef}
             type="file"
             accept=".json,application/json"
-            onChange={handleImport}
+            onChange={(e) => void handleImport(e)}
             className="hidden"
           />
         </div>
+        {pendingBackup && (
+          <Alert
+            tone="warn"
+            action={
+              <div className="flex shrink-0 items-center gap-1.5">
+                <Button size="xs" onClick={() => setPendingBackup(null)}>
+                  取消
+                </Button>
+                <Button size="xs" variant="danger" onClick={confirmImportBackup}>
+                  确认覆盖本机数据
+                </Button>
+              </div>
+            }
+          >
+            已读取「{pendingBackup.name}」，导入将覆盖当前本地全部存档、角色与配置，是否继续？
+          </Alert>
+        )}
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
       </SectionCard>
 

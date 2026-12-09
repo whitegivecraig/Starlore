@@ -1,9 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
-import { BookOpen, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { BookOpen, Check, Loader2, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui';
-import { parseImportText, readImportFile } from '../../utils/importAssets';
+import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets';
 import type { Worldbook, WorldbookEntry } from '../../types';
 
 type EntryFilter = 'all' | '地点' | '物品' | '势力' | '规则' | 'always';
@@ -22,9 +22,17 @@ export const WorldbooksPanel: React.FC = () => {
   const [editing, setEditing] = useState<Worldbook | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [entryFilter, setEntryFilter] = useState<EntryFilter>('all');
   const [entryQuery, setEntryQuery] = useState('');
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = window.setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const filteredEntries = useMemo(() => {
     if (!editing) return [];
@@ -88,20 +96,26 @@ export const WorldbooksPanel: React.FC = () => {
     if (!file) return;
     setNotice(null);
     setError(null);
+    setImporting(true);
     try {
-      const parsed = parseImportText(await readImportFile(file), file.name);
+      const parsed = parseWorldbookFromDocument(await readImportFile(file), file.name);
       if (parsed.worldbooks.length === 0) {
         setError(
-          parsed.warnings.join('；') || '没有在这个文件里找到世界书（支持世界书 JSON 或整包备份 JSON）'
+          parsed.warnings.join('；') ||
+            '没有在这个文件里找到世界书（支持世界书 JSON、ST Lorebook、整包备份或 Markdown/TXT 设定文档）'
         );
         return;
       }
       const { added, renamed } = importWorldbooks(parsed.worldbooks);
-      setNotice(
-        `已导入 ${added} 本世界书${renamed > 0 ? `，${renamed} 个重名已自动加后缀` : ''}`
-      );
+      const parts = [
+        `已导入 ${added} 本世界书${renamed > 0 ? `，${renamed} 个重名已自动加后缀` : ''}`,
+      ];
+      if (parsed.warnings.length > 0) parts.push(parsed.warnings[0]);
+      setNotice(parts.join('；'));
     } catch (err) {
       setError(err instanceof Error ? err.message : '导入世界书失败');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -520,17 +534,18 @@ export const WorldbooksPanel: React.FC = () => {
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,application/json"
+            accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain"
             onChange={(e) => void handleImportFile(e)}
             className="hidden"
           />
           <Button
             size="sm"
-            icon={<Upload className="h-3.5 w-3.5" />}
+            loading={importing}
+            icon={importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             onClick={() => importInputRef.current?.click()}
-            title="导入世界书 JSON（单本 / 数组 / 整包备份）"
+            title="导入世界书（JSON / ST Lorebook / 整包备份 / Markdown & TXT 设定文档）"
           >
-            导入
+            {importing ? '解析中…' : '导入'}
           </Button>
           <Button
             variant="primary"
@@ -584,8 +599,23 @@ export const WorldbooksPanel: React.FC = () => {
                 {w.description || w.globalLore || '点击编辑世界观设定'}
               </div>
             </div>
-            <IconButton label="删除世界观" onClick={() => deleteWorldbook(w.id)}>
-              <Trash2 className="h-4 w-4" />
+            <IconButton
+              variant={confirmDeleteId === w.id ? 'danger' : 'ghost'}
+              label={confirmDeleteId === w.id ? '再点一次确认删除世界观' : '删除世界观'}
+              onClick={() => {
+                if (confirmDeleteId === w.id) {
+                  setConfirmDeleteId(null);
+                  deleteWorldbook(w.id);
+                } else {
+                  setConfirmDeleteId(w.id);
+                }
+              }}
+            >
+              {confirmDeleteId === w.id ? (
+                <Check className="h-4 w-4" />
+              ) : (
+                <Trash2 className="h-4 w-4" />
+              )}
             </IconButton>
           </div>
         ))}

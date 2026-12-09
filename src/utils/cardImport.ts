@@ -52,7 +52,10 @@ interface PngTextChunk {
   text: string;
 }
 
+const latin1Decoder = typeof TextDecoder !== 'undefined' ? new TextDecoder('latin1') : null;
+
 const latin1 = (bytes: Uint8Array) => {
+  if (latin1Decoder) return latin1Decoder.decode(bytes);
   let out = '';
   for (let i = 0; i < bytes.length; i += 1) out += String.fromCharCode(bytes[i]);
   return out;
@@ -80,7 +83,7 @@ async function readPngTextChunks(buffer: ArrayBuffer): Promise<PngTextChunk[]> {
     const type = latin1(bytes.subarray(off + 4, off + 8));
     const start = off + 8;
     const end = start + len;
-    if (end + 4 > bytes.length) break;
+    if (len > bytes.length || end + 4 > bytes.length) break;
     const data = bytes.subarray(start, end);
 
     if (type === 'tEXt') {
@@ -121,14 +124,17 @@ async function readPngTextChunks(buffer: ArrayBuffer): Promise<PngTextChunk[]> {
 
 /** 卡数据可能是 base64（SillyTavern 写卡方式），也可能被别的工具写成明文 JSON */
 function decodeCardPayload(text: string): string {
-  const trimmed = text.trim();
+  const trimmed = text.replace(/^\uFEFF/, '').trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('{')) return trimmed;
   try {
-    const bin = atob(trimmed.replace(/\s+/g, ''));
+    let b64 = trimmed.replace(/\s+/g, '').replace(/-/g, '+').replace(/_/g, '/');
+    const pad = b64.length % 4;
+    if (pad) b64 += '='.repeat(4 - pad);
+    const bin = atob(b64);
     const bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i += 1) bytes[i] = bin.charCodeAt(i);
-    return new TextDecoder().decode(bytes);
+    return new TextDecoder().decode(bytes).replace(/^\uFEFF/, '');
   } catch {
     return '';
   }
@@ -229,10 +235,16 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
   };
 }
 
-function characterBookToWorldbook(book: unknown, charName: string): Worldbook | undefined {
+export function characterBookToWorldbook(book: unknown, charName: string): Worldbook | undefined {
   const record = asRecord(book);
-  if (!record || !Array.isArray(record.entries)) return undefined;
-  const entries = record.entries
+  if (!record || record.entries == null) return undefined;
+  const rawEntries = Array.isArray(record.entries)
+    ? record.entries
+    : asRecord(record.entries)
+      ? Object.values(record.entries as Record<string, unknown>)
+      : null;
+  if (!rawEntries) return undefined;
+  const entries = rawEntries
     .map((entry, i) => mapBookEntry(entry, i))
     .filter((e): e is WorldbookEntry => !!e);
   if (entries.length === 0) return undefined;

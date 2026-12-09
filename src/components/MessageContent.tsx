@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { splitContentSegments, tokenizeInline } from '../utils/messageParser';
 import { InlineErrorBoundary } from './ErrorBoundary';
@@ -22,11 +22,23 @@ interface MessageContentProps {
  * - “对话” 或 "对话" → 加粗高亮
  * - 内嵌 HTML/CSS/JS 状态栏卡片 → 在隔离 iframe 沙盒中安全渲染（流式未闭合时自动折叠占位）
  */
+const LONG_MESSAGE_THRESHOLD = 12_000;
+const LONG_MESSAGE_PREVIEW = 6_000;
+
 export const MessageContent: React.FC<MessageContentProps> = React.memo(
   ({ content, tone = 'surface', streaming = false }) => {
+    const [expanded, setExpanded] = useState(false);
+    const isLong = !streaming && content.length > LONG_MESSAGE_THRESHOLD;
+    const visibleContent = useMemo(() => {
+      if (!isLong || expanded) return content;
+      const cut = content.lastIndexOf('\n', LONG_MESSAGE_PREVIEW);
+      const end = cut > LONG_MESSAGE_PREVIEW * 0.5 ? cut : LONG_MESSAGE_PREVIEW;
+      return `${content.slice(0, end)}\n…`;
+    }, [content, isLong, expanded]);
+
     const segments = useMemo(
-      () => splitContentSegments(content, streaming),
-      [content, streaming]
+      () => splitContentSegments(visibleContent, streaming),
+      [visibleContent, streaming]
     );
 
     const actionClass =
@@ -183,6 +195,24 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
             </React.Fragment>
           );
         })}
+        {isLong && (
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className={cn(
+                'rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer',
+                tone === 'surface'
+                  ? 'border-line bg-inset text-fg-muted hover:border-accent-line hover:text-fg'
+                  : 'border-white/25 bg-black/15 text-white/90 hover:bg-black/25'
+              )}
+            >
+              {expanded
+                ? '收起长文'
+                : `展开全文（共 ${content.length.toLocaleString()} 字）`}
+            </button>
+          </div>
+        )}
       </div>
     );
   }

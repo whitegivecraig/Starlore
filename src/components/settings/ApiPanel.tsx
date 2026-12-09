@@ -3,21 +3,14 @@ import {
   ChevronRight,
   Cpu,
   FlaskConical,
-  GitBranch,
   RefreshCw,
   Sliders,
   Wallet,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
-import { DEFAULT_API_CONFIG } from '../../data/presets';
-import type { LlmProtocol, SidecarConfig, SidecarTaskType } from '../../types';
-import { fetchAvailableModels, isLocalBaseUrl, requestChatCompletion } from '../../utils/llmClient';
+import type { LlmProtocol } from '../../types';
+import { fetchAvailableModels, isLocalBaseUrl } from '../../utils/llmClient';
 import { resolveProtocol } from '../../utils/llmProtocols';
-import {
-  ALL_SIDECAR_TASKS,
-  SIDECAR_TASK_LABELS,
-  resolveSidecarApiConfig,
-} from '../../utils/sidecarClient';
 import {
   currencySymbol,
   fetchBalance,
@@ -33,9 +26,10 @@ import {
   SectionCard,
   Select,
   Switch,
-  Textarea,
 } from '../ui';
 import { SetupWizard } from './SetupWizard';
+import { SidecarConfigSection } from './SidecarConfigSection';
+import { ApiAdvancedSection } from './ApiAdvancedSection';
 
 const API_PRESETS: Array<{
   label: string;
@@ -78,79 +72,9 @@ export const ApiPanel: React.FC = () => {
   } | null>(null);
   const [checking, setChecking] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
-  const [sidecarModels, setSidecarModels] = useState<string[]>([]);
-  const [sidecarTesting, setSidecarTesting] = useState(false);
-  const [sidecarStatus, setSidecarStatus] = useState<string | null>(null);
   const [wizardOpen, setWizardOpen] = useState(
     () => !apiConfig.apiKey.trim() && !isLocalBaseUrl(apiConfig.baseUrl)
   );
-
-  const sidecar: SidecarConfig = apiConfig.sidecar ?? {
-    enabled: false,
-    fallbackToPrimary: true,
-  };
-
-  const updateSidecar = (patch: Partial<SidecarConfig>) => {
-    updateApiConfig({
-      sidecar: {
-        ...sidecar,
-        ...patch,
-      },
-    });
-  };
-
-  const toggleSidecarTask = (task: SidecarTaskType, checked: boolean) => {
-    updateSidecar({
-      tasks: {
-        ...(sidecar.tasks ?? {}),
-        [task]: checked,
-      },
-    });
-  };
-
-  const handleFetchSidecarModels = async () => {
-    const baseUrl = sidecar.baseUrl?.trim() || apiConfig.baseUrl;
-    const apiKey = sidecar.apiKey?.trim() || apiConfig.apiKey;
-    setSidecarStatus(null);
-    try {
-      const list = await fetchAvailableModels(baseUrl, apiKey, apiConfig.proxyUrl);
-      setSidecarModels(list);
-      if (!sidecar.model?.trim() && list.length > 0) {
-        updateSidecar({ model: list[0] });
-      }
-      setSidecarStatus(
-        list.length > 0 ? `旁路接口返回 ${list.length} 个模型` : '旁路接口已连通，但未返回模型列表'
-      );
-    } catch (err) {
-      setSidecarStatus(err instanceof Error ? err.message : '拉取旁路模型失败');
-    }
-  };
-
-  const handleTestSidecar = async () => {
-    setSidecarTesting(true);
-    setSidecarStatus(null);
-    try {
-      const resolved = resolveSidecarApiConfig(
-        { ...apiConfig, sidecar: { ...sidecar, enabled: true } },
-        'summary'
-      );
-      if (!resolved.usingSidecar) {
-        setSidecarStatus('请先填写旁路模型名称或旁路接口地址');
-        return;
-      }
-      const reply = await requestChatCompletion({
-        apiConfig: resolved.config,
-        messages: [{ role: 'user', content: '请只回复：OK' }],
-        temperature: 0,
-        maxTokens: 16,
-      });
-      setSidecarStatus(`旁路模型连通成功（${resolved.config.model}）：${reply.trim().slice(0, 40)}`);
-    } catch (err) {
-      setSidecarStatus(err instanceof Error ? `旁路测试失败：${err.message}` : '旁路测试失败');
-    } finally {
-      setSidecarTesting(false);
-    }
-  };
 
   // 余额只对查询时的那个接口有效，切换接口后不再展示
   const balance =
@@ -496,153 +420,7 @@ export const ApiPanel: React.FC = () => {
       </div>
 
       {/* ── 旁路小模型（Sidecar）分流 ─────────────────────────── */}
-      <details
-        data-setting-anchor="api-sidecar"
-        className="group rounded-xl border border-line bg-surface/40"
-        open={sidecar.enabled}
-      >
-        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
-          <span className="inline-flex items-center gap-2">
-            <GitBranch className="h-3.5 w-3.5 text-accent" />
-            旁路小模型分流（Sidecar Model）
-            {sidecar.enabled && (
-              <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] text-accent">
-                已启用
-              </span>
-            )}
-          </span>
-          <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
-        </summary>
-        <div className="border-t border-line/60 p-3">
-          <SectionCard
-            title="旁路小模型配置"
-            icon={<GitBranch className="h-3.5 w-3.5 text-accent" />}
-          >
-            <Switch
-              checked={sidecar.enabled}
-              onChange={(checked) => updateSidecar({ enabled: checked })}
-              label="启用旁路小模型分流"
-              description="让主大模型专心写戏，把长剧情摘要、角色精修、一句话建卡、生图/音色分析等辅助任务分流到低成本或本地小模型。"
-            />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="旁路协议（留空沿用主接口）">
-                <Select
-                  value={sidecar.protocol ?? ''}
-                  onChange={(e) =>
-                    updateSidecar({
-                      protocol: (e.target.value || undefined) as LlmProtocol | undefined,
-                    })
-                  }
-                >
-                  <option value="">沿用主接口（或按地址自动识别）</option>
-                  <option value="openai">OpenAI 兼容</option>
-                  <option value="anthropic">Anthropic Claude 原生</option>
-                  <option value="gemini">Google Gemini 原生</option>
-                </Select>
-              </Field>
-              <Field label="旁路 Base URL（留空沿用主接口）">
-                <Input
-                  type="text"
-                  value={sidecar.baseUrl ?? ''}
-                  onChange={(e) => updateSidecar({ baseUrl: e.target.value })}
-                  placeholder="例如 http://127.0.0.1:11434/v1"
-                />
-              </Field>
-            </div>
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <Field label="旁路 API Key（留空沿用主接口）">
-                <Input
-                  type="password"
-                  value={sidecar.apiKey ?? ''}
-                  onChange={(e) => updateSidecar({ apiKey: e.target.value })}
-                  placeholder="本地 Ollama / LM Studio 可留空"
-                />
-              </Field>
-              <Field
-                label="旁路模型名称（Model）"
-                action={
-                  <button
-                    type="button"
-                    onClick={() => void handleFetchSidecarModels()}
-                    className="text-[11px] text-accent hover:underline cursor-pointer"
-                  >
-                    拉取列表
-                  </button>
-                }
-              >
-                <Input
-                  type="text"
-                  value={sidecar.model ?? ''}
-                  onChange={(e) => updateSidecar({ model: e.target.value })}
-                  placeholder="如 qwen2.5:7b / gpt-4o-mini / gemini-2.5-flash"
-                />
-              </Field>
-            </div>
-
-            {sidecarModels.length > 0 && (
-              <Select
-                value={sidecar.model ?? ''}
-                onChange={(e) => updateSidecar({ model: e.target.value })}
-                aria-label="选择旁路模型"
-              >
-                <option value="">-- 选择已拉取的旁路模型 --</option>
-                {sidecarModels.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </Select>
-            )}
-
-            <div className="space-y-2 rounded-[var(--radius-control)] border border-line/70 bg-inset/50 p-2.5">
-              <div className="text-[11px] font-medium text-fg-muted">分流任务范围</div>
-              <div className="grid gap-2 sm:grid-cols-2">
-                {ALL_SIDECAR_TASKS.map((task) => {
-                  const meta = SIDECAR_TASK_LABELS[task];
-                  const checked = sidecar.tasks?.[task] !== false;
-                  return (
-                    <label
-                      key={task}
-                      className="flex items-start gap-2 rounded-lg border border-line/60 bg-surface/60 px-2.5 py-2 text-xs cursor-pointer hover:bg-hover/40"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={checked}
-                        onChange={(e) => toggleSidecarTask(task, e.target.checked)}
-                        className="mt-0.5 accent-accent"
-                      />
-                      <span>
-                        <span className="block font-medium text-fg">{meta.label}</span>
-                        <span className="block text-[10px] text-fg-subtle">{meta.desc}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </div>
-
-            <Switch
-              checked={sidecar.fallbackToPrimary !== false}
-              onChange={(checked) => updateSidecar({ fallbackToPrimary: checked })}
-              label="旁路失败时自动回退主模型（推荐开启）"
-              description="当本地小模型未启动或旁路接口超时时，自动切回主模型完成任务（手动取消除外）。"
-            />
-
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                size="xs"
-                onClick={() => void handleTestSidecar()}
-                disabled={sidecarTesting}
-              >
-                {sidecarTesting ? '测试中…' : '测试旁路连通性'}
-              </Button>
-            </div>
-            {sidecarStatus && <Alert tone="info">{sidecarStatus}</Alert>}
-          </SectionCard>
-        </div>
-      </details>
+      <SidecarConfigSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
 
       {/* ── 账户余额（默认折叠） ─────────────────────────── */}
       <details className="group rounded-xl border border-line bg-surface/40">
@@ -752,157 +530,7 @@ export const ApiPanel: React.FC = () => {
       </details>
 
       {/* ── 高级参数与自动化（默认折叠） ───────────────────── */}
-      <details data-setting-anchor="api-advanced" className="group rounded-xl border border-line bg-surface/40">
-        <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
-          <span className="inline-flex items-center gap-2">
-            <Sliders className="h-3.5 w-3.5 text-accent" />
-            进阶参数与自动化（采样 / 思考开关 / 后台任务 / 导演指令）
-          </span>
-          <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
-        </summary>
-        <div className="border-t border-line/60 p-3">
-      <SectionCard title="进阶调优与自动化" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
-
-        {/* 抗抽风采样：中文句子里蹦英文脏 token 时调这里 */}
-        <details className="rounded-[var(--radius-control)] border border-line bg-inset px-3 py-2">
-          <summary className="cursor-pointer select-none text-xs text-fg">
-            高级采样（中英混杂 / 脏 token 调优）
-          </summary>
-          <div className="space-y-3 pt-3">
-            <p className="text-[11px] leading-relaxed text-fg-subtle">
-              本地小模型偶尔会在中文里蹦出孤立英文词（如「Tell 出来」「笑 pocket 一下」），
-              本质是长尾低概率 token 被抽中，Q4 量化会加剧这一点。压低创意度 + 截断长尾通常能解决。
-              min_p 与重复惩罚只对本地服务发送，云端接口不会收到不支持的字段。
-            </p>
-            <Field label={`top_p 核采样 (${apiConfig.topP ?? 0.9})`}>
-              <Range
-                min="0.5"
-                max="1"
-                step="0.05"
-                value={apiConfig.topP ?? 0.9}
-                onChange={(e) => updateApiConfig({ topP: parseFloat(e.target.value) })}
-              />
-            </Field>
-            <Field label={`min_p 长尾阈值 (${apiConfig.minP ?? 0.05})`}>
-              <Range
-                min="0"
-                max="0.2"
-                step="0.01"
-                value={apiConfig.minP ?? 0.05}
-                onChange={(e) => updateApiConfig({ minP: parseFloat(e.target.value) })}
-              />
-            </Field>
-            <Field label={`重复惩罚 (${apiConfig.repetitionPenalty ?? 1.05})`}>
-              <Range
-                min="1"
-                max="1.3"
-                step="0.01"
-                value={apiConfig.repetitionPenalty ?? 1.05}
-                onChange={(e) => updateApiConfig({ repetitionPenalty: parseFloat(e.target.value) })}
-              />
-            </Field>
-            <Button
-              size="xs"
-              onClick={() =>
-                updateApiConfig({
-                  temperature: DEFAULT_API_CONFIG.temperature,
-                  topP: DEFAULT_API_CONFIG.topP,
-                  minP: DEFAULT_API_CONFIG.minP,
-                  repetitionPenalty: DEFAULT_API_CONFIG.repetitionPenalty,
-                })
-              }
-            >
-              恢复推荐值（温度 0.75 / top_p 0.9 / min_p 0.05）
-            </Button>
-          </div>
-        </details>
-
-        <Switch
-          checked={apiConfig.disableThinking !== false}
-          onChange={(checked) => updateApiConfig({ disableThinking: checked })}
-          label="关闭模型思考（推荐本地推理开启）"
-          description="思考型模型会先跑几百 token 的推理再开口，首字要等好几秒。关掉后直接出正文。"
-        />
-
-        <Switch
-          checked={apiConfig.autoCast !== false}
-          onChange={(checked) => updateApiConfig({ autoCast: checked })}
-          label="剧情自动登场人物（推荐开启）"
-          description="模型会按剧情需要自然引入新人物，并在聊天里自动登记成角色卡，挂到当前存档的「登场人物」里。关掉后回到「只有主角 + 我的面具」的经典模式。"
-        />
-
-        <Switch
-          checked={apiConfig.autoRefineCards === true}
-          onChange={(checked) => updateApiConfig({ autoRefineCards: checked })}
-          label="自动优化角色卡（默认关闭，按需开启）"
-          description="开启后会在空闲或累积新对话时在后台调用当前文本模型，微调性格细节、口吻、场景与外观（不动姓名、头像与开场白）。注意：后台调用会额外消耗 Token 额度；按量付费用户建议保持关闭，需要时到「登场角色」手动点优化。"
-        />
-
-        {apiConfig.autoRefineCards === true && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={`空闲多久后优化（${apiConfig.autoRefineIdleMinutes ?? 2} 分钟）`}>
-              <Range
-                min="1"
-                max="15"
-                step="1"
-                value={apiConfig.autoRefineIdleMinutes ?? 2}
-                onChange={(e) =>
-                  updateApiConfig({ autoRefineIdleMinutes: parseInt(e.target.value, 10) || 2 })
-                }
-              />
-            </Field>
-            <Field label={`累计多少条新消息后优化（${apiConfig.autoRefineMessageThreshold ?? 16} 条）`}>
-              <Range
-                min="6"
-                max="60"
-                step="2"
-                value={apiConfig.autoRefineMessageThreshold ?? 16}
-                onChange={(e) =>
-                  updateApiConfig({
-                    autoRefineMessageThreshold: parseInt(e.target.value, 10) || 16,
-                  })
-                }
-              />
-            </Field>
-          </div>
-        )}
-
-        <Switch
-          checked={apiConfig.autoSummary === true}
-          onChange={(checked) => updateApiConfig({ autoSummary: checked })}
-          label="长剧情自动总结（默认关闭，按需开启）"
-          description="开启后在攒够对话条数且空闲时，自动调用当前模型将旧摘要与新剧情合并为长期记忆。注意：会额外消耗 Token 额度并可能触发云端并发限流；按量付费用户建议保持关闭，改在「剧情记忆」中手动触发总结。"
-        />
-
-        {apiConfig.autoSummary === true && (
-          <Field
-            label={`累计多少条新消息后总结（${apiConfig.autoSummaryMessages ?? 30} 条）`}
-            hint="建议 20~50。太短会频繁调用模型，太长则丢失早期细节。"
-          >
-            <Range
-              min="8"
-              max="120"
-              step="2"
-              value={apiConfig.autoSummaryMessages ?? 30}
-              onChange={(e) =>
-                updateApiConfig({
-                  autoSummaryMessages: parseInt(e.target.value, 10) || 30,
-                })
-              }
-            />
-          </Field>
-        )}
-
-        <Field label="全局导演系统指令（System Directive）">
-          <Textarea
-            rows={4}
-            value={apiConfig.systemDirective}
-            onChange={(e) => updateApiConfig({ systemDirective: e.target.value })}
-          />
-        </Field>
-      </SectionCard>
-        </div>
-      </details>
+      <ApiAdvancedSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
     </div>
   );
 };

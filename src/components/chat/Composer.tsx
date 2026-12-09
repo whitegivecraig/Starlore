@@ -2,6 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  Dices,
   FastForward,
   Loader2,
   Mic,
@@ -36,6 +37,9 @@ interface ComposerProps {
   /** 推进剧情：这条输入作为旁白指令发送 */
   directiveMode: boolean;
   onToggleDirective: () => void;
+  /** 骰子盘开关（TRPG 快捷投骰） */
+  diceTrayOpen?: boolean;
+  onToggleDiceTray?: () => void;
   // 身份与发言人
   personas: UserPersona[];
   activePersona: UserPersona;
@@ -128,6 +132,8 @@ export const Composer: React.FC<ComposerProps> = ({
   onStop,
   directiveMode,
   onToggleDirective,
+  diceTrayOpen = false,
+  onToggleDiceTray,
   personas,
   activePersona,
   onSwitchPersona,
@@ -304,6 +310,25 @@ export const Composer: React.FC<ComposerProps> = ({
             <span className="hidden sm:inline">推进剧情</span>
           </button>
 
+          {onToggleDiceTray && (
+            <button
+              type="button"
+              onClick={onToggleDiceTray}
+              aria-pressed={diceTrayOpen}
+              aria-label={diceTrayOpen ? '收起 TRPG 骰子盘' : '打开 TRPG 骰子盘'}
+              title="TRPG 骰子盘：一键投 1d20、优势/劣势、1d100、CoC 检定等"
+              className={cn(
+                'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors cursor-pointer',
+                diceTrayOpen
+                  ? 'border-accent-line bg-accent-soft text-accent'
+                  : 'border-line bg-hover text-fg-muted hover:text-fg'
+              )}
+            >
+              <Dices className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">骰子</span>
+            </button>
+          )}
+
           {/* 下一条回复由谁说：主角 / 面具 / 剧情配角，让 AI 也能演面具 */}
           <div className="relative shrink-0">
             <button
@@ -349,6 +374,14 @@ export const Composer: React.FC<ComposerProps> = ({
           </div>
 
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
+            {value.length > 1500 && (
+              <span
+                className="hidden text-[10px] tabular-nums text-fg-subtle sm:inline"
+                title={`当前输入 ${value.length} 字`}
+              >
+                {value.length.toLocaleString()} 字
+              </span>
+            )}
             <IconButton
               label={
                 voiceInput.transcribing

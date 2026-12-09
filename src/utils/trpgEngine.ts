@@ -35,6 +35,7 @@ function defaultRoll(sides: number, rng: () => number): number {
 /**
  * 解析并执行掷骰表达式：
  * - 标准骰子：`1d20`、`2d6+3`、`d20-1`、`3d8`
+ * - 优势/劣势/取高取低：`2d20kh1`（优势）、`2d20kl1`（劣势）、`4d6kh3`
  * - CoC 技能检定：`coc 55` 或 `coc55`
  */
 export function rollDiceExpression(
@@ -73,28 +74,43 @@ export function rollDiceExpression(
     };
   }
 
-  const diceMatch = /^(\d{0,2})d(\d{1,4})(?:\s*([+-])\s*(\d{1,4}))?$/.exec(expr);
+  const diceMatch = /^(\d{0,2})d(\d{1,4})(?:(kh|kl)(\d{1,2}))?(?:\s*([+-])\s*(\d{1,4}))?$/.exec(expr);
   if (!diceMatch) return null;
 
   const count = Math.max(1, Math.min(50, diceMatch[1] ? parseInt(diceMatch[1], 10) : 1));
   const sides = Math.max(2, Math.min(1000, parseInt(diceMatch[2], 10)));
-  const sign = diceMatch[3] === '-' ? -1 : 1;
-  const modRaw = diceMatch[4] ? parseInt(diceMatch[4], 10) : 0;
+  const keepMode = diceMatch[3] as 'kh' | 'kl' | undefined;
+  const keepCountRaw = diceMatch[4] ? parseInt(diceMatch[4], 10) : count;
+  const keepCount = keepMode ? Math.max(1, Math.min(count, keepCountRaw)) : count;
+  const sign = diceMatch[5] === '-' ? -1 : 1;
+  const modRaw = diceMatch[6] ? parseInt(diceMatch[6], 10) : 0;
   const modifier = sign * modRaw;
 
   const rolls = Array.from({ length: count }, () => defaultRoll(sides, rng));
-  const sum = rolls.reduce((a, b) => a + b, 0);
-  const total = sum + modifier;
-  const modStr = modifier === 0 ? '' : modifier > 0 ? `+${modifier}` : `${modifier}`;
-  const normalizedExpr = `${count}d${sides}${modStr}`;
-
-  let outcomeLabel: string | undefined;
-  if (count === 1 && sides === 20) {
-    if (rolls[0] === 20) outcomeLabel = '大成功 (Nat 20)';
-    else if (rolls[0] === 1) outcomeLabel = '大失败 (Nat 1)';
+  let kept = rolls;
+  if (keepMode === 'kh') {
+    kept = [...rolls].sort((a, b) => b - a).slice(0, keepCount);
+  } else if (keepMode === 'kl') {
+    kept = [...rolls].sort((a, b) => a - b).slice(0, keepCount);
   }
 
-  const rollsText = rolls.length > 1 ? `[${rolls.join('+')}]` : `[${rolls[0]}]`;
+  const sum = kept.reduce((a, b) => a + b, 0);
+  const total = sum + modifier;
+  const modStr = modifier === 0 ? '' : modifier > 0 ? `+${modifier}` : `${modifier}`;
+  const keepStr = keepMode ? `${keepMode}${keepCount}` : '';
+  const normalizedExpr = `${count}d${sides}${keepStr}${modStr}`;
+
+  let outcomeLabel: string | undefined;
+  if (kept.length === 1 && sides === 20) {
+    if (kept[0] === 20) outcomeLabel = '大成功 (Nat 20)';
+    else if (kept[0] === 1) outcomeLabel = '大失败 (Nat 1)';
+  }
+
+  const rollsText = keepMode
+    ? `[${rolls.join(', ')} → 取 ${kept.join('+')}]`
+    : rolls.length > 1
+      ? `[${rolls.join('+')}]`
+      : `[${rolls[0]}]`;
   const outcomeSuffix = outcomeLabel ? ` · ${outcomeLabel}` : '';
   return {
     expression: normalizedExpr,

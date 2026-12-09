@@ -1,7 +1,9 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  Check,
   Download,
+  Loader2,
   MessageSquarePlus,
   Package,
   Search,
@@ -67,8 +69,16 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
   const [storyPersonaId, setStoryPersonaId] = useState('');
   const [storyWorldbookId, setStoryWorldbookId] = useState('');
   const [importError, setImportError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const draft = storyDrafts[draftIndex] ?? null;
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = window.setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const filteredSessions = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -132,6 +142,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     e.target.value = '';
     if (!file) return;
     setImportError(null);
+    setImporting(true);
     try {
       const parsed = await parseImportFile(file);
       const hasAssets =
@@ -176,6 +187,8 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
       setShowNewChat(false);
     } catch (err) {
       setImportError(err instanceof Error ? err.message : '读取存档文件失败');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -237,10 +250,11 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
             className="hidden"
           />
           <IconButton
-            label="导入存档 / 角色卡 / 世界书（支持整包一步导入）"
+            label={importing ? '正在解析导入文件…' : '导入存档 / 角色卡 / 世界书（支持整包一步导入）'}
+            disabled={importing}
             onClick={() => importInputRef.current?.click()}
           >
-            <Upload className="h-4 w-4" />
+            {importing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
           </IconButton>
           <IconButton
             label="导出完整存档包（JSON，含角色+世界书+剧情+摘要）"
@@ -370,6 +384,9 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
               </Select>
             </Field>
           </div>
+          )}
+          {parsedBundle?.warnings && parsedBundle.warnings.length > 0 && (
+            <Alert tone="info">{parsedBundle.warnings.join('；')}</Alert>
           )}
           {importError && <Alert tone="danger">{importError}</Alert>}
           <div className="flex justify-end gap-1.5">
@@ -573,14 +590,29 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
                   </div>
                   <IconButton
                     size="icon-sm"
-                    label="删除存档"
+                    variant={confirmDeleteId === s.id ? 'danger' : 'ghost'}
+                    label={confirmDeleteId === s.id ? '再点一次确认删除存档' : '删除存档'}
                     onClick={(e) => {
                       e.stopPropagation();
-                      deleteSession(s.id);
+                      if (confirmDeleteId === s.id) {
+                        setConfirmDeleteId(null);
+                        deleteSession(s.id);
+                      } else {
+                        setConfirmDeleteId(s.id);
+                      }
                     }}
-                    className="opacity-70 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
+                    className={cn(
+                      'transition-opacity',
+                      confirmDeleteId === s.id
+                        ? 'opacity-100'
+                        : 'opacity-70 sm:opacity-0 sm:group-hover:opacity-100'
+                    )}
                   >
-                    <Trash2 className="h-3.5 w-3.5" />
+                    {confirmDeleteId === s.id ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Trash2 className="h-3.5 w-3.5" />
+                    )}
                   </IconButton>
                 </div>
               );

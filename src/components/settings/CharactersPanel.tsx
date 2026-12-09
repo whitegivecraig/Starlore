@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Compass, Plus, Upload, Users, WandSparkles } from 'lucide-react';
+import { Compass, Loader2, Plus, Upload, Users, WandSparkles } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import { generateCharacterFromDescription } from '../../utils/characterGenerator';
@@ -52,6 +52,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     direct: () => Promise<SceneDirection>;
   } | null>(null);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [importing, setImporting] = useState(false);
   const importInputRef = useRef<HTMLInputElement | null>(null);
 
   const storyChars = characters.filter((c) => c.origin === 'story');
@@ -91,6 +92,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     setBusyId(c.id);
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const session =
         activeSession.characterId === c.id || activeSession.castIds?.includes(c.id)
@@ -130,6 +132,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     setGenBusy(true);
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const generated = await generateCharacterFromDescription(desc, apiConfig);
       setEditing({
@@ -163,6 +166,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     if (!file) return;
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const parsed = await parseImportFile(file);
       if (parsed.characters.length === 0) {
@@ -196,6 +200,8 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
       setNotice(parts.join('，'));
     } catch (err) {
       setError(err instanceof Error ? err.message : '导入角色卡失败');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -247,6 +253,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     setVoiceBusy(true);
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const profile = await inferVoiceProfile(editing, apiConfig);
       setEditing({ ...editing, voice: profile.voice, voiceProfile: profile });
@@ -346,11 +353,12 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           />
           <Button
             size="sm"
-            icon={<Upload className="h-3.5 w-3.5" />}
+            loading={importing}
+            icon={importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             onClick={() => importInputRef.current?.click()}
             title="导入酒馆角色卡 PNG（V2/V3）、角色 JSON（含 TavernAI）或整包备份"
           >
-            导入
+            {importing ? '解析中…' : '导入'}
           </Button>
           <Button
             size="sm"

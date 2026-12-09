@@ -1,6 +1,12 @@
 import { normalizePlotPlan } from './plotPlan.ts';
 import { normalizeSummary } from './sessionMemory.ts';
-import { isPngBytes, parsePngCard, parseTavernCardJson, type ImportedCharacter } from './cardImport.ts';
+import {
+  characterBookToWorldbook,
+  isPngBytes,
+  parsePngCard,
+  parseTavernCardJson,
+  type ImportedCharacter,
+} from './cardImport.ts';
 import type {
   CardRefineMeta,
   Character,
@@ -49,7 +55,11 @@ export interface ParsedImport {
   warnings: string[];
 }
 
-const MAX_IMPORT_CHARS = 10 * 1024 * 1024;
+export const MAX_IMPORT_CHARS = 10 * 1024 * 1024;
+const STORY_CHUNK_CHARS = 3500;
+const WORLDBOOK_CHUNK_CHARS = 2500;
+const MAX_STORY_MESSAGES = 500;
+const MAX_WORLDBOOK_ENTRIES = 300;
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
@@ -242,9 +252,84 @@ function normalizeStory(
   };
 }
 
+/** 将超长纯文本按段落（或单行硬切）拆成可控长度的片段，避免单条消息/条目过大卡死渲染 */
+function splitLongText(text: string, maxChars: number): string[] {
+  const trimmed = text.trim();
+  if (!trimmed) return [];
+  if (trimmed.length <= maxChars) return [trimmed];
+
+  const chunks: string[] = [];
+  const paragraphs = trimmed.split(/\n{2,}/);
+  let current = '';
+
+  const flush = () => {
+    if (current.trim()) chunks.push(current.trim());
+    current = '';
+  };
+
+  const pushHardSplit = (block: string) => {
+    let offset = 0;
+    while (offset < block.length) {
+      let end = Math.min(offset + maxChars, block.length);
+      if (end < block.length) {
+        // 尽量在换行、句号或空格处断开
+        const slice = block.slice(offset, end);
+        const breakAt = Math.max(
+          slice.lastIndexOf('\n'),
+          slice.lastIndexOf('。'),
+          slice.lastIndexOf('！'),
+          slice.lastIndexOf('？'),
+          slice.lastIndexOf('. '),
+          slice.lastIndexOf(' ')
+        );
+        if (breakAt > maxChars * 0.4) {
+          end = offset + breakAt + 1;
+        }
+      }
+      const part = block.slice(offset, end).trim();
+      if (part) chunks.push(part);
+      offset = end;
+    }
+  };
+
+  for (const para of paragraphs) {
+    const clean = para.trim();
+    if (!clean) continue;
+    if (clean.length > maxChars) {
+      flush();
+      // 若单段内有单换行，先按单行拼装，再对超长单行硬切
+      const lines = clean.split('\n');
+      for (const line of lines) {
+        const lineClean = line.trim();
+        if (!lineClean) continue;
+        if (lineClean.length > maxChars) {
+          flush();
+          pushHardSplit(lineClean);
+        } else if (current.length + lineClean.length + 1 > maxChars) {
+          flush();
+          current = lineClean;
+        } else {
+          current = current ? `${current}\n${lineClean}` : lineClean;
+        }
+      }
+      flush();
+      continue;
+    }
+    if (current.length + clean.length + 2 > maxChars) {
+      flush();
+      current = clean;
+    } else {
+      current = current ? `${current}\n\n${clean}` : clean;
+    }
+  }
+  flush();
+  return chunks;
+}
+
 /** 解析本应用导出的 Markdown：# 标题 / - 角色：xxx / **说话人** + 正文 */
-function markdownToStory(text: string, filename: string): StoryDraft {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+function markdownToStory(text: string, filename: string, warnings?: string[]): StoryDraft {
+  const normalized = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+  const lines = normalized.split('\n');
   let title = filename || '导入剧情';
   let sourceCharacterName: string | undefined;
 
@@ -284,36 +369,55 @@ function markdownToStory(text: string, filename: string): StoryDraft {
     const content = block.body.join('\n').trim();
     if (!content) continue;
     const isMain = !!sourceCharacterName && block.speaker === sourceCharacterName;
-    const msg: ChatMessage = {
-      id: makeId('msg'),
-      role: isMain ? 'assistant' : 'user',
-      content,
-      timestamp: Date.now() + messages.length,
-    };
-    if (!isMain) msg.personaName = block.speaker;
-    if (isMain) {
-      msg.swipes = [content];
-      msg.swipeIndex = 0;
+    const parts = content.length > STORY_CHUNK_CHARS * 3 ? splitLongText(content, STORY_CHUNK_CHARS) : [content];
+    for (const part of parts) {
+      if (messages.length >= MAX_STORY_MESSAGES) break;
+      const msg: ChatMessage = {
+        id: makeId('msg'),
+        role: isMain ? 'assistant' : 'user',
+        content: part,
+        timestamp: Date.now() + messages.length,
+      };
+      if (!isMain) msg.personaName = block.speaker;
+      if (isMain) {
+        msg.swipes = [part];
+        msg.swipeIndex = 0;
+      }
+      messages.push(msg);
     }
-    messages.push(msg);
+    if (messages.length >= MAX_STORY_MESSAGES) {
+      warnings?.push(`文档过长，已截取前 ${MAX_STORY_MESSAGES} 段导入`);
+      break;
+    }
   }
 
-  // 纯文本小说 / 没写成 **名字** 的故事：作为一条旁白指令导入，方便接着往下写
+  // 纯文本小说 / 没写成 **名字** 的故事：作为旁白指令导入，超长文档自动分段
   if (messages.length === 0) {
-    const body = text
-      .split('\n')
+    const body = lines
       .filter((line) => !/^#\s/.test(line) && !/^-\s/.test(line) && !/^---+\s*$/.test(line))
       .join('\n')
       .trim();
     if (body) {
-      messages.push({
-        id: makeId('msg'),
-        role: 'user',
-        kind: 'directive',
-        content: body,
-        personaName: '导入旁白',
-        timestamp: Date.now(),
-      });
+      const parts = splitLongText(body, STORY_CHUNK_CHARS);
+      const limited = parts.slice(0, MAX_STORY_MESSAGES);
+      if (parts.length > MAX_STORY_MESSAGES) {
+        warnings?.push(
+          `长文档共 ${parts.length} 段，已截取前 ${MAX_STORY_MESSAGES} 段导入，建议拆分后分批导入`
+        );
+      } else if (limited.length > 1) {
+        warnings?.push(`长文档已自动拆分为 ${limited.length} 段，方便阅读与上下文管理`);
+      }
+      const now = Date.now();
+      for (let i = 0; i < limited.length; i += 1) {
+        messages.push({
+          id: makeId('msg'),
+          role: 'user',
+          kind: 'directive',
+          content: limited[i],
+          personaName: limited.length > 1 ? `导入旁白 (${i + 1}/${limited.length})` : '导入旁白',
+          timestamp: now + i,
+        });
+      }
     }
   }
 
@@ -348,20 +452,21 @@ function collectRecords(value: unknown): unknown[] {
  */
 export function parseImportText(text: string, filename = ''): ParsedImport {
   const result: ParsedImport = { characters: [], worldbooks: [], stories: [], warnings: [] };
-  if (!text || !text.trim()) {
+  const cleanText = text.replace(/^\uFEFF/, '');
+  if (!cleanText || !cleanText.trim()) {
     result.warnings.push('文件是空的');
     return result;
   }
-  if (text.length > MAX_IMPORT_CHARS) {
+  if (cleanText.length > MAX_IMPORT_CHARS) {
     result.warnings.push('文件超过 10 MB，请先拆分后再导入');
     return result;
   }
 
   const cleanName = filename.replace(/\.(json|md|markdown|txt)$/i, '').trim();
-  const trimmed = text.trim();
+  const trimmed = cleanText.trim();
 
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    result.stories.push(markdownToStory(text, cleanName));
+    result.stories.push(markdownToStory(cleanText, cleanName, result.warnings));
     return result;
   }
 
@@ -450,6 +555,19 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
       if (worldbook) result.worldbooks.push(worldbook);
       continue;
     }
+    // 兼容 SillyTavern 独立导出的 Lorebook JSON（entries 常为对象映射且顶层可无 name）
+    if (raw.entries && (Array.isArray(raw.entries) || asRecord(raw.entries))) {
+      const stBook = characterBookToWorldbook(raw, cleanName || '导入世界书');
+      if (stBook) {
+        result.worldbooks.push({
+          ...stBook,
+          id: makeId('wb'),
+          name: str(raw.name).trim() || cleanName || stBook.name,
+          entries: stBook.entries.map((e) => ({ ...e, id: makeId('wbe') })),
+        });
+        continue;
+      }
+    }
     if (str(raw.name).trim()) {
       const character = normalizeCharacter(raw);
       if (character) result.characters.push(character);
@@ -461,11 +579,122 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
 }
 
 /** 读取导入文件：限制体积，避免再被超大文件拖垮内存 */
-export async function readImportFile(file: File): Promise<string> {
-  if (file.size > MAX_IMPORT_CHARS) {
-    throw new Error('文件超过 10 MB，请先拆分后再导入');
+export async function readImportFile(file: File, maxBytes = MAX_IMPORT_CHARS): Promise<string> {
+  if (file.size > maxBytes) {
+    const limitMb = Math.round(maxBytes / (1024 * 1024));
+    throw new Error(`文件超过 ${limitMb} MB，请先拆分后再导入`);
   }
   return file.text();
+}
+
+function extractKeywordsFromTitle(title: string): string[] {
+  const cleaned = title
+    .replace(/^[第\d一二三四五六七八九十百千万]+[章节回卷篇幕部]\s*[：:.\-—]?\s*/, '')
+    .trim();
+  const parts = (cleaned || title)
+    .split(/[：:·、/|｜\s]+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2);
+  return [...new Set(parts)].slice(0, 5);
+}
+
+/**
+ * 将世界书 JSON 或 Markdown / 纯文本设定集解析为世界书：
+ * - JSON 走 parseImportText（支持本应用格式、ST Lorebook、整包备份）
+ * - Markdown / TXT 按标题或段落自动切分为词条，超长文本自动分段并限制最大词条数
+ */
+export function parseWorldbookFromDocument(
+  text: string,
+  filename = ''
+): { worldbooks: Worldbook[]; warnings: string[] } {
+  const cleanText = text.replace(/^\uFEFF/, '');
+  if (!cleanText || !cleanText.trim()) {
+    return { worldbooks: [], warnings: ['文件是空的'] };
+  }
+  if (cleanText.length > MAX_IMPORT_CHARS) {
+    return { worldbooks: [], warnings: ['文件超过 10 MB，请先拆分后再导入'] };
+  }
+
+  const trimmed = cleanText.trim();
+  if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+    const parsed = parseImportText(cleanText, filename);
+    return { worldbooks: parsed.worldbooks, warnings: parsed.warnings };
+  }
+
+  const warnings: string[] = [];
+  const cleanName = filename.replace(/\.(json|md|markdown|txt)$/i, '').trim() || '导入世界观';
+  const lines = cleanText.replace(/\r\n?/g, '\n').split('\n');
+
+  const sections: { title: string; body: string[] }[] = [];
+  let currentTitle = '';
+  let currentBody: string[] = [];
+
+  for (const line of lines) {
+    const heading = line.match(/^#{1,4}\s+(.+?)\s*$/);
+    if (heading) {
+      if (currentBody.join('\n').trim()) {
+        sections.push({ title: currentTitle || `${cleanName} · 概览`, body: currentBody });
+      }
+      currentTitle = heading[1].trim();
+      currentBody = [];
+      continue;
+    }
+    currentBody.push(line);
+  }
+  if (currentBody.join('\n').trim()) {
+    sections.push({ title: currentTitle || `${cleanName} · 正文`, body: currentBody });
+  }
+
+  const entries: WorldbookEntry[] = [];
+  let truncated = false;
+
+  for (const sec of sections) {
+    const rawContent = sec.body.join('\n').trim();
+    if (!rawContent) continue;
+    const chunks = splitLongText(rawContent, WORLDBOOK_CHUNK_CHARS);
+    const keywords = extractKeywordsFromTitle(sec.title);
+    for (let i = 0; i < chunks.length; i += 1) {
+      if (entries.length >= MAX_WORLDBOOK_ENTRIES) {
+        truncated = true;
+        break;
+      }
+      const entryTitle = chunks.length > 1 ? `${sec.title} (${i + 1}/${chunks.length})` : sec.title;
+      entries.push({
+        id: makeId('wbe'),
+        title: entryTitle,
+        keywords: keywords.length > 0 ? keywords : [sec.title.slice(0, 16)],
+        alwaysActive: entries.length === 0 && chunks[i].length <= 1200 && sections.length <= 1,
+        content: chunks[i],
+        enabled: true,
+        order: 100 + entries.length,
+        probability: 100,
+      });
+    }
+    if (truncated) break;
+  }
+
+  if (truncated) {
+    warnings.push(`文档较长，已截取前 ${MAX_WORLDBOOK_ENTRIES} 条词条，建议拆分后分批导入`);
+  } else if (entries.length > 1) {
+    warnings.push(`已从文档自动切分为 ${entries.length} 条世界书词条`);
+  }
+
+  if (entries.length === 0) {
+    return { worldbooks: [], warnings: ['没有在文档里识别到有效内容'] };
+  }
+
+  return {
+    worldbooks: [
+      {
+        id: makeId('wb'),
+        name: cleanName,
+        description: `从 ${filename || '文档'} 导入（${entries.length} 条词条）`,
+        globalLore: '',
+        entries,
+      },
+    ],
+    warnings,
+  };
 }
 
 /**

@@ -28,6 +28,14 @@ import {
   stripSpeakerMarker,
 } from '../../utils/speakerMarker';
 import type { ChatMessage, Character } from '../../types';
+import {
+  buildAutoResponder,
+  buildMainResponder,
+  resolveResponderById,
+  resolveResponderByName as resolveResponderByNameHelper,
+  resolveResponderFromMessage,
+  resolveTheaterTurnPlan,
+} from './generationHelpers';
 import type { SpeechProfile } from '../../hooks/useSpeech';
 import { AUTO_REPLY, type GenerationAttempt } from './types';
 
@@ -122,74 +130,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     [activeWorldbook, sessions, summaries, activeSession.id, characters]
   );
 
-  const mainResponder: Responder = {
-    kind: 'main',
-    id: activeCharacter.id,
-    name: activeCharacter.name,
+  const responderCtx = {
+    activeCharacter,
+    personas,
+    cast: activeSessionCast,
   };
-  const autoResponder: Responder = {
-    kind: 'auto',
-    id: AUTO_REPLY,
-    name: 'AI 判断',
-    candidates: [
-      activeCharacter.name,
-      ...personas.map((p) => p.name),
-      ...activeSessionCast.map((c) => c.name),
-    ],
-  };
-  const responder: Responder = (() => {
-    if (replyAsId === AUTO_REPLY) return autoResponder;
-    if (!replyAsId) return mainResponder;
-    const p = personas.find((x) => x.id === replyAsId);
-    if (p) return { kind: 'persona', id: p.id, name: p.name, description: p.description };
-    const c = activeSessionCast.find((x) => x.id === replyAsId);
-    if (c) {
-      return {
-        kind: 'cast',
-        id: c.id,
-        name: c.name,
-        description: [c.tagline, c.personality, c.speakingStyle].filter(Boolean).join('；'),
-      };
-    }
-    return mainResponder;
-  })();
+  const mainResponder = buildMainResponder(activeCharacter);
+  const autoResponder = buildAutoResponder(responderCtx);
+  const responder: Responder = resolveResponderById(replyAsId, responderCtx);
 
   /** 从已有消息还原发言人，供「重新生成 / 继续写 / 重试」沿用 */
-  const responderFromMessage = (msg: ChatMessage): Responder => {
-    if (!msg.speakerName) return mainResponder;
-    const p = personas.find((x) => x.id === msg.speakerId);
-    if (p) return { kind: 'persona', id: p.id, name: p.name, description: p.description };
-    const c = activeSessionCast.find((x) => x.id === msg.speakerId);
-    if (c) {
-      return {
-        kind: 'cast',
-        id: c.id,
-        name: c.name,
-        description: [c.tagline, c.personality, c.speakingStyle].filter(Boolean).join('；'),
-      };
-    }
-    return { kind: 'persona', id: msg.speakerId ?? msg.speakerName, name: msg.speakerName };
-  };
+  const responderFromMessage = (msg: ChatMessage): Responder =>
+    resolveResponderFromMessage(msg, responderCtx);
 
   /** 模型在正文里标了发言人名字，把它对回面具/配角/主角 */
-  const resolveResponderByName = (name: string): Responder | null => {
-    const clean = name.trim();
-    if (!clean) return null;
-    const lower = clean.toLowerCase();
-    if (lower === activeCharacter.name.toLowerCase()) return mainResponder;
-    const p = personas.find((x) => x.name.toLowerCase() === lower);
-    if (p) return { kind: 'persona', id: p.id, name: p.name, description: p.description };
-    const c = activeSessionCast.find((x) => x.name.toLowerCase() === lower);
-    if (c) {
-      return {
-        kind: 'cast',
-        id: c.id,
-        name: c.name,
-        description: [c.tagline, c.personality, c.speakingStyle].filter(Boolean).join('；'),
-      };
-    }
-    return null;
-  };
+  const resolveResponderByName = (name: string): Responder | null =>
+    resolveResponderByNameHelper(name, responderCtx);
 
   useEffect(() => {
     if (!castNotice) return;
@@ -521,7 +477,10 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   };
 
   /** 剧场自主演戏（Theater Auto-Play）：不插入假用户气泡，由 AI 角色接力推进一轮 */
-  const stepTheaterTurn = async (directorGoal?: string): Promise<boolean> => {
+  const stepTheaterTurn = async (
+    directorGoal?: string,
+    preferredSpeakerId?: string
+  ): Promise<boolean> => {
     if (isStreaming) return false;
     if (!apiConfig.model.trim() && !demoMode) {
       setErrorMsg({
@@ -536,16 +495,13 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       .reverse()
       .find((m) => m.role === 'assistant');
     const lastSpeaker = lastAssistant?.speakerName || activeCharacter.name;
-    const goalHint = directorGoal?.trim()
-      ? `\n【导演本场目标/冲突提示】${directorGoal.trim()}`
-      : '';
-
-    const theaterPrompt =
-      `（剧场自主演戏轮次：上一轮发言或行动的是「${lastSpeaker}」。` +
-      `请顺着当前情境自然接续下一轮戏份；若有其他在场角色在场，优先让另一位角色接话或推动冲突与互动，不要重复上一轮的话。）${goalHint}`;
-
-    const useAuto = activeSessionCast.length > 0 || resolveSceneMode(activeSession) === 'multi';
-    const targetResponder = useAuto ? autoResponder : mainResponder;
+    const { targetResponder, theaterPrompt } = resolveTheaterTurnPlan({
+      lastSpeakerName: lastSpeaker,
+      directorGoal,
+      preferredSpeakerId,
+      isMultiScene: resolveSceneMode(activeSession) === 'multi',
+      ctx: responderCtx,
+    });
 
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
@@ -580,7 +536,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     await runGeneration(historyBefore, msgId, true, lastUser?.content || '继续剧情', {
       responder:
         replyAsId === AUTO_REPLY
-          ? autoResponder
+          ? resolveResponderById(AUTO_REPLY, responderCtx)
           : responderFromMessage(activeSession.messages[idx]),
     });
   };

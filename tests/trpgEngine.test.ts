@@ -77,3 +77,24 @@ test('trpgEngine: buildTrpgPromptRule returns empty for none and rules for dnd5e
   assert.equal(buildTrpgPromptRule('dnd5e').includes('DND 5E'), true);
   assert.equal(buildTrpgPromptRule('coc7').includes('克苏鲁'), true);
 });
+
+test('trpgEngine: rollDiceExpression supports advantage/disadvantage kh/kl keep modifiers', () => {
+  const seq = [0.15, 0.85]; // rolls on d20: 4 and 18
+  let i = 0;
+  const adv = rollDiceExpression('2d20kh1', () => seq[i++ % seq.length]);
+  assert.ok(adv);
+  assert.deepEqual(adv.rolls, [4, 18]);
+  assert.equal(adv.total, 18);
+
+  i = 0;
+  const dis = rollDiceExpression('2d20kl1', () => seq[i++ % seq.length]);
+  assert.ok(dis);
+  assert.deepEqual(dis.rolls, [4, 18]);
+  assert.equal(dis.total, 4);
+
+  const statSeq = [0.0, 0.5, 0.99, 0.5]; // rolls on d6: 1, 4, 6, 4 -> top 3 = 6+4+4 = 14
+  let j = 0;
+  const stat = rollDiceExpression('4d6kh3+1', () => statSeq[j++ % statSeq.length]);
+  assert.ok(stat);
+  assert.equal(stat.total, 15);
+});

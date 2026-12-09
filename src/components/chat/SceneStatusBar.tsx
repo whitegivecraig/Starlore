@@ -21,6 +21,8 @@ interface SceneStatusBarProps {
   stageEnabled?: boolean;
   stageOpen?: boolean;
   onToggleStage?: () => void;
+  locationCardOpen?: boolean;
+  onToggleLocationCard?: () => void;
   onOpenArchive: () => void;
   onToggleSceneMode: () => void;
   onOpenCharacters: () => void;
@@ -42,6 +44,8 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   stageEnabled = true,
   stageOpen = false,
   onToggleStage,
+  locationCardOpen = false,
+  onToggleLocationCard,
   onOpenArchive,
   onToggleSceneMode,
   onOpenCharacters,
@@ -116,6 +120,21 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
             }`}
           >
             舞台
+          </button>
+        )}
+        {onToggleLocationCard && (
+          <button
+            type="button"
+            onClick={onToggleLocationCard}
+            aria-pressed={locationCardOpen}
+            title={locationCardOpen ? '收起右侧地点小卡片' : '展开右侧地点小卡片（默认关闭）'}
+            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] transition cursor-pointer ${
+              locationCardOpen
+                ? 'bg-accent/15 text-accent font-medium'
+                : 'text-muted hover:bg-ink/[0.06] hover:text-ink'
+            }`}
+          >
+            地点
           </button>
         )}
         <button

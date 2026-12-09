@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   ImagePlus,
@@ -77,7 +77,15 @@ export const PersonasPanel: React.FC = () => {
     prompt: string;
     direct: () => Promise<SceneDirection>;
   } | null>(null);
+  const [importing, setImporting] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (!confirmDeleteId) return;
+    const t = window.setTimeout(() => setConfirmDeleteId(null), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDeleteId]);
 
   const sceneMode = activeSession.sceneMode ?? 'multi';
 
@@ -135,6 +143,7 @@ export const PersonasPanel: React.FC = () => {
     setBusyId(p.id);
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const targetSession =
         activeSession.personaId === p.id
@@ -186,6 +195,7 @@ export const PersonasPanel: React.FC = () => {
     setGenBusy(true);
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const generated = await generatePersonaFromDescription(desc, apiConfig);
       setEditing({
@@ -210,6 +220,7 @@ export const PersonasPanel: React.FC = () => {
     if (!file) return;
     setError(null);
     setNotice(null);
+    setImporting(true);
     try {
       const parsed = await parseImportFile(file);
       const existingNames = new Set(personas.map((p) => p.name));
@@ -281,6 +292,8 @@ export const PersonasPanel: React.FC = () => {
       setNotice(`已导入 ${toImport.length} 个身份面具`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '导入面具失败');
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -456,11 +469,12 @@ export const PersonasPanel: React.FC = () => {
           />
           <Button
             size="sm"
-            icon={<Upload className="h-3.5 w-3.5" />}
+            loading={importing}
+            icon={importing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
             onClick={() => importInputRef.current?.click()}
             title="导入面具 JSON、整包备份或酒馆 PNG/JSON 角色卡作为面具"
           >
-            导入
+            {importing ? '解析中…' : '导入'}
           </Button>
           <Button
             size="sm"
@@ -628,8 +642,23 @@ export const PersonasPanel: React.FC = () => {
                   {isActive ? '当前使用' : '切换'}
                 </Button>
                 {personas.length > 1 && (
-                  <IconButton label="删除面具" onClick={() => deletePersona(p.id)}>
-                    <Trash2 className="h-4 w-4" />
+                  <IconButton
+                    variant={confirmDeleteId === p.id ? 'danger' : 'ghost'}
+                    label={confirmDeleteId === p.id ? '再点一次确认删除面具' : '删除面具'}
+                    onClick={() => {
+                      if (confirmDeleteId === p.id) {
+                        setConfirmDeleteId(null);
+                        deletePersona(p.id);
+                      } else {
+                        setConfirmDeleteId(p.id);
+                      }
+                    }}
+                  >
+                    {confirmDeleteId === p.id ? (
+                      <Check className="h-4 w-4" />
+                    ) : (
+                      <Trash2 className="h-4 w-4" />
+                    )}
                   </IconButton>
                 )}
               </div>
