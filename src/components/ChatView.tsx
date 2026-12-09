@@ -539,7 +539,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   };
 
   return (
-    <div className="relative flex h-dvh w-full flex-col bg-surface">
+    <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface">
       <TopBar
         character={activeCharacter}
         avatarOverride={resolveEmotionAvatar(activeCharacter, lastAssistantText)}

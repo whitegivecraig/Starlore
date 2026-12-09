@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.3.0"
+version = "0.3.1"
 description = "Starlore (星语剧场) - Local-first multi-character AI roleplay app"
 authors = ["whitegivecraig"]
 license = "MIT"

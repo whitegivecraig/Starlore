@@ -1,6 +1,15 @@
-import React from 'react';
-import { Heart } from 'lucide-react';
-import { Badge } from '../ui';
+import React, { useEffect, useState } from 'react';
+import {
+  Clapperboard,
+  Eye,
+  Heart,
+  Layers,
+  MapPin,
+  MoreHorizontal,
+  UserRound,
+  Users,
+} from 'lucide-react';
+import { Badge, cn } from '../ui';
 import type { CharacterAffectionStatus } from '../../utils/affection';
 import type { SceneMode } from '../../utils/promptBuilder';
 import type { Character } from '../../types';
@@ -30,6 +39,41 @@ interface SceneStatusBarProps {
   onOpenInspector?: () => void;
 }
 
+type MenuTone = 'info' | 'neutral' | 'warn' | 'success' | 'cast';
+
+/** 「更多」里的一项：图标 + 文字 + 状态徽标，图标看不懂时文字能兜住 */
+interface SecondaryItem {
+  key: string;
+  icon: React.ReactNode;
+  label: string;
+  badge?: { text: string; tone: MenuTone };
+  title?: string;
+  onSelect: () => void;
+}
+
+/** 统一的核心 pill 尺寸：h-6 / rounded-full / text-[11px] / px-2，保证一行内高度一致 */
+const PILL =
+  'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none transition-colors cursor-pointer';
+const PILL_BORDER = `${PILL} border border-line bg-raised text-fg-muted hover:border-accent/50 hover:text-fg`;
+const PILL_GHOST = `${PILL} text-fg-muted hover:bg-ink/[0.06] hover:text-fg`;
+
+/** md 以上把舞台/地点留在状态栏，窄屏一律收进「更多」，避免挤成一排 */
+function useIsWide(query = '(min-width: 768px)') {
+  return React.useSyncExternalStore(
+    (onChange) => {
+      const mql = window.matchMedia(query);
+      mql.addEventListener('change', onChange);
+      return () => mql.removeEventListener('change', onChange);
+    },
+    () => window.matchMedia(query).matches,
+    () => true
+  );
+}
+
+/**
+ * 场景状态栏：一行只放「我在演谁」与两个核心动作，其余次级项收进「更多」。
+ * 窄屏结构固定为：左（角色 + 好感）+ 右（透视 / 本场档案 / 更多），不再随状态堆满。
+ */
 export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   characterName,
   trackAffection,
@@ -53,111 +97,236 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   onOpenCharacters,
   onOpenInspector,
 }) => {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const isWide = useIsWide();
+
+  // Esc 关闭：和顶栏「更多」保持同一键位
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [menuOpen]);
+
+  const act = (fn: () => void) => () => {
+    setMenuOpen(false);
+    fn();
+  };
+
+  const sceneModeItem: SecondaryItem | null =
+    multiSpeaker || (sceneMode === 'solo' && isolatedCount > 0)
+      ? {
+          key: 'scene-mode',
+          icon: <Users className="h-4 w-4" />,
+          label: '场景模式',
+          badge:
+            sceneMode === 'multi'
+              ? { text: `同场 ${speakerNames.length}`, tone: 'info' }
+              : { text: `单线 · 隐 ${isolatedCount}`, tone: 'neutral' },
+          title:
+            sceneMode === 'multi'
+              ? `多人同场（${speakerNames.join('、')}），点击切换为单线隔离`
+              : `单线隔离中（已隔离${isolatedNames.length ? `「${isolatedNames.join('、')}」的` : ''} ${isolatedCount} 条），点击切换为多人同场`,
+          onSelect: act(onToggleSceneMode),
+        }
+      : null;
+
+  const castItem: SecondaryItem | null =
+    activeCast.length > 0
+      ? {
+          key: 'cast',
+          icon: <UserRound className="h-4 w-4" />,
+          label: '本场配角',
+          badge: { text: `${activeCast.length} 位`, tone: 'cast' },
+          title: `本场配角：${activeCast.map((c) => c.name).join('、')}`,
+          onSelect: act(onOpenCharacters),
+        }
+      : null;
+
+  const ragItem: SecondaryItem | null =
+    omittedCount > 0
+      ? {
+          key: 'rag',
+          icon: <Layers className="h-4 w-4" />,
+          label: '摘要 / RAG 接力',
+          badge: { text: `+${omittedCount} 条`, tone: 'neutral' },
+          title: `模型仅看最近 ${Math.max(2, contextWindow || 20)} 条及预算内历史，更早 ${omittedCount} 条已由摘要/RAG 接力（上下文窗口 ${contextWindow || 20} 条）`,
+          onSelect: () => setMenuOpen(false),
+        }
+      : null;
+
+  const stageItem: SecondaryItem | null =
+    stageEnabled && onToggleStage
+      ? {
+          key: 'stage',
+          icon: <Clapperboard className="h-4 w-4" />,
+          label: '舞台',
+          badge: stageOpen
+            ? { text: '展开中', tone: 'info' }
+            : { text: '收起', tone: 'neutral' },
+          title: stageOpen ? '收起舞台视图' : '展开舞台视图',
+          onSelect: act(onToggleStage),
+        }
+      : null;
+
+  const locationItem: SecondaryItem | null = onToggleLocationCard
+    ? {
+        key: 'location',
+        icon: <MapPin className="h-4 w-4" />,
+        label: '地点卡片',
+        badge: locationCardOpen
+          ? { text: '展开中', tone: 'info' }
+          : { text: '收起', tone: 'neutral' },
+        title: locationCardOpen ? '收起右侧地点小卡片' : '展开右侧地点小卡片（默认关闭）',
+        onSelect: act(onToggleLocationCard),
+      }
+    : null;
+
+  const compactItems = [sceneModeItem, castItem, ragItem].filter(
+    (x): x is SecondaryItem => x !== null
+  );
+  // 宽屏时舞台/地点已在栏内直出，菜单不再重复一遍
+  const menuItems = isWide
+    ? compactItems
+    : [...compactItems, stageItem, locationItem].filter((x): x is SecondaryItem => x !== null);
+
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/85 px-3 py-1 backdrop-blur-sm">
       <button
         type="button"
         onClick={onOpenArchive}
-        className="flex min-w-0 items-center gap-2 rounded-full bg-ink/[0.04] px-2.5 py-1 text-left transition hover:bg-ink/[0.08]"
+        className="flex min-w-0 items-center gap-1.5 rounded-full bg-ink/[0.04] px-2 py-1 text-left transition-colors hover:bg-ink/[0.08] cursor-pointer"
         title="查看本场剧场档案与好感度"
       >
         <Heart className="h-3.5 w-3.5 shrink-0 text-rose-500" />
         {trackAffection ? (
           <>
-            <span className="truncate font-medium text-ink">{characterName}</span>
+            <span className="truncate text-[11px] font-medium text-fg">{characterName}</span>
             <Badge tone={mainAffection.tier.tone}>
               {mainAffection.tier.label} · {mainAffection.score}
             </Badge>
             {mainAffection.mood && (
-              <span className="hidden truncate text-[11px] text-muted sm:inline">
+              <span className="hidden truncate text-[11px] text-fg-subtle md:inline">
                 心情：{mainAffection.mood}
               </span>
             )}
           </>
         ) : (
-          <span className="truncate text-muted">好感追踪已暂停</span>
+          <span className="truncate text-[11px] text-fg-muted">好感追踪已暂停</span>
         )}
       </button>
 
       <div className="flex shrink-0 items-center gap-1">
-        {(multiSpeaker || (sceneMode === 'solo' && isolatedCount > 0)) && (
+        {/* 宽屏才直出的两个快捷开关，窄屏在「更多」里 */}
+        {isWide && stageItem && (
           <button
             type="button"
-            onClick={onToggleSceneMode}
-            title={
-              sceneMode === 'multi'
-                ? `多人同场（${speakerNames.join('、')}），点击切换为单线隔离`
-                : `单线隔离中（已隔离${isolatedNames.length ? `「${isolatedNames.join('、')}」的` : ''} ${isolatedCount} 条），点击切换为多人同场`
+            onClick={stageItem.onSelect}
+            title={stageItem.title}
+            aria-pressed={stageOpen}
+            className={
+              stageOpen
+                ? `${PILL} bg-accent/15 font-medium text-accent`
+                : `${PILL_GHOST}`
             }
-            className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-accent/50 hover:text-fg cursor-pointer"
           >
-            {sceneMode === 'multi' ? `同场 ${speakerNames.length}` : `单线 · 隐${isolatedCount}`}
+            舞台
           </button>
         )}
-        {activeCast.length > 0 && (
+        {isWide && locationItem && (
           <button
             type="button"
-            onClick={onOpenCharacters}
-            title={`本场配角：${activeCast.map((c) => c.name).join('、')}`}
-            className="hidden rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[11px] text-success-fg transition hover:brightness-110 sm:inline-flex cursor-pointer"
+            onClick={locationItem.onSelect}
+            title={locationItem.title}
+            aria-pressed={locationCardOpen}
+            className={
+              locationCardOpen
+                ? `${PILL} bg-accent/15 font-medium text-accent`
+                : `${PILL_GHOST}`
+            }
           >
-            配角 {activeCast.length}
+            地点
           </button>
         )}
-        {omittedCount > 0 && (
-          <span
-            title={`模型仅看最近 ${Math.max(2, contextWindow || 20)} 条及预算内历史，更早 ${omittedCount} 条已由摘要/RAG 接力`}
-            className="hidden rounded-full bg-ink/[0.04] px-2 py-0.5 text-[11px] text-fg-subtle md:inline-flex"
-          >
-            摘要/RAG +{omittedCount}
-          </span>
-        )}
+
         {onOpenInspector && (
           <button
             type="button"
             onClick={onOpenInspector}
             title="查看本轮实际注入提示词的各段占比、命中的世界书条目与被预算裁掉的条目"
-            className="shrink-0 rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-accent/50 hover:text-fg cursor-pointer"
+            className={PILL_BORDER}
           >
+            <Eye className="h-3.5 w-3.5 shrink-0" />
             透视
           </button>
         )}
-        {stageEnabled && onToggleStage && (
-          <button
-            type="button"
-            onClick={onToggleStage}
-            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] transition cursor-pointer ${
-              stageOpen
-                ? 'bg-accent/15 text-accent font-medium'
-                : 'text-muted hover:bg-ink/[0.06] hover:text-ink'
-            }`}
-          >
-            舞台
-          </button>
-        )}
-        {onToggleLocationCard && (
-          <button
-            type="button"
-            onClick={onToggleLocationCard}
-            aria-pressed={locationCardOpen}
-            title={locationCardOpen ? '收起右侧地点小卡片' : '展开右侧地点小卡片（默认关闭）'}
-            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] transition cursor-pointer ${
-              locationCardOpen
-                ? 'bg-accent/15 text-accent font-medium'
-                : 'text-muted hover:bg-ink/[0.06] hover:text-ink'
-            }`}
-          >
-            地点
-          </button>
-        )}
+
         <button
           type="button"
           onClick={onOpenArchive}
-          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-muted transition hover:bg-ink/[0.06] hover:text-ink cursor-pointer"
+          title="打开本场剧场档案（时间线、场景与好感记录）"
+          className={PILL_GHOST}
         >
           本场档案
           {liveEntriesCount > 0 ? ` · ${liveEntriesCount}` : ''}
         </button>
+
+        {menuItems.length > 0 && (
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setMenuOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-label="更多场景状态"
+              title="更多场景状态"
+              className={cn(
+                PILL_BORDER,
+                'px-1.5',
+                menuOpen && 'border-accent/50 text-fg'
+              )}
+            >
+              <MoreHorizontal className="h-3.5 w-3.5 shrink-0" />
+            </button>
+
+            {menuOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setMenuOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="menu"
+                  aria-label="更多场景状态"
+                  className="absolute right-0 top-full z-30 mt-1 max-h-[60vh] w-56 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
+                >
+                  <div className="px-2 py-1 text-[10px] text-fg-subtle">场景状态</div>
+                  {menuItems.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="menuitem"
+                      onClick={item.onSelect}
+                      title={item.title}
+                      className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg cursor-pointer"
+                    >
+                      <span className="shrink-0 text-fg-subtle">{item.icon}</span>
+                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+                      {item.badge && (
+                        <Badge tone={item.badge.tone} className="max-w-[6.5rem] truncate">
+                          {item.badge.text}
+                        </Badge>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

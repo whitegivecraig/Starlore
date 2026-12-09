@@ -1,16 +1,35 @@
 /**
  * 应用内版本检查与更新引导（非静默）：
  * - 优先请求个人镜像站的 version.json（若配置了 VITE_UPDATE_URL），失败则回退到 GitHub Releases API；
+ * - 发布方用清单里的 policy / minSupportedVersion 决定这一版是静默、提醒还是强制更新；
  * - 同一版本号仅在首次检测到时自动弹出一次提醒，用户关闭后写入 localStorage 不再打扰；
  * - 支持在「设置 → 模型与数据」里随时手动检查更新。
  */
 
 export type ClientPlatform = 'windows' | 'android' | 'web';
 
+/** 发布方对某个版本的推送意图；缺省视为 notice，避免旧清单被误判成强制 */
+export type UpdatePolicy = 'silent' | 'notice' | 'force';
+
+/**
+ * 客户端最终执行档位，由 policy 与版本底线共同算出：
+ * - none：无更新或已是最新
+ * - silent：有更新但不主动推送，只在手动检查时出现
+ * - optional：自动弹一次，可关闭
+ * - forced：不可关闭，须升级（或显式延后）才能继续
+ */
+export type UpdateLevel = 'none' | 'silent' | 'optional' | 'forced';
+
 export interface UpdateInfo {
   currentVersion: string;
   latestVersion: string;
   hasUpdate: boolean;
+  /** 本次更新该怎么处理，UI 只认这个字段 */
+  level: UpdateLevel;
+  /** 清单声明的原始策略，便于关于页展示来源 */
+  policy: UpdatePolicy;
+  /** 强制更新时给用户看的原因，如「存档结构变更」 */
+  forceHint: string;
   notes: string;
   releaseUrl: string;
   downloadUrl: string;
@@ -20,6 +39,7 @@ export interface UpdateInfo {
 
 const GITHUB_LATEST_URL = 'https://api.github.com/repos/whitegivecraig/textai/releases/latest';
 const SEEN_VERSION_KEY = 'starlore.seenUpdateVersion';
+const SNOOZE_KEY = 'starlore.updateSnoozeUntil';
 
 export function getAppVersion(): string {
   return typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '0.2.0';
@@ -44,6 +64,37 @@ export function compareSemver(a: string, b: string): -1 | 0 | 1 {
     if (va < vb) return -1;
   }
   return 0;
+}
+
+/**
+ * 策略判定：自上而下命中即停。
+ * 版本底线优先于 policy —— 某个版本可能只想轻轻提醒，但它之前的版本已经读不了新数据时，
+ * 抬 minSupportedVersion 就能让老客户端自动进入强制态，不依赖每次发版都记得标 force。
+ */
+export function resolveUpdateLevel(
+  current: string,
+  latest: string,
+  minSupported: string | undefined,
+  policy: UpdatePolicy
+): UpdateLevel {
+  if (compareSemver(latest, current) <= 0) return 'none';
+  if (minSupported && compareSemver(current, minSupported) < 0) return 'forced';
+  if (policy === 'force') return 'forced';
+  if (policy === 'silent') return 'silent';
+  return 'optional';
+}
+
+/** 只接受三个已知值，其余（含拼错、旧清单缺失）一律按 notice 处理 */
+export function normalizePolicy(value: unknown): UpdatePolicy {
+  return value === 'force' || value === 'silent' ? value : 'notice';
+}
+
+/** GitHub Releases API 拿不到自定义字段，改为从 release body 里的 HTML 注释读取 */
+const GITHUB_POLICY_RE = /<!--\s*starlore:policy=(silent|notice|force)\s*-->/i;
+
+export function readGitHubPolicy(body: string): UpdatePolicy {
+  const hit = GITHUB_POLICY_RE.exec(body);
+  return hit ? normalizePolicy(hit[1].toLowerCase()) : 'notice';
 }
 
 export function detectClientPlatform(): ClientPlatform {
@@ -75,6 +126,30 @@ export function markUpdateSeen(latestVersion: string): void {
   }
 }
 
+/**
+ * 强制更新的逃生口：下载源不可达时（例如国内拉不动 GitHub Releases）不能让用户被彻底锁死，
+ * 允许延后再提醒，期间主界面用常驻横幅持续提示。
+ * 注意只有 forced 档能走到这里，notice 档关掉就是永不再弹。
+ */
+export function snoozeUpdate(hours = 24): void {
+  try {
+    localStorage.setItem(SNOOZE_KEY, String(Date.now() + hours * 3600_000));
+  } catch {
+    /* ignore */
+  }
+}
+
+export function isUpdateSnoozed(): boolean {
+  try {
+    const raw = localStorage.getItem(SNOOZE_KEY);
+    if (!raw) return false;
+    const until = Number(raw);
+    return Number.isFinite(until) && until > Date.now();
+  } catch {
+    return false;
+  }
+}
+
 export function parseUpdatePayload(
   raw: unknown,
   currentVersion: string,
@@ -91,6 +166,9 @@ export function parseUpdatePayload(
       typeof obj.releaseUrl === 'string' && obj.releaseUrl
         ? obj.releaseUrl
         : 'https://github.com/whitegivecraig/textai/releases/latest';
+    const policy = normalizePolicy(obj.policy);
+    const minSupported =
+      typeof obj.minSupportedVersion === 'string' ? normalizeVersion(obj.minSupportedVersion) : '';
     const assets = (obj.assets && typeof obj.assets === 'object' ? obj.assets : {}) as Record<
       string,
       unknown
@@ -107,6 +185,9 @@ export function parseUpdatePayload(
       currentVersion,
       latestVersion,
       hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+      level: resolveUpdateLevel(currentVersion, latestVersion, minSupported, policy),
+      policy,
+      forceHint: typeof obj.forceHint === 'string' ? obj.forceHint : '',
       notes: typeof obj.notes === 'string' ? obj.notes : '',
       releaseUrl,
       downloadUrl,
@@ -135,11 +216,17 @@ export function parseUpdatePayload(
       downloadUrl = findAsset(/setup.*\.exe$/i) || findAsset(/\.exe$/i) || releaseUrl;
     }
 
+    // GitHub 拿不到自定义字段，策略只能从 body 的注释标记里读；读不到按 notice
+    const body = typeof obj.body === 'string' ? obj.body : '';
+    const policy = readGitHubPolicy(body);
     return {
       currentVersion,
       latestVersion,
       hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
-      notes: typeof obj.body === 'string' ? obj.body : '',
+      level: resolveUpdateLevel(currentVersion, latestVersion, '', policy),
+      policy,
+      forceHint: '',
+      notes: body,
       releaseUrl,
       downloadUrl,
       platform,

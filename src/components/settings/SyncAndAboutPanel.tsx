@@ -487,7 +487,11 @@ export const SyncAndAboutPanel: React.FC = () => {
       )}
       {manualUpdateInfo && (
         <Suspense fallback={null}>
-          <UpdateModal info={manualUpdateInfo} onClose={() => setManualUpdateInfo(null)} />
+          <UpdateModal
+            info={manualUpdateInfo}
+            onClose={() => setManualUpdateInfo(null)}
+            dismissible
+          />
         </Suspense>
       )}
     </div>

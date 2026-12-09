@@ -1,5 +1,5 @@
 import { Suspense, useEffect, useState } from 'react';
-import { Undo2, X } from 'lucide-react';
+import { AlertTriangle, Undo2, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import { AppStoreProvider } from './store/AppStoreProvider';
 import { ChatView } from './components/ChatView';
@@ -59,6 +59,8 @@ export function App() {
     return params.get('sync')?.trim() || null;
   });
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
+  const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
@@ -77,14 +79,20 @@ export function App() {
     let alive = true;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const { checkForAppUpdate, markUpdateSeen, shouldAutoShowUpdate } = await import(
+        const { checkForAppUpdate, isUpdateSnoozed, shouldAutoShowUpdate } = await import(
           './utils/appUpdater'
         );
         const info = await checkForAppUpdate();
-        if (!alive || !info?.hasUpdate) return;
+        if (!alive || !info || info.level === 'none') return;
+        // 静默版：不主动推送，只在「设置 → 关于」手动检查时才出现
+        if (info.level === 'silent') return;
+        if (info.level === 'forced') {
+          // 强制档永不写入 seen，保证每次启动都拦；延后过的只保留横幅
+          if (isUpdateSnoozed()) setUpdateBanner(info);
+          else setUpdateInfo(info);
+          return;
+        }
         if (!shouldAutoShowUpdate(info.latestVersion)) return;
-        // 首次检测到新版本即记录，关闭后不再重复弹出
-        markUpdateSeen(info.latestVersion);
         setUpdateInfo(info);
       })();
     }, 2000);
@@ -108,71 +116,104 @@ export function App() {
     setSettingsOpen(true);
   };
 
+  /**
+   * 关窗时才记账：notice 档关掉即不再打扰；forced 档不写 seen（下次启动继续拦），
+   * 只把提示降级成顶部横幅，避免用户被彻底锁在门外。
+   */
+  const handleUpdateClose = () => {
+    const info = updateInfo;
+    setUpdateInfo(null);
+    if (!info) return;
+    if (info.level === 'forced') {
+      setUpdateBanner(info);
+      return;
+    }
+    // 动态引入，避免把 appUpdater 拉进首屏包；模块此前已加载，这里命中缓存
+    void import('./utils/appUpdater').then((m) => m.markUpdateSeen(info.latestVersion));
+  };
+
   return (
     <AppErrorBoundary>
       <AppStoreProvider>
-      <div className="flex h-dvh w-full justify-center bg-app">
-        {/* 宽屏：存档列表常驻左侧，不用每次开抽屉 */}
-        <aside className="hidden w-80 shrink-0 border-r border-line bg-surface lg:block">
-          <SessionsPanel />
-        </aside>
+        <div className="flex h-dvh w-full flex-col overflow-x-clip bg-app">
+          {updateBanner && (
+            <div
+              role="alert"
+              className="flex shrink-0 items-center gap-2 border-b border-danger-line bg-danger-soft/50 px-3 py-2 text-xs text-fg"
+            >
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-danger" />
+              <span className="min-w-0 flex-1">
+                v{updateBanner.currentVersion} 已不再支持，请升级到 v{updateBanner.latestVersion}
+              </span>
+              <Button size="xs" variant="danger" onClick={() => setUpdateInfo(updateBanner)}>
+                查看
+              </Button>
+            </div>
+          )}
 
-        {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽 */}
-        <div className="flex w-full max-w-3xl flex-col lg:border-x lg:border-line">
-          <ChatView
-            onOpenSessions={() => setSessionsOpen(true)}
-            onOpenSettings={handleOpenSettings}
-            onOpenWorkbench={() => setWorkbenchOpen(true)}
-            paused={settingsOpen || sessionsOpen}
-          />
+          <div className="flex min-h-0 w-full flex-1 justify-center">
+            {/* 宽屏：存档列表常驻左侧，不用每次开抽屉 */}
+            <aside className="hidden w-80 shrink-0 border-r border-line bg-surface lg:block">
+              <SessionsPanel />
+            </aside>
+
+            {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽；min-w-0 防止内部 flex 子项把列撑破 */}
+            <div className="flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line">
+              <ChatView
+                onOpenSessions={() => setSessionsOpen(true)}
+                onOpenSettings={handleOpenSettings}
+                onOpenWorkbench={() => setWorkbenchOpen(true)}
+                paused={settingsOpen || sessionsOpen}
+              />
+            </div>
+
+            {/* 窄屏：存档列表走抽屉 */}
+            <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+
+            {settingsOpen && (
+              <Suspense fallback={null}>
+                <SettingsModal
+                  open={settingsOpen}
+                  activeTab={settingsTab}
+                  onChangeTab={setSettingsTab}
+                  onClose={() => setSettingsOpen(false)}
+                />
+              </Suspense>
+            )}
+            {urlSyncCode && (
+              <Suspense fallback={null}>
+                <SyncModal
+                  open
+                  initialMode="import"
+                  initialCode={urlSyncCode}
+                  onClose={() => setUrlSyncCode(null)}
+                />
+              </Suspense>
+            )}
+            {updateInfo && (
+              <Suspense fallback={null}>
+                <UpdateModal info={updateInfo} onClose={handleUpdateClose} />
+              </Suspense>
+            )}
+            {workbenchOpen && (
+              <Suspense fallback={null}>
+                <AgentWorkbenchModal
+                  open={workbenchOpen}
+                  onClose={() => setWorkbenchOpen(false)}
+                  onOpenSettings={(tab) => {
+                    setWorkbenchOpen(false);
+                    handleOpenSettings(tab as SettingsTab);
+                  }}
+                  onToggleView={(view) => {
+                    window.dispatchEvent(new CustomEvent<string>(TOGGLE_VIEW_EVENT, { detail: view }));
+                  }}
+                />
+              </Suspense>
+            )}
+            <UndoToast />
+          </div>
         </div>
-
-        {/* 窄屏：存档列表走抽屉 */}
-        <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
-
-        {settingsOpen && (
-          <Suspense fallback={null}>
-            <SettingsModal
-              open={settingsOpen}
-              activeTab={settingsTab}
-              onChangeTab={setSettingsTab}
-              onClose={() => setSettingsOpen(false)}
-            />
-          </Suspense>
-        )}
-        {urlSyncCode && (
-          <Suspense fallback={null}>
-            <SyncModal
-              open
-              initialMode="import"
-              initialCode={urlSyncCode}
-              onClose={() => setUrlSyncCode(null)}
-            />
-          </Suspense>
-        )}
-        {updateInfo && (
-          <Suspense fallback={null}>
-            <UpdateModal info={updateInfo} onClose={() => setUpdateInfo(null)} />
-          </Suspense>
-        )}
-        {workbenchOpen && (
-          <Suspense fallback={null}>
-            <AgentWorkbenchModal
-              open={workbenchOpen}
-              onClose={() => setWorkbenchOpen(false)}
-              onOpenSettings={(tab) => {
-                setWorkbenchOpen(false);
-                handleOpenSettings(tab as SettingsTab);
-              }}
-              onToggleView={(view) => {
-                window.dispatchEvent(new CustomEvent<string>(TOGGLE_VIEW_EVENT, { detail: view }));
-              }}
-            />
-          </Suspense>
-        )}
-        <UndoToast />
-      </div>
-    </AppStoreProvider>
+      </AppStoreProvider>
     </AppErrorBoundary>
   );
 }
