@@ -171,6 +171,8 @@ interface NoticeStackProps {
   onDismissError: () => void;
   canRetry: boolean;
   onRetry: () => void;
+  canEditResend?: boolean;
+  onEditResend?: () => void;
   isStreaming: boolean;
 }
 
@@ -197,6 +199,8 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
   onDismissError,
   canRetry,
   onRetry,
+  canEditResend = false,
+  onEditResend,
   isStreaming,
 }) => (
   <div className="space-y-1.5 px-3 pb-2 empty:hidden">
@@ -322,16 +326,30 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         <div className="space-y-1.5">
           <p className="leading-relaxed">{error.hint}</p>
-          {canRetry && (
-            <Button
-              size="xs"
-              variant="danger"
-              icon={<RefreshCw className="h-3 w-3" />}
-              onClick={onRetry}
-              disabled={isStreaming}
-            >
-              重试
-            </Button>
+          {(canRetry || canEditResend) && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {canRetry && (
+                <Button
+                  size="xs"
+                  variant="danger"
+                  icon={<RefreshCw className="h-3 w-3" />}
+                  onClick={onRetry}
+                  disabled={isStreaming}
+                >
+                  重试
+                </Button>
+              )}
+              {canEditResend && onEditResend && (
+                <Button
+                  size="xs"
+                  onClick={onEditResend}
+                  disabled={isStreaming}
+                  title="把刚才发送的文字放回输入框修改后重发"
+                >
+                  编辑重发
+                </Button>
+              )}
+            </div>
           )}
         </div>
       </Alert>

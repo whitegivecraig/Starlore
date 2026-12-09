@@ -7,6 +7,8 @@ import {
   pendingRefineStats,
 } from '../utils/cardRefineState';
 import { refineCharacterCard } from '../utils/cardRefiner';
+import { refinePersonaNotes } from '../utils/personaAi';
+import { isRealDialogue } from '../utils/cardRefineState';
 import { generateCharacterCard } from '../utils/npcCast';
 import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock';
 
@@ -49,7 +51,7 @@ export function useAutoCardRefine({
   const cardNotice = noticeState?.sessionId === store.activeSession.id ? noticeState.text : null;
 
   const autoEnabled =
-    store.apiConfig.autoRefineCards !== false &&
+    store.apiConfig.autoRefineCards === true &&
     !demoMode &&
     (!!store.apiConfig.model.trim() || !!store.apiConfig.apiKey.trim());
   const idleMs = Math.max(1, store.apiConfig.autoRefineIdleMinutes ?? 2) * 60_000;
@@ -235,6 +237,69 @@ export function useAutoCardRefine({
           controllerRef.current = null;
         }
         return;
+      }
+
+      // 当前使用面具的自动补充：绝不改动用户输入的 name 与 description，只更新独立的 aiNotes
+      const persona = s.activePersona;
+      const personaFailed = failure.current;
+      const personaCooling =
+        personaFailed &&
+        personaFailed.charId === persona.id &&
+        Date.now() - personaFailed.at < FAILURE_COOLDOWN_MS;
+      if (!personaCooling) {
+        const lastCount = persona.refineMeta?.messageCount ?? 0;
+        const deltaMsgs = session.messages.slice(lastCount).filter(isRealDialogue);
+        const deltaChars = deltaMsgs.reduce((acc, m) => acc + m.content.length, 0);
+        const triggerReady =
+          (quietMs >= idleMs && deltaMsgs.length >= 4) ||
+          (deltaMsgs.length >= storyThreshold && quietMs >= STORY_QUIET_MS) ||
+          (deltaChars >= STORY_CHAR_TRIGGER && quietMs >= STORY_QUIET_MS);
+
+        if (triggerReady && tryAcquireAutoTask('card-refine')) {
+          busy.current = true;
+          setRefiningId(persona.id);
+          const controller = new AbortController();
+          controllerRef.current = controller;
+          try {
+            const { aiNotes } = await refinePersonaNotes({
+              persona,
+              apiConfig: s.apiConfig,
+              newMessages: deltaMsgs,
+              session,
+              signal: controller.signal,
+            });
+            if (controller.signal.aborted || latest.current.activeSession.id !== session.id) return;
+            const latestPersona =
+              latest.current.personas.find((p) => p.id === persona.id) ?? persona;
+            const nextMeta = {
+              ...cardBaseline(latest.current.activeSession),
+              lastRefinedAt: Date.now(),
+              source: (deltaMsgs.length >= storyThreshold ? 'auto-story' : 'auto-idle') as
+                | 'auto-story'
+                | 'auto-idle',
+            };
+            latest.current.upsertPersona({
+              ...latestPersona,
+              ...(aiNotes ? { aiNotes } : {}),
+              refineMeta: nextMeta,
+            });
+            if (aiNotes) {
+              setNoticeState({
+                sessionId: session.id,
+                text: `已为面具「${latestPersona.name}」补充 AI 剧情档案（你的原始设定未动）`,
+              });
+            }
+          } catch (err) {
+            if ((err as Error)?.name !== 'AbortError') {
+              failure.current = { charId: persona.id, at: Date.now() };
+            }
+          } finally {
+            busy.current = false;
+            releaseAutoTask('card-refine');
+            setRefiningId(null);
+            controllerRef.current = null;
+          }
+        }
       }
     };
 

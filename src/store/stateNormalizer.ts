@@ -76,10 +76,44 @@ export function buildInitialSession(
   };
 }
 
+const LEGACY_PRESET_IDS = new Set([
+  'char-irene',
+  'char-linxia',
+  'wb-starport',
+  'wb-frosttown',
+  'persona-traveler',
+  'persona-student',
+]);
+
+function mergeNewPresets<T extends { id: string }>(
+  existing: T[] | undefined,
+  presets: T[],
+  seeded: Set<string>
+): T[] {
+  if (!existing?.length) {
+    presets.forEach((p) => seeded.add(p.id));
+    return presets;
+  }
+  const existingIds = new Set(existing.map((item) => item.id));
+  const additions: T[] = [];
+  for (const preset of presets) {
+    if (existingIds.has(preset.id)) {
+      seeded.add(preset.id);
+      continue;
+    }
+    if (!seeded.has(preset.id) && !LEGACY_PRESET_IDS.has(preset.id)) {
+      additions.push(preset);
+    }
+    seeded.add(preset.id);
+  }
+  return additions.length > 0 ? [...existing, ...additions] : existing;
+}
+
 export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {
-  const characters = parsed.characters?.length ? parsed.characters : PRESET_CHARACTERS;
-  const worldbooks = parsed.worldbooks?.length ? parsed.worldbooks : PRESET_WORLDBOOKS;
-  const personas = parsed.personas?.length ? parsed.personas : PRESET_PERSONAS;
+  const seeded = new Set(Array.isArray(parsed.seededPresetIds) ? parsed.seededPresetIds : []);
+  const characters = mergeNewPresets(parsed.characters, PRESET_CHARACTERS, seeded);
+  const worldbooks = mergeNewPresets(parsed.worldbooks, PRESET_WORLDBOOKS, seeded);
+  const personas = mergeNewPresets(parsed.personas, PRESET_PERSONAS, seeded);
   const sessions = parsed.sessions?.length
     ? parsed.sessions
     : [buildInitialSession(characters[0], personas[0])];
@@ -116,6 +150,7 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     mediaConfig: mergeMediaConfig(parsed.mediaConfig),
     balance: parsed.balance ?? null,
     textRules: Array.isArray(parsed.textRules) ? parsed.textRules : [],
+    seededPresetIds: Array.from(seeded),
   };
 }
 

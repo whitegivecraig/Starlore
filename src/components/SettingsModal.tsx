@@ -1,5 +1,5 @@
-import React, { lazy, Suspense } from 'react';
-import { BookOpen, Cloud, Cpu, Loader2, Sparkles } from 'lucide-react';
+import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
 import type { SettingsTab } from './chat/types';
 import { Modal, Tabs, type TabItem } from './ui';
 import { cn } from './ui/cn';
@@ -91,6 +91,31 @@ const DEFAULT_TAB_FOR_GROUP: Record<GroupId, SettingsTab> = {
   sync: 'sync',
 };
 
+interface SettingSearchItem {
+  id: string;
+  label: string;
+  path: string;
+  tab: SettingsTab;
+  anchor?: string;
+  keywords: string;
+}
+
+const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
+  { id: 'import-char', label: '导入酒馆角色卡（PNG / JSON）', path: '登场角色', tab: 'characters', anchor: 'char-toolbar', keywords: '导入 角色卡 png json sillytavern chub tavern' },
+  { id: 'ai-char', label: 'AI 一句话生成角色卡', path: '登场角色', tab: 'characters', anchor: 'char-toolbar', keywords: 'ai 生成 建卡 一句话 新建 角色' },
+  { id: 'personas', label: '切换 / 新建我的面具', path: '我的面具', tab: 'personas', keywords: '面具 persona 身份 我' },
+  { id: 'import-wb', label: '导入 / 新建世界书', path: '世界书', tab: 'worldbooks', anchor: 'wb-toolbar', keywords: '导入 世界书 worldbook lorebook 设定' },
+  { id: 'plot', label: '剧情玩法与阶段目标（DM）', path: '剧情玩法', tab: 'plot', keywords: '剧情 大纲 目标 玩法 dm 跑团' },
+  { id: 'memory', label: '手动总结与 RAG 历史检索', path: '剧情记忆', tab: 'memory', keywords: '记忆 总结 摘要 rag embedding 向量' },
+  { id: 'api-conn', label: 'API Key / 接口地址 / 模型选择', path: '接口与模型', tab: 'api', anchor: 'api-connection', keywords: 'api key baseurl url 模型 model 测试 连接 本地 ollama lm studio claude gemini' },
+  { id: 'api-ctx', label: '上下文长度 / 温度 / 世界书字数预算', path: '接口与模型', tab: 'api', anchor: 'api-generation', keywords: '上下文 context window 温度 temperature max_tokens 字数 预算 worldbookbudget maxpromptchars' },
+  { id: 'api-adv', label: '高级采样 / 代理 / 后台自动总结开关', path: '接口与模型', tab: 'api', anchor: 'api-advanced', keywords: '高级 采样 top_p min_p 重复惩罚 代理 cors 余额 自动总结 自动优化' },
+  { id: 'preset', label: '场景预设模板（默认 / 跑团 DM / 极简）', path: '预设编排', tab: 'preset', keywords: '预设 preset 模板 跑团 dm @d 深度 编排 破限' },
+  { id: 'media', label: '生图接口与语音朗读（TTS / STT）', path: '生图与语音', tab: 'media', keywords: '生图 画画 语音 tts stt 音色 朗读' },
+  { id: 'text', label: '正文正则替换 / 显示清洗', path: '正文显示', tab: 'text', keywords: '正则 清洗 替换 显示 规则' },
+  { id: 'sync', label: '多端加密同步 / 导入导出全量备份', path: '同步与关于', tab: 'sync', keywords: '同步 加密 备份 导出 导入 二维码 局域网' },
+];
+
 /**
  * 设定工坊：4 个一级大类 + 顶部紧凑子标签，手机端一屏清爽可见，
  * 同时保持外部 onOpenSettings(tab) 的所有直达入口完全兼容。
@@ -103,6 +128,44 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const activeGroup = groupOfTab(activeTab);
   const subItems = SUB_TABS[activeGroup];
+  const [searchQuery, setSearchQuery] = useState('');
+  const contentScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const searchHits = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return [];
+    const parts = q.split(/\s+/).filter(Boolean);
+    return SETTING_SEARCH_INDEX.filter((item) => {
+      const hay = `${item.label} ${item.path} ${item.keywords}`.toLowerCase();
+      return parts.every((p) => hay.includes(p));
+    }).slice(0, 6);
+  }, [searchQuery]);
+
+  const jumpToSetting = (item: SettingSearchItem) => {
+    setSearchQuery('');
+    onChangeTab(item.tab);
+    if (!item.anchor) return;
+    let tries = 0;
+    const locate = () => {
+      const root = contentScrollRef.current;
+      const target = root?.querySelector<HTMLElement>(`[data-setting-anchor="${item.anchor}"]`);
+      if (target) {
+        const details = target.closest('details') ?? (target.tagName === 'DETAILS' ? (target as HTMLDetailsElement) : null);
+        if (details) details.open = true;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        target.classList.add('ring-2', 'ring-accent', 'rounded-xl');
+        window.setTimeout(() => {
+          target.classList.remove('ring-2', 'ring-accent', 'rounded-xl');
+        }, 1600);
+        return;
+      }
+      if (tries < 15) {
+        tries += 1;
+        window.setTimeout(locate, 60);
+      }
+    };
+    window.setTimeout(locate, 50);
+  };
 
   return (
     <Modal
@@ -121,6 +184,45 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ariaLabel="设置分类"
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="relative shrink-0 border-b border-line bg-surface/80 px-4 py-2">
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="快速直达设置项（如：导入角色卡、上下文、世界书预算、API Key、同步…）"
+                aria-label="搜索设置项"
+                className="w-full rounded-lg border border-line bg-inset py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="清空搜索"
+                  className="absolute right-2 rounded p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+            {searchHits.length > 0 && (
+              <div className="absolute left-4 right-4 top-full z-30 mt-1 rounded-xl border border-line bg-raised p-1 shadow-pop">
+                {searchHits.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => jumpToSetting(item)}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors hover:bg-hover cursor-pointer"
+                  >
+                    <span className="truncate font-medium text-fg">{item.label}</span>
+                    <span className="shrink-0 text-[11px] text-fg-subtle">{item.path}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
           {subItems.length > 0 && (
             <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line bg-surface/60 px-4 py-2">
               {subItems.map((item) => {
@@ -143,7 +245,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
           )}
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
+          <div ref={contentScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
             <Suspense fallback={<PanelFallback />}>
               {activeTab === 'characters' && <CharactersPanel onCloseModal={onClose} />}
               {activeTab === 'worldbooks' && <WorldbooksPanel />}

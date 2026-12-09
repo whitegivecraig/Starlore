@@ -120,6 +120,7 @@ export const ApiPanel: React.FC = () => {
   return (
     <div className="space-y-3">
       {/* ── 接口连接 ─────────────────────────────────────── */}
+      <div data-setting-anchor="api-connection">
       <SectionCard title="接口连接" icon={<Cpu className="h-3.5 w-3.5 text-accent" />}>
         <div>
           <span className="mb-1.5 block text-[11px] text-fg-muted">常用接口快速填入</span>
@@ -261,6 +262,83 @@ export const ApiPanel: React.FC = () => {
 
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
       </SectionCard>
+      </div>
+
+      {/* ── 常用生成与预算参数（直接可见） ───────────────────── */}
+      <div data-setting-anchor="api-generation">
+        <SectionCard title="常用生成与上下文预算" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label={`创意度 (${apiConfig.temperature})`}>
+              <Range
+                min="0"
+                max="1.5"
+                step="0.05"
+                value={apiConfig.temperature}
+                onChange={(e) => updateApiConfig({ temperature: parseFloat(e.target.value) })}
+              />
+            </Field>
+            <Field label="最大回复 Token">
+              <Input
+                type="number"
+                min={128}
+                max={8192}
+                value={apiConfig.maxTokens}
+                onChange={(e) =>
+                  updateApiConfig({ maxTokens: parseInt(e.target.value, 10) || 1024 })
+                }
+                className="py-1.5"
+              />
+            </Field>
+            <Field label="上下文消息数">
+              <Input
+                type="number"
+                min={4}
+                max={100}
+                value={apiConfig.contextWindow}
+                onChange={(e) =>
+                  updateApiConfig({ contextWindow: parseInt(e.target.value, 10) || 20 })
+                }
+                className="py-1.5"
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label="总提示词字数上限（0=不限）">
+              <Input
+                type="number"
+                min={0}
+                max={200000}
+                step={1000}
+                value={apiConfig.maxPromptChars ?? 24000}
+                onChange={(e) => {
+                  const raw = parseInt(e.target.value, 10);
+                  updateApiConfig({
+                    maxPromptChars: Number.isFinite(raw) && raw >= 0 ? raw : 24000,
+                  });
+                }}
+                className="py-1.5"
+              />
+            </Field>
+            <Field label="世界书字数预算（0=不限）">
+              <Input
+                type="number"
+                min={0}
+                max={50000}
+                step={400}
+                value={apiConfig.worldbookBudget ?? 3600}
+                onChange={(e) => {
+                  const raw = parseInt(e.target.value, 10);
+                  updateApiConfig({
+                    worldbookBudget: Number.isFinite(raw) && raw >= 0 ? raw : 3600,
+                  });
+                }}
+                className="py-1.5"
+              />
+            </Field>
+          </div>
+        </SectionCard>
+      </div>
 
       {/* ── 账户余额（默认折叠） ─────────────────────────── */}
       <details className="group rounded-xl border border-line bg-surface/40">
@@ -369,52 +447,17 @@ export const ApiPanel: React.FC = () => {
         </div>
       </details>
 
-      {/* ── 生成参数与自动化（默认折叠） ───────────────────── */}
-      <details className="group rounded-xl border border-line bg-surface/40">
+      {/* ── 高级参数与自动化（默认折叠） ───────────────────── */}
+      <details data-setting-anchor="api-advanced" className="group rounded-xl border border-line bg-surface/40">
         <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
           <span className="inline-flex items-center gap-2">
             <Sliders className="h-3.5 w-3.5 text-accent" />
-            高级参数与自动化（采样 / 自动优化 / 导演指令）
+            进阶参数与自动化（采样 / 思考开关 / 后台任务 / 导演指令）
           </span>
           <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
         </summary>
         <div className="border-t border-line/60 p-3">
-      <SectionCard title="生成参数" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Field label={`创意度 (${apiConfig.temperature})`}>
-            <Range
-              min="0"
-              max="1.5"
-              step="0.05"
-              value={apiConfig.temperature}
-              onChange={(e) => updateApiConfig({ temperature: parseFloat(e.target.value) })}
-            />
-          </Field>
-          <Field label="最大回复 Token">
-            <Input
-              type="number"
-              min={128}
-              max={8192}
-              value={apiConfig.maxTokens}
-              onChange={(e) =>
-                updateApiConfig({ maxTokens: parseInt(e.target.value, 10) || 1024 })
-              }
-              className="py-1.5"
-            />
-          </Field>
-          <Field label="上下文消息数">
-            <Input
-              type="number"
-              min={4}
-              max={100}
-              value={apiConfig.contextWindow}
-              onChange={(e) =>
-                updateApiConfig({ contextWindow: parseInt(e.target.value, 10) || 20 })
-              }
-              className="py-1.5"
-            />
-          </Field>
-        </div>
+      <SectionCard title="进阶调优与自动化" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
 
         {/* 抗抽风采样：中文句子里蹦英文脏 token 时调这里 */}
         <details className="rounded-[var(--radius-control)] border border-line bg-inset px-3 py-2">
@@ -485,13 +528,13 @@ export const ApiPanel: React.FC = () => {
         />
 
         <Switch
-          checked={apiConfig.autoRefineCards !== false}
+          checked={apiConfig.autoRefineCards === true}
           onChange={(checked) => updateApiConfig({ autoRefineCards: checked })}
-          label="自动优化角色卡（推荐开启）"
-          description="空闲一段时间后，若上次优化以来又发生了新对话，就自动微调角色卡；剧情累积较长时也会主动优化，保持人物连贯。只改性格细节、口吻、当前场景与外观，不动姓名、头像和开场白。打字、生成中、打开设置时都会暂停。"
+          label="自动优化角色卡（默认关闭，按需开启）"
+          description="开启后会在空闲或累积新对话时在后台调用当前文本模型，微调性格细节、口吻、场景与外观（不动姓名、头像与开场白）。注意：后台调用会额外消耗 Token 额度；按量付费用户建议保持关闭，需要时到「登场角色」手动点优化。"
         />
 
-        {apiConfig.autoRefineCards !== false && (
+        {apiConfig.autoRefineCards === true && (
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={`空闲多久后优化（${apiConfig.autoRefineIdleMinutes ?? 2} 分钟）`}>
               <Range
@@ -521,13 +564,13 @@ export const ApiPanel: React.FC = () => {
         )}
 
         <Switch
-          checked={apiConfig.autoSummary !== false}
+          checked={apiConfig.autoSummary === true}
           onChange={(checked) => updateApiConfig({ autoSummary: checked })}
-          label="长剧情自动总结（推荐开启）"
-          description="剧情攒够一定对话后，在空闲时把旧摘要与新剧情合并成长期记忆，随每次生成一起带上，防止人设漂移和早期设定被上下文裁剪丢掉。失败会静默跳过，不会打断聊天。"
+          label="长剧情自动总结（默认关闭，按需开启）"
+          description="开启后在攒够对话条数且空闲时，自动调用当前模型将旧摘要与新剧情合并为长期记忆。注意：会额外消耗 Token 额度并可能触发云端并发限流；按量付费用户建议保持关闭，改在「剧情记忆」中手动触发总结。"
         />
 
-        {apiConfig.autoSummary !== false && (
+        {apiConfig.autoSummary === true && (
           <Field
             label={`累计多少条新消息后总结（${apiConfig.autoSummaryMessages ?? 30} 条）`}
             hint="建议 20~50。太短会频繁调用模型，太长则丢失早期细节。"

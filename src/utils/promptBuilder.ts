@@ -7,12 +7,12 @@ import type {
   UserPersona,
   Worldbook,
 } from '../types';
-import { normalizePlotPlan } from './plotPlan';
-import { buildAffectionPrompt } from './affection';
-import { replaceMacros, type VariableMap } from './macroEngine';
-import { normalizePromptBlocks, type BuiltinPromptKey } from './promptPreset';
-import { retrieveRelevantHistory, type RagSnippet } from './ragMemory';
-import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch';
+import { normalizePlotPlan } from './plotPlan.ts';
+import { buildAffectionPrompt } from './affection.ts';
+import { replaceMacros, type VariableMap } from './macroEngine.ts';
+import { normalizePromptBlocks, type BuiltinPromptKey } from './promptPreset.ts';
+import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch.ts';
 
 export { matchWorldbookEntries };
 
@@ -231,12 +231,27 @@ export function buildPromptMessages(params: {
   }
 
   // 世界书触发：正则 / 逻辑门 / 扫描深度 / 时序(sticky/cooldown/delay) / 顺序 / 概率 / 递归 / @D 深度插入
+  const wbBudget =
+    apiConfig.worldbookBudget === 0
+      ? Number.POSITIVE_INFINITY
+      : Math.max(600, apiConfig.worldbookBudget ?? WORLDBOOK_CHAR_BUDGET);
+  let wbUsed = 0;
+
   let worldLoreSection = '';
   let worldEntriesSection = '';
   const atDepthEntries: NonNullable<typeof worldbook>['entries'] = [];
   if (worldbook) {
     if (worldbook.globalLore.trim()) {
-      worldLoreSection = `【世界观总纲：${worldbook.name}】\n${rp(worldbook.globalLore.trim())}`;
+      let loreText = rp(worldbook.globalLore.trim());
+      if (Number.isFinite(wbBudget)) {
+        // 总纲最多占用世界书预算的 60%（至少 800 字），留出空间给按需触发条目
+        const loreCap = Math.max(800, Math.floor(wbBudget * 0.6));
+        if (loreText.length > loreCap) {
+          loreText = `${loreText.slice(0, loreCap)}…（世界观总纲已按世界书预算截断）`;
+        }
+      }
+      worldLoreSection = `【世界观总纲：${worldbook.name}】\n${loreText}`;
+      wbUsed += worldLoreSection.length;
     }
     const texts = historyMessages.map((m) => m.content.toLowerCase());
     const activeEntries = matchWorldbook(worldbook, {
@@ -244,22 +259,28 @@ export function buildPromptMessages(params: {
       recent: texts,
       seed: validMessages[validMessages.length - 1]?.id ?? '',
     }).entries;
-    matchedEntries.push(...activeEntries.map((e) => e.title));
 
-    const defaultEntries = activeEntries.filter((e) => e.position !== 'at_depth');
+    // 所有命中条目（含 @D 深度条目）统一受 worldbookBudget 约束，按 order 顺序优先保留
+    const budgetedEntries: NonNullable<typeof worldbook>['entries'] = [];
     for (const e of activeEntries) {
+      const contentLen = rp(e.content.trim()).length + e.title.length + 12;
+      const hasAny = budgetedEntries.length > 0 || worldLoreSection.length > 0;
+      if (hasAny && Number.isFinite(wbBudget) && wbUsed + contentLen > wbBudget) {
+        continue;
+      }
+      budgetedEntries.push(e);
+      wbUsed += contentLen;
+    }
+
+    matchedEntries.push(...budgetedEntries.map((e) => e.title));
+
+    const defaultEntries = budgetedEntries.filter((e) => e.position !== 'at_depth');
+    for (const e of budgetedEntries) {
       if (e.position === 'at_depth') atDepthEntries.push(e);
     }
 
     if (defaultEntries.length > 0) {
-      const keptLines: string[] = [];
-      let wbUsed = 0;
-      for (const e of defaultEntries) {
-        const line = `- ${e.title}：${rp(e.content.trim())}`;
-        if (keptLines.length > 0 && wbUsed + line.length > WORLDBOOK_CHAR_BUDGET) break;
-        keptLines.push(line);
-        wbUsed += line.length;
-      }
+      const keptLines = defaultEntries.map((e) => `- ${e.title}：${rp(e.content.trim())}`);
       worldEntriesSection = `【当前生效的设定条目】\n` + keptLines.join('\n');
     }
   }
@@ -478,6 +499,7 @@ export function buildPromptMessages(params: {
     `【当前对话对象（{{user}}）信息】\n` +
       `名称：${userName}\n` +
       (persona.description ? `设定：${rp(persona.description)}\n` : '') +
+      (persona.aiNotes?.trim() ? `AI 剧情补充：${rp(persona.aiNotes.trim())}\n` : '') +
       `（注意：请严格以当前「${userName}」的身份、年龄、性格与背景来调整你的态度、称呼和互动方式。）`
   );
 
@@ -558,15 +580,33 @@ export function buildPromptMessages(params: {
     );
   }
 
+  // 预设编排器：提前拆分出 @D 深度自定义块，计入非历史预算后再按深度插进对话历史
+  const presetBlocks = normalizePromptBlocks(apiConfig.promptPreset);
+  const atDepthCustomBlocks = presetBlocks
+    .filter((b) => b.enabled && b.kind === 'custom' && b.position === 'at_depth')
+    .map((b) => ({
+      role: b.role,
+      depth: Math.max(0, Math.floor(b.depth ?? 4)),
+      content: rp((b.content ?? '').trim()).trim(),
+    }))
+    .filter((b) => b.content.length > 0);
+
+  const customPresetChars = presetBlocks
+    .filter((b) => b.enabled && b.kind === 'custom' && b.position !== 'at_depth')
+    .reduce((sum, b) => sum + rp((b.content ?? '').trim()).trim().length, 0);
+
   // 双重上下文预算保护：条数窗口之外再叠加字符预算（防止单条长文/多世界书撑爆余额与注意力）
   const maxPromptChars =
     apiConfig.maxPromptChars === 0
       ? Number.POSITIVE_INFINITY
       : Math.max(6000, apiConfig.maxPromptChars ?? DEFAULT_MAX_PROMPT_CHARS);
 
-  const nonHistoryChars = Object.entries(sections)
-    .filter(([k]) => k !== 'chat_history')
-    .reduce((sum, [, arr]) => sum + arr.join('\n\n').length, 0);
+  const nonHistoryChars =
+    Object.entries(sections)
+      .filter(([k]) => k !== 'chat_history')
+      .reduce((sum, [, arr]) => sum + arr.join('\n\n').length, 0) +
+    customPresetChars +
+    atDepthCustomBlocks.reduce((sum, b) => sum + b.content.length, 0);
 
   if (Number.isFinite(maxPromptChars) && trimmedHistory.length > 2) {
     const historyBudget = Math.max(3600, maxPromptChars - nonHistoryChars);
@@ -587,8 +627,18 @@ export function buildPromptMessages(params: {
   }
   const omittedCount = omittedHistory.length;
 
+  // 将 @D 自定义预设块按 depth 从小到大（从后往前）插进最终保留的对话历史中
+  const finalHistory = [...trimmedHistory];
+  if (atDepthCustomBlocks.length > 0) {
+    const baseLen = finalHistory.length;
+    const sortedCustomDepth = [...atDepthCustomBlocks].sort((a, b) => a.depth - b.depth);
+    for (const blk of sortedCustomDepth) {
+      const at = Math.max(0, baseLen - blk.depth);
+      finalHistory.splice(at, 0, { role: blk.role, content: blk.content });
+    }
+  }
+
   // 按预设编排器顺序组装最终 OpenAI messages
-  const presetBlocks = normalizePromptBlocks(apiConfig.promptPreset);
   const messages: OpenAIMessage[] = [];
   let sysBuffer: string[] = [];
   const flushSystem = () => {
@@ -600,9 +650,10 @@ export function buildPromptMessages(params: {
 
   for (const block of presetBlocks) {
     if (!block.enabled) continue;
+    if (block.kind === 'custom' && block.position === 'at_depth') continue;
     if (block.kind === 'builtin' && block.builtinKey === 'chat_history') {
       flushSystem();
-      messages.push(...trimmedHistory);
+      messages.push(...finalHistory);
       continue;
     }
 

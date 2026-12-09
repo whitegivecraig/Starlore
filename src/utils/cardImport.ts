@@ -1,6 +1,6 @@
 import type { Character, Worldbook, WorldbookEntry } from '../types';
-import { blobToDataUrl } from './imageTools';
-import { makeRule, type TextRule } from './regexRules';
+import { blobToDataUrl } from './imageTools.ts';
+import { makeRule, type TextRule } from './regexRules.ts';
 
 /**
  * 酒馆角色卡（SillyTavern / TavernAI / Chub）导入

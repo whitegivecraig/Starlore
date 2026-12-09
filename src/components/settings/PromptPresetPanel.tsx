@@ -12,10 +12,13 @@ import {
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import {
+  BUILTIN_PRESET_TEMPLATES,
   DEFAULT_PROMPT_BLOCKS,
+  buildPresetFromTemplate,
   exportPromptPresetJson,
   normalizePromptBlocks,
   parsePromptPresetJson,
+  type BuiltinPresetTemplateId,
   type PromptBlock,
 } from '../../utils/promptPreset';
 import { Alert, Badge, Button, IconButton, Input, Textarea } from '../ui';
@@ -100,6 +103,12 @@ export const PromptPresetPanel: React.FC = () => {
     setNotice('已恢复默认提示词编排顺序');
   };
 
+  const applyTemplate = (tplId: BuiltinPresetTemplateId) => {
+    const tpl = BUILTIN_PRESET_TEMPLATES.find((t) => t.id === tplId);
+    commit(buildPresetFromTemplate(tplId));
+    setNotice(`已切换为「${tpl?.name ?? tplId}」预设模板`);
+  };
+
   return (
     <div className="space-y-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -142,6 +151,29 @@ export const PromptPresetPanel: React.FC = () => {
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
+
+      {/* 内置场景模板一键切换 */}
+      <div className="rounded-xl border border-line bg-inset p-2.5 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs font-medium text-fg">场景预设模板（一键切换）</span>
+          <span className="text-[11px] text-fg-subtle">支持 @D 深度插队与宏变量</span>
+        </div>
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+          {BUILTIN_PRESET_TEMPLATES.map((tpl) => (
+            <button
+              key={tpl.id}
+              type="button"
+              onClick={() => applyTemplate(tpl.id)}
+              className="rounded-lg border border-line bg-surface px-2.5 py-2 text-left transition-colors hover:border-accent/60 hover:bg-raised"
+            >
+              <div className="text-xs font-medium text-fg">{tpl.name}</div>
+              <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-fg-muted">
+                {tpl.description}
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
 
       <div className="space-y-2">
         {blocks.map((block, index) => (
@@ -209,6 +241,42 @@ export const PromptPresetPanel: React.FC = () => {
                 </select>
               )}
 
+              {block.kind === 'custom' && (
+                <>
+                  <select
+                    value={block.position === 'at_depth' ? 'at_depth' : 'default'}
+                    onChange={(e) =>
+                      updateBlock(block.id, {
+                        position: e.target.value as 'default' | 'at_depth',
+                        depth: block.depth ?? 4,
+                      })
+                    }
+                    aria-label="注入位置"
+                    title="列表顺序：按当前列表位置注入；@D 深度：按倒数消息深度插进对话历史"
+                    className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                  >
+                    <option value="default">顺序</option>
+                    <option value="at_depth">@D</option>
+                  </select>
+                  {block.position === 'at_depth' && (
+                    <input
+                      type="number"
+                      min={0}
+                      max={99}
+                      value={block.depth ?? 4}
+                      onChange={(e) =>
+                        updateBlock(block.id, {
+                          depth: Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)),
+                        })
+                      }
+                      aria-label="插入深度"
+                      title="倒数第 N 条消息之前（0 表示最新一条之后）"
+                      className="w-11 rounded-lg border border-line bg-surface px-1.5 py-0.5 text-center text-[11px] text-fg focus:outline-none focus:border-accent"
+                    />
+                  )}
+                </>
+              )}
+
               <IconButton
                 size="icon-sm"
                 label="上移"
@@ -217,6 +285,7 @@ export const PromptPresetPanel: React.FC = () => {
               >
                 <ArrowUp className="h-3.5 w-3.5" />
               </IconButton>
+
               <IconButton
                 size="icon-sm"
                 label="下移"

@@ -143,6 +143,12 @@ export const MemoryPanel: React.FC = () => {
         </p>
       </div>
 
+      {apiConfig.autoSummary !== true && (
+        <Alert tone="info">
+          为避免后台悄悄消耗按量付费 API 额度，<b>长剧情自动总结</b>已默认关闭。你可以随时在下方手动点「立即总结」，或前往「模型与引擎 → 接口与模型」按需开启自动总结。
+        </Alert>
+      )}
+
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
 

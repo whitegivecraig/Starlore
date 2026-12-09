@@ -7,10 +7,10 @@ import type {
   SessionSummary,
   Worldbook,
 } from '../types';
-import { requestChatCompletion } from './llmClient';
-import { stripNpcMarkers } from './npcCast';
-import { stripPlotProgress } from './plotPlan';
-import { stripSpeakerMarker } from './speakerMarker';
+import { requestChatCompletion } from './llmClient.ts';
+import { stripNpcMarkers } from './npcCast.ts';
+import { stripPlotProgress } from './plotPlan.ts';
+import { stripSpeakerMarker } from './speakerMarker.ts';
 
 /**
  * 长剧情的长期记忆

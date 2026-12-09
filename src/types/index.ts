@@ -153,7 +153,12 @@ export interface UserPersona {
   id: string;
   name: string;
   avatar: string;
+  /** 用户自己输入的身份设定（AI 优化绝不改动此字段） */
   description: string;
+  /** AI 随剧情/手动优化补充的额外档案（独立于用户输入） */
+  aiNotes?: string;
+  /** 最近一次 AI 优化状态记录 */
+  refineMeta?: CardRefineMeta;
 }
 
 export interface ChatMessage {
@@ -178,6 +183,8 @@ export interface ChatMessage {
   image?: MessageImage;
   /** MVU 变量快照：记录本条消息生成/处理后的存档变量状态，用于重生成/删消息/分支回滚 */
   variables?: Record<string, string | number>;
+  /** 离线演示模式下生成的占位回复 */
+  isDemo?: boolean;
 }
 
 export interface MessageImage {
@@ -250,6 +257,8 @@ export interface ApiConfig {
   contextWindow: number;
   /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
   maxPromptChars?: number;
+  /** 世界书总字数预算（含世界观总纲、普通命中条目与 @D 深度条目；默认 3600，0 表示不限制） */
+  worldbookBudget?: number;
   /** 关闭思考型模型的 reasoning（本地 llama.cpp / LM Studio 支持 reasoning_effort=none） */
   disableThinking?: boolean;
   /** 允许剧情随情节自动引入新人物，并自动登记成角色卡 */

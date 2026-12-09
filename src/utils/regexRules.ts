@@ -1,4 +1,4 @@
-import { uid } from './id';
+import { uid } from './id.ts';
 
 /**
  * 正文替换规则：模型的口癖、格式错误、多余标记，都可以在展示层就地改掉。

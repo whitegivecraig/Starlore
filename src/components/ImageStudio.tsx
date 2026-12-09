@@ -39,7 +39,12 @@ interface ImageStudioProps {
  * 生图工作台：默认填好由剧情拼出来的提示词，可以改、可以交给文本模型润色，
  * 出图先预览，满意再采用。
  */
-export const ImageStudio: React.FC<ImageStudioProps> = ({
+export const ImageStudio: React.FC<ImageStudioProps> = (props) => {
+  if (!props.open) return null;
+  return <ImageStudioInner {...props} />;
+};
+
+const ImageStudioInner: React.FC<ImageStudioProps> = ({
   open,
   title,
   hint,
@@ -198,7 +203,12 @@ export const ImageStudio: React.FC<ImageStudioProps> = ({
                 size="sm"
                 variant="success"
                 icon={<Check className="h-3.5 w-3.5" />}
-                onClick={() => onPick(preview)}
+                onClick={() => {
+                  const picked = preview;
+                  setPreview(null);
+                  setError(null);
+                  onPick(picked);
+                }}
               >
                 用这张
               </Button>

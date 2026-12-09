@@ -41,13 +41,9 @@ import { Badge, Button } from './ui';
 import { SceneStatusDrawer } from './SceneStatusDrawer';
 import { TopBar } from './chat/TopBar';
 import {
-  CastStrip,
-  ContextNotice,
   DemoBanner,
   LiveWorldbookStrip,
-  MultiSpeakerBanner,
   NoticeStack,
-  SoloIsolationBanner,
 } from './chat/Banners';
 import { MessageItem, type BubbleVariant } from './chat/MessageItem';
 import { Composer } from './chat/Composer';
@@ -95,6 +91,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const { theme, toggleTheme } = useTheme();
   const [bgmOn, setBgmOn] = useState(false);
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
+  /** 长对话分页：按存档记录展开条数，默认只渲染最近 50 条，避免长对话卡顿 */
+  const [visibleLimits, setVisibleLimits] = useState<Record<string, number>>({});
+  const visibleLimit = visibleLimits[activeSession.id] ?? 50;
 
   const mainAffection = useMemo(
     () => readCharacterAffection(activeSession.variables, activeCharacter.name, activeCharacter),
@@ -448,6 +447,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     (msgId: string) => actionsRef.current.deleteMessage(actionsRef.current.sessionId, msgId),
     []
   );
+  const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api'), [onOpenSettings]);
 
   const sceneMode = resolveSceneMode(activeSession);
   const openingId =
@@ -555,7 +555,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         showMenuButton={showMenuButton}
       />
 
-      <div className="flex items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
         <button
           type="button"
           onClick={() => setSceneStatusOpen(true)}
@@ -576,126 +576,169 @@ export const ChatView: React.FC<ChatViewProps> = ({
               )}
             </>
           ) : (
-            <span className="truncate text-muted">好感追踪已暂停 · 点击查看本场档案</span>
+            <span className="truncate text-muted">好感追踪已暂停</span>
           )}
         </button>
 
-        <button
-          type="button"
-          onClick={() => setSceneStatusOpen(true)}
-          className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-muted transition hover:bg-ink/[0.06] hover:text-ink"
-        >
-          本场档案
-          {liveEntries.length > 0 ? ` · 设定 ${liveEntries.length}` : ''}
-        </button>
+        <div className="flex shrink-0 items-center gap-1">
+          {(multiSpeaker || (sceneMode === 'solo' && isolatedCount > 0)) && (
+            <button
+              type="button"
+              onClick={() =>
+                updateSessionMeta(activeSession.id, {
+                  sceneMode: sceneMode === 'multi' ? 'solo' : 'multi',
+                })
+              }
+              title={
+                sceneMode === 'multi'
+                  ? `多人同场（${speakerNames.join('、')}），点击切换为单线隔离`
+                  : `单线隔离中（已隔离${isolatedNames.length ? `「${isolatedNames.join('、')}」的` : ''} ${isolatedCount} 条），点击切换为多人同场`
+              }
+              className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-accent/50 hover:text-fg cursor-pointer"
+            >
+              {sceneMode === 'multi' ? `同场 ${speakerNames.length}` : `单线 · 隐${isolatedCount}`}
+            </button>
+          )}
+          {activeSessionCast.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onOpenSettings('characters')}
+              title={`本场配角：${activeSessionCast.map((c) => c.name).join('、')}`}
+              className="hidden rounded-full border border-success-line bg-success-soft px-2 py-0.5 text-[11px] text-success-fg transition hover:brightness-110 sm:inline-flex cursor-pointer"
+            >
+              配角 {activeSessionCast.length}
+            </button>
+          )}
+          {gen.omittedCount > 0 && (
+            <span
+              title={`模型仅看最近 ${Math.max(2, apiConfig.contextWindow || 20)} 条及预算内历史，更早 ${gen.omittedCount} 条已由摘要/RAG 接力`}
+              className="hidden rounded-full bg-ink/[0.04] px-2 py-0.5 text-[11px] text-fg-subtle md:inline-flex"
+            >
+              摘要/RAG +{gen.omittedCount}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => setSceneStatusOpen(true)}
+            className="shrink-0 rounded-full px-2 py-0.5 text-[11px] text-muted transition hover:bg-ink/[0.06] hover:text-ink cursor-pointer"
+          >
+            本场档案
+            {liveEntries.length > 0 ? ` · ${liveEntries.length}` : ''}
+          </button>
+        </div>
       </div>
 
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
       )}
 
-      {multiSpeaker && (
-        <MultiSpeakerBanner
-          speakerNames={speakerNames}
-          activePersonaName={activePersona.name}
-          onSwitchToSolo={() => updateSessionMeta(activeSession.id, { sceneMode: 'solo' })}
-        />
-      )}
-
-      {sceneMode === 'solo' && isolatedCount > 0 && (
-        <SoloIsolationBanner
-          personaName={activePersona.name}
-          isolatedNames={isolatedNames}
-          isolatedCount={isolatedCount}
-          onSwitchToMulti={() => updateSessionMeta(activeSession.id, { sceneMode: 'multi' })}
-        />
-      )}
-
-      {activeSessionCast.length > 0 && (
-        <CastStrip
-          main={activeCharacter}
-          cast={activeSessionCast}
-          onOpenCharacters={() => onOpenSettings('characters')}
-        />
-      )}
-
-      {gen.omittedCount > 0 && (
-        <ContextNotice
-          omittedCount={gen.omittedCount}
-          contextWindow={apiConfig.contextWindow}
-        />
-      )}
-
-      {/* 消息区 */}
-      <main
-        ref={scrollRef}
-        onScroll={handleScroll}
-        aria-label="对话消息"
-        className="flex-1 space-y-4 overflow-y-auto px-3 py-4 sm:px-5"
-      >
-        {activeSession.messages.map((msg, index) => {
-          const isUser = msg.role === 'user';
-          const displayContent = displayOf(msg);
-          const isPending = !isUser && gen.isStreaming && msg.content === '...';
-          const isEditing = editingMsgId === msg.id;
-          const speakState =
-            speechLoadingId === msg.id ? 'loading' : speakingId === msg.id ? 'speaking' : 'idle';
-
-          return (
-            <MessageItem
-              key={msg.id}
-              msg={msg}
-              displayContent={displayContent}
-              variant={variantOf(msg)}
-              speakerLabel={
-                msg.kind === 'directive'
-                  ? '剧情推进'
-                  : isUser
-                    ? msg.personaName || activePersona.name
-                    : msg.speakerName || activeCharacter.name
-              }
-              isolated={isIsolated(msg)}
-              isPending={isPending}
-              thinkingChars={isPending ? gen.thinkingChars : 0}
-              canRegenerate={index > 0}
-              canDelete={activeSession.messages.length > 1}
-              swipeIndex={msg.swipeIndex ?? 0}
-              swipeCount={msg.swipes?.length || 1}
-              truncated={gen.finishReasons[msg.id] === 'length' && !gen.isStreaming}
-              actionsDisabled={gen.isStreaming}
-              isEditing={isEditing}
-              editingText={isEditing ? editingText : ''}
-              onEditingTextChange={setEditingText}
-              onStartEdit={startEdit}
-              onCancelEdit={cancelEdit}
-              onSaveEdit={onSaveEditStable}
-              copied={copiedId === msg.id}
-              onCopy={handleCopy}
-              speakState={speakState}
-              onSpeak={onSpeakStable}
-              onOpenImageStudio={onOpenImageStudioStable}
-              onOpenLightbox={onOpenLightboxStable}
-              onRegenerate={onRegenerateStable}
-              onContinue={onContinueStable}
-              onSwitchSwipe={onSwitchSwipeStable}
-              onBranch={onBranchStable}
-              onDelete={onDeleteStable}
-            />
-          );
-        })}
-      </main>
-
-      {/* 翻历史时新内容不抢滚动，改由用户自己决定是否回到底部 */}
-      {showJumpToBottom && (
-        <Button
-          onClick={() => scrollToBottom(true)}
-          title="回到最新消息"
-          className="absolute bottom-32 right-4 z-20 rounded-full shadow-pop backdrop-blur"
+      {/* 消息区容器：相对定位，使「回到底部」与提示紧贴底部工具区上方而不被长输入框遮挡 */}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <main
+          ref={scrollRef}
+          onScroll={handleScroll}
+          aria-label="对话消息"
+          className="flex-1 space-y-4 overflow-y-auto px-3 py-4 sm:px-5"
         >
-          <ArrowDown className="h-3.5 w-3.5" />
-          回到底部
-        </Button>
-      )}
+          {activeSession.messages.length > visibleLimit && (
+            <div className="flex justify-center pb-1">
+              <Button
+                size="xs"
+                onClick={() =>
+                  setVisibleLimits((prev) => ({
+                    ...prev,
+                    [activeSession.id]: (prev[activeSession.id] ?? 50) + 40,
+                  }))
+                }
+                title="展开更早的历史对话"
+              >
+                显示更早消息（还有 {activeSession.messages.length - visibleLimit} 条）
+              </Button>
+            </div>
+          )}
+          {(() => {
+            const total = activeSession.messages.length;
+            const startIndex = Math.max(0, total - visibleLimit);
+            const slice = activeSession.messages.slice(startIndex);
+            return slice.map((msg, localIdx) => {
+              const index = startIndex + localIdx;
+              const isUser = msg.role === 'user';
+              const displayContent = displayOf(msg);
+              const isLast = index === total - 1;
+              const isPending = !isUser && gen.isStreaming && msg.content === '...';
+              const isStreamingThis = !isUser && gen.isStreaming && isLast && !isPending;
+              const isEditing = editingMsgId === msg.id;
+              const speakState =
+                speechLoadingId === msg.id ? 'loading' : speakingId === msg.id ? 'speaking' : 'idle';
+
+              return (
+                <MessageItem
+                  key={msg.id}
+                  msg={msg}
+                  displayContent={displayContent}
+                  variant={variantOf(msg)}
+                  speakerLabel={
+                    msg.kind === 'directive'
+                      ? '剧情推进'
+                      : isUser
+                        ? msg.personaName || activePersona.name
+                        : msg.speakerName || activeCharacter.name
+                  }
+                  isolated={isIsolated(msg)}
+                  isPending={isPending}
+                  streaming={isStreamingThis}
+                  thinkingChars={isPending ? gen.thinkingChars : 0}
+                  canRegenerate={index > 0}
+                  canDelete={total > 1}
+                  swipeIndex={msg.swipeIndex ?? 0}
+                  swipeCount={msg.swipes?.length || 1}
+                  truncated={gen.finishReasons[msg.id] === 'length' && !gen.isStreaming}
+                  actionsDisabled={gen.isStreaming}
+                  isEditing={isEditing}
+                  editingText={isEditing ? editingText : ''}
+                  onEditingTextChange={setEditingText}
+                  onStartEdit={startEdit}
+                  onCancelEdit={cancelEdit}
+                  onSaveEdit={onSaveEditStable}
+                  copied={copiedId === msg.id}
+                  onCopy={handleCopy}
+                  speakState={speakState}
+                  onSpeak={onSpeakStable}
+                  onOpenImageStudio={onOpenImageStudioStable}
+                  onOpenLightbox={onOpenLightboxStable}
+                  onRegenerate={onRegenerateStable}
+                  onContinue={onContinueStable}
+                  onSwitchSwipe={onSwitchSwipeStable}
+                  onBranch={onBranchStable}
+                  onDelete={onDeleteStable}
+                  onOpenApiSettings={onOpenApiSettingsStable}
+                />
+              );
+            });
+          })()}
+        </main>
+
+        {/* 翻历史时新内容不抢滚动，改由用户自己决定是否回到底部 */}
+        {showJumpToBottom && (
+          <Button
+            onClick={() => scrollToBottom(true)}
+            title="回到最新消息"
+            className="absolute bottom-3 right-4 z-20 rounded-full shadow-pop backdrop-blur"
+          >
+            <ArrowDown className="h-3.5 w-3.5" />
+            回到底部
+          </Button>
+        )}
+
+        {copyHint && (
+          <div
+            role="status"
+            className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-[var(--radius-control)] border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted shadow-pop"
+          >
+            {copyHint}
+          </div>
+        )}
+      </div>
 
       <NoticeStack
         castNotice={gen.castNotice}
@@ -734,17 +777,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onDismissError={gen.dismissError}
         canRetry={gen.canRetry}
         onRetry={() => void gen.retry()}
+        canEditResend={gen.canEditResend}
+        onEditResend={() => {
+          const text = gen.popFailedSendForEdit();
+          if (text !== null) setInput(text);
+        }}
         isStreaming={gen.isStreaming}
       />
-
-      {copyHint && (
-        <div
-          role="status"
-          className="absolute bottom-32 left-1/2 z-20 -translate-x-1/2 rounded-[var(--radius-control)] border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted shadow-pop"
-        >
-          {copyHint}
-        </div>
-      )}
 
       {liveEntries.length > 0 && <LiveWorldbookStrip titles={liveEntries} />}
 

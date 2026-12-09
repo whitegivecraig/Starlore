@@ -1,4 +1,4 @@
-import { uid } from './id';
+import { uid } from './id.ts';
 
 export type BuiltinPromptKey =
   | 'system_directive'
@@ -23,6 +23,10 @@ export interface PromptBlock {
   enabled: boolean;
   /** 自定义块正文（支持 {{char}} / {{user}} / {{getvar::...}} 等全部宏） */
   content?: string;
+  /** 注入位置：default 按编排器列表顺序；at_depth 按 depth 插进对话历史（@D） */
+  position?: 'default' | 'at_depth';
+  /** @D 插入深度：0 表示最新一条之后，4 表示倒数第 4 条前（默认 4） */
+  depth?: number;
 }
 
 export const DEFAULT_PROMPT_BLOCKS: PromptBlock[] = [
@@ -53,6 +57,11 @@ export function normalizePromptBlocks(raw?: PromptBlock[] | null): PromptBlock[]
       seenBuiltin.add(item.builtinKey);
       valid.push({ ...item });
     } else if (item.kind === 'custom') {
+      const position = item.position === 'at_depth' ? 'at_depth' : 'default';
+      const depth =
+        typeof item.depth === 'number' && Number.isFinite(item.depth)
+          ? Math.max(0, Math.floor(item.depth))
+          : 4;
       valid.push({
         id: item.id || uid('blk'),
         name: item.name || '自定义提示词',
@@ -60,6 +69,7 @@ export function normalizePromptBlocks(raw?: PromptBlock[] | null): PromptBlock[]
         role: item.role === 'user' || item.role === 'assistant' ? item.role : 'system',
         enabled: item.enabled !== false,
         content: item.content ?? '',
+        ...(position === 'at_depth' ? { position, depth } : {}),
       });
     }
   }
@@ -191,6 +201,10 @@ export function parsePromptPresetJson(
     const content = typeof def.content === 'string' ? def.content.trim() : '';
     if (!content) continue;
     customCount += 1;
+    const isAtDepth = def.injection_position === 1;
+    const rawDepth = typeof def.injection_depth === 'number' && Number.isFinite(def.injection_depth)
+      ? Math.max(0, Math.floor(def.injection_depth))
+      : 4;
     blocks.push({
       id: uid('blk'),
       name: typeof def.name === 'string' && def.name ? def.name : item.identifier,
@@ -198,6 +212,7 @@ export function parsePromptPresetJson(
       role: def.role === 'user' || def.role === 'assistant' ? def.role : 'system',
       enabled: item.enabled,
       content,
+      ...(isAtDepth ? { position: 'at_depth' as const, depth: rawDepth } : {}),
     });
   }
 
@@ -213,5 +228,60 @@ export function exportPromptPresetJson(blocks: PromptBlock[]): string {
     },
     null,
     2
+  );
+}
+
+export type BuiltinPresetTemplateId = 'default' | 'trpg_dm' | 'lite_fast';
+
+export interface PresetTemplateMeta {
+  id: BuiltinPresetTemplateId;
+  name: string;
+  description: string;
+}
+
+export const BUILTIN_PRESET_TEMPLATES: PresetTemplateMeta[] = [
+  {
+    id: 'default',
+    name: '默认剧场',
+    description: '完整的多人剧场、自动配角与长对话记忆编排，适合日常沉浸式剧情。',
+  },
+  {
+    id: 'trpg_dm',
+    name: '跑团主持人 DM',
+    description: '在最新回合注入 @D=1 跑团裁定规范，强调检定判定、行动后果与紧凑节奏，不替玩家做决定。',
+  },
+  {
+    id: 'lite_fast',
+    name: '极简省流',
+    description: '关闭配角自动调度与剧情框架等长规则块，大幅压缩系统提示占用，适合小上下文或高速纯对话。',
+  },
+];
+
+export function buildPresetFromTemplate(id: BuiltinPresetTemplateId): PromptBlock[] {
+  const base = DEFAULT_PROMPT_BLOCKS.map((b) => ({ ...b }));
+  if (id === 'default') return base;
+
+  if (id === 'trpg_dm') {
+    const dmBlock: PromptBlock = {
+      id: uid('blk'),
+      name: '跑团 DM 裁定规范（@D=1）',
+      kind: 'custom',
+      role: 'system',
+      enabled: true,
+      position: 'at_depth',
+      depth: 1,
+      content:
+        '【跑团主持规则】\n' +
+        '1. 你同时担任严谨的跑团主持人（GM/DM）与场景中 NPC 的扮演者，遵循世界观与已知规则裁定行动后果。\n' +
+        '2. 当 {{user}} 尝试高风险、需要技巧或信息探索的行动时，明确说明成功/失败或代价，必要时给出检定结果（可参考 {{roll:1d20}} 或 {{roll:1d100}}），不要无条件顺从。\n' +
+        '3. 保持单轮推进节奏紧凑：描写当前局面变化与 NPC 反应后，把下一步选择权留给 {{user}}，绝不代替 {{user}} 行动或台词。',
+    };
+    return [...base, dmBlock];
+  }
+
+  // lite_fast：关闭较重的配角调度、剧情框架与多余规则块，保留核心人设/世界书/记忆/历史
+  const disableKeys = new Set<BuiltinPromptKey>(['cast', 'plot']);
+  return base.map((b) =>
+    b.builtinKey && disableKeys.has(b.builtinKey) ? { ...b, enabled: false } : b
   );
 }

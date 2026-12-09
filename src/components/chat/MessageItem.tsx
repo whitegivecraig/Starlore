@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   Check,
@@ -32,6 +32,8 @@ interface MessageItemProps {
   isOpening?: boolean;
   /** 流式占位（内容还是「...」） */
   isPending?: boolean;
+  /** 本条消息正在流式输出中 */
+  streaming?: boolean;
   thinkingChars?: number;
   canRegenerate?: boolean;
   canDelete?: boolean;
@@ -59,6 +61,7 @@ interface MessageItemProps {
   onSwitchSwipe: (messageId: string, delta: number) => void;
   onBranch: (messageId: string) => void;
   onDelete: (messageId: string) => void;
+  onOpenApiSettings?: () => void;
 }
 
 const VARIANT_CLASS: Record<BubbleVariant, string> = {
@@ -80,6 +83,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   speakerLabel,
   isolated,
   isPending,
+  streaming = false,
   thinkingChars = 0,
   canRegenerate,
   canDelete,
@@ -104,9 +108,17 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   onSwitchSwipe,
   onBranch,
   onDelete,
+  onOpenApiSettings,
 }) => {
   const isUser = msg.role === 'user';
   const hasImage = !isUser && !!msg.image;
+  const [confirmDelete, setConfirmDelete] = useState(false);
+
+  useEffect(() => {
+    if (!confirmDelete) return;
+    const t = window.setTimeout(() => setConfirmDelete(false), 3000);
+    return () => window.clearTimeout(t);
+  }, [confirmDelete]);
 
   return (
     <div
@@ -132,22 +144,36 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             <Textarea
               value={editingText}
               onChange={(e) => onEditingTextChange(e.target.value)}
+              onKeyDown={(e) => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault();
+                  onSaveEdit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCancelEdit();
+                }
+              }}
               rows={4}
               autoFocus
               className="bg-black/25"
             />
-            <div className="flex justify-end gap-2">
-              <Button size="xs" icon={<X className="h-3.5 w-3.5" />} onClick={onCancelEdit}>
-                取消
-              </Button>
-              <Button
-                size="xs"
-                variant="primary"
-                icon={<Check className="h-3.5 w-3.5" />}
-                onClick={onSaveEdit}
-              >
-                保存
-              </Button>
+            <div className="flex items-center justify-between gap-2">
+              <span className="hidden text-[10px] opacity-60 sm:inline">
+                Ctrl+Enter 保存 · Esc 取消
+              </span>
+              <div className="ml-auto flex gap-2">
+                <Button size="xs" icon={<X className="h-3.5 w-3.5" />} onClick={onCancelEdit}>
+                  取消
+                </Button>
+                <Button
+                  size="xs"
+                  variant="primary"
+                  icon={<Check className="h-3.5 w-3.5" />}
+                  onClick={onSaveEdit}
+                >
+                  保存
+                </Button>
+              </div>
             </div>
           </div>
         ) : isPending ? (
@@ -166,6 +192,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               <MessageContent
                 content={displayContent}
                 tone={variant === 'ai' || variant === 'cast' ? 'surface' : 'accent'}
+                streaming={streaming}
               />
             </div>
           </>
@@ -185,6 +212,19 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           >
             继续写
           </Button>
+        </div>
+      )}
+
+      {/* 离线演示模式生成的假回复：直接内联引导配置真实 API */}
+      {!isUser && msg.isDemo && !isPending && onOpenApiSettings && (
+        <div className="mt-1 px-1">
+          <button
+            type="button"
+            onClick={onOpenApiSettings}
+            className="inline-flex items-center gap-1 rounded-lg border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg transition hover:brightness-110 cursor-pointer"
+          >
+            当前为离线演示回复 · 点此配置 API
+          </button>
         </div>
       )}
 
@@ -288,9 +328,28 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           </IconButton>
 
           {canDelete && (
-            <IconButton size="icon-sm" label="删除消息" onClick={() => onDelete(msg.id)}>
-              <Trash2 className="h-3.5 w-3.5" />
-            </IconButton>
+            <span className="ml-1.5">
+              {confirmDelete ? (
+                <Button
+                  size="xs"
+                  variant="danger"
+                  onClick={() => {
+                    setConfirmDelete(false);
+                    onDelete(msg.id);
+                  }}
+                >
+                  确认删除
+                </Button>
+              ) : (
+                <IconButton
+                  size="icon-sm"
+                  label="删除消息"
+                  onClick={() => setConfirmDelete(true)}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </IconButton>
+              )}
+            </span>
           )}
         </div>
       )}

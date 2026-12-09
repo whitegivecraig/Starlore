@@ -85,13 +85,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     sessionId: string;
     text: string;
   } | null>(null);
-  /** 下一条回复由谁说：AUTO_REPLY = AI 自行判断（默认）；'' = 主角；否则为面具/配角 id */
-  const [replyAsId, setReplyAsId] = useState<string>(AUTO_REPLY);
+  /** 下一条回复由谁说（按存档隔离）：AUTO_REPLY = AI 自行判断（默认）；'' = 主角；否则为面具/配角 id */
+  const [replyAsBySession, setReplyAsBySession] = useState<Record<string, string>>({});
+  const replyAsId = replyAsBySession[activeSession.id] ?? AUTO_REPLY;
+  const setReplyAsId = (id: string) => {
+    setReplyAsBySession((prev) => ({ ...prev, [activeSession.id]: id }));
+  };
   /** 上一次请求的结束原因，length 说明被 max_tokens 截断，可以「继续」 */
   const [finishReasons, setFinishReasons] = useState<Record<string, string>>({});
   /** 上下文省略条数按存档记，切存档不会串味 */
   const [omittedBySession, setOmittedBySession] = useState<Record<string, number>>({});
   const [lastAttempt, setLastAttempt] = useState<GenerationAttempt | null>(null);
+  const [failedSend, setFailedSend] = useState<{
+    sessionId: string;
+    userMsgId: string;
+    text: string;
+  } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
   const omittedCount = omittedBySession[activeSession.id] ?? 0;
@@ -425,6 +434,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       }
 
       if (finalContent) {
+        setFailedSend(null);
         // auto 模式才做正文推断兜底；手动指定发言人时尊重用户选择
         const autoCandidates =
           opts?.responder?.kind === 'auto' ? opts.responder.candidates : undefined;
@@ -494,6 +504,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
+      ...(demoMode ? { isDemo: true } : {}),
       // auto 模式下发言人由模型标记决定，占位阶段不能预设成「AI 判断」
       speakerId:
         responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.id,
@@ -501,6 +512,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.name,
     });
 
+    setFailedSend({ sessionId: activeSession.id, userMsgId: userMsg.id, text: trimmed });
     const history = [...activeSession.messages, userMsg];
     await runGeneration(history, placeholderAssistant.id, false, trimmed, { responder });
     return true;
@@ -590,6 +602,15 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     });
   };
 
+  const popFailedSendForEdit = (): string | null => {
+    if (!failedSend || failedSend.sessionId !== activeSession.id) return null;
+    const { sessionId, userMsgId, text } = failedSend;
+    deleteMessage(sessionId, userMsgId);
+    setFailedSend(null);
+    setErrorMsg(null);
+    return text;
+  };
+
   return {
     // 状态
     isStreaming,
@@ -609,6 +630,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       plotNoticeState?.sessionId === activeSession.id ? plotNoticeState.text : null,
     dismissPlotNotice: () => setPlotNotice(null),
     canRetry: lastAttempt?.sessionId === activeSession.id,
+    canEditResend: failedSend?.sessionId === activeSession.id,
     // 发言人
     replyAsId,
     setReplyAsId,
@@ -618,6 +640,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     regenerate,
     continueWriting,
     retry,
+    popFailedSendForEdit,
     stop,
   };
 };

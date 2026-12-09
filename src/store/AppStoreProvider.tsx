@@ -65,6 +65,7 @@ import {
   deleteSessionInState,
   dropMessageSwipeInState,
   importStoryInState,
+  importSessionBundleInState,
   markPlotGoalsDoneInState,
   restorePendingDeleteInState,
   setMessageImageInState,
@@ -637,6 +638,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     (draft, links) => applyDomain((prev) => importStoryInState(prev, draft, links)),
     [applyDomain]
   );
+  const importSessionBundle = useCallback<AppStoreContextValue['importSessionBundle']>(
+    (params) => applyDomain((prev) => importSessionBundleInState(prev, params)),
+    [applyDomain]
+  );
 
   // ── Personas ───────────────────────────────────────────
   const upsertPersona = useCallback(
@@ -741,6 +746,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       importCharacters,
       importWorldbooks,
       importStory,
+      importSessionBundle,
       registerStoryCharacters,
       upsertWorldbook,
       deleteWorldbook,
@@ -790,6 +796,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       importCharacters,
       importWorldbooks,
       importStory,
+      importSessionBundle,
       registerStoryCharacters,
       upsertWorldbook,
       deleteWorldbook,

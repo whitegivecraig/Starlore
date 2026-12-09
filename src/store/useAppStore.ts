@@ -17,7 +17,7 @@ import type {
 import type { ParsedNpc, ParsedPlace } from '../utils/npcCast';
 import type { ImportedCharacter } from '../utils/cardImport';
 import type { TextRule } from '../utils/regexRules';
-import type { StoryDraft } from '../utils/importAssets';
+import type { ParsedImport, StoryDraft } from '../utils/importAssets';
 import type { BalanceResult } from '../utils/balanceClient';
 import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle';
 
@@ -41,6 +41,8 @@ export interface PersistedState {
   balance: BalanceResult | null;
   /** 正文替换规则：只在展示层清洗口癖 / 格式，不改存档原文 */
   textRules: TextRule[];
+  /** 已增量下发过的内置预设 ID，避免用户手动删除后每次刷新又被补回 */
+  seededPresetIds?: string[];
 }
 
 export interface AppStoreContextValue extends PersistedState {
@@ -129,8 +131,22 @@ export interface AppStoreContextValue extends PersistedState {
   /** 导入剧情：生成新存档并切过去 */
   importStory: (
     draft: StoryDraft,
-    links: { characterId: string; personaId: string; worldbookId?: string }
+    links: { characterId: string; personaId: string; worldbookId?: string; castIds?: string[] }
   ) => ChatSession;
+  /** 一步整包导入整个存档（世界书 + 角色 + 面具 + 剧情） */
+  importSessionBundle: (params: {
+    parsed: ParsedImport;
+    storyIndex?: number;
+    titleOverride?: string;
+    fallbackCharacterId?: string;
+    fallbackPersonaId?: string;
+    fallbackWorldbookId?: string;
+  }) => {
+    session: ChatSession;
+    worldbooksAdded: number;
+    charactersAdded: number;
+    personasAdded: number;
+  };
   upsertWorldbook: (wb: Worldbook) => void;
   deleteWorldbook: (wbId: string) => void;
   /** 把剧情里标注的新地点登记成世界书条目，返回真正新增的地点 */

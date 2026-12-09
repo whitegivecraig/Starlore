@@ -27,7 +27,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
   const summaryNotice = noticeState?.sessionId === store.activeSession.id ? noticeState.text : null;
 
   const enabled =
-    store.apiConfig.autoSummary !== false &&
+    store.apiConfig.autoSummary === true &&
     !demoMode &&
     (!!store.apiConfig.model.trim() || !!store.apiConfig.apiKey.trim());
   const threshold = Math.min(120, Math.max(8, store.apiConfig.autoSummaryMessages ?? 30));

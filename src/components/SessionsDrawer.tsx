@@ -3,6 +3,7 @@ import {
   BookOpen,
   Download,
   MessageSquarePlus,
+  Package,
   Search,
   Trash2,
   Upload,
@@ -12,8 +13,9 @@ import {
 import { useAppStore } from '../store/useAppStore';
 import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/exportMarkdown';
 import {
-  parseImportText,
-  readImportFile,
+  exportSessionBundleJson,
+  parseImportFile,
+  type ParsedImport,
   type StoryDraft,
 } from '../utils/importAssets';
 import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory';
@@ -49,12 +51,15 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     createSession,
     deleteSession,
     importStory,
+    importSessionBundle,
     updateSessionMeta,
   } = useAppStore();
 
   const [showNewChat, setShowNewChat] = useState(false);
   const [newChatWorldbookId, setNewChatWorldbookId] = useState('__inherit__');
   const [query, setQuery] = useState('');
+  const [parsedBundle, setParsedBundle] = useState<ParsedImport | null>(null);
+  const [includeAttachedAssets, setIncludeAttachedAssets] = useState(true);
   const [storyDrafts, setStoryDrafts] = useState<StoryDraft[]>([]);
   const [draftIndex, setDraftIndex] = useState(0);
   const [storyTitle, setStoryTitle] = useState('');
@@ -109,39 +114,68 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     downloadTextFile(`${safeFileName(activeSession.title)}.md`, markdown);
   };
 
-  /** 导入剧情：JSON 存档或 Markdown 小说，先预览再选角色/身份落库 */
+  /** 导出完整存档包 JSON（含角色、配角、世界书、面具、长期摘要与变量） */
+  const handleExportBundle = () => {
+    const json = exportSessionBundleJson({
+      session: activeSession,
+      characters,
+      worldbooks,
+      personas,
+      summaries,
+    });
+    downloadTextFile(`${safeFileName(activeSession.title)}.starlore.json`, json);
+  };
+
+  /** 一键导入：支持单存档整包 JSON、全量备份、剧情 JSON/Markdown、或带世界书的酒馆 PNG/JSON 卡 */
   const handleStoryFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
     setImportError(null);
     try {
-      const parsed = parseImportText(await readImportFile(file), file.name);
-      if (parsed.stories.length === 0) {
+      const parsed = await parseImportFile(file);
+      const hasAssets =
+        parsed.stories.length > 0 ||
+        parsed.characters.length > 0 ||
+        parsed.worldbooks.length > 0;
+      if (!hasAssets) {
         setImportError(
-          parsed.warnings.join('；') || '没有在这个文件里找到剧情（支持存档 JSON 或 Markdown 故事）'
+          parsed.warnings.join('；') ||
+            '没有在这个文件里找到可导入的存档、角色卡或世界书'
         );
         return;
       }
       const first = parsed.stories[0];
+      setParsedBundle(parsed);
+      setIncludeAttachedAssets(true);
       setStoryDrafts(parsed.stories);
       setDraftIndex(0);
-      setStoryTitle(first.title);
+      setStoryTitle(
+        first?.title ||
+          parsed.characters[0]?.name ||
+          parsed.worldbooks[0]?.name ||
+          '导入存档'
+      );
       setStoryCharacterId(
-        characters.find((c) => c.name === first.sourceCharacterName)?.id ||
+        characters.find((c) => c.name === first?.sourceCharacterName)?.id ||
           activeSession.characterId ||
           characters[0]?.id ||
           ''
       );
-      setStoryPersonaId(activeSession.personaId || personas[0]?.id || '');
+      setStoryPersonaId(
+        personas.find((p) => p.name === first?.sourcePersonaName)?.id ||
+          activeSession.personaId ||
+          personas[0]?.id ||
+          ''
+      );
       setStoryWorldbookId(
-        worldbooks.find((w) => w.name === first.sourceWorldbookName)?.id ||
+        worldbooks.find((w) => w.name === first?.sourceWorldbookName)?.id ||
           activeSession.worldbookId ||
           ''
       );
       setShowNewChat(false);
     } catch (err) {
-      setImportError(err instanceof Error ? err.message : '读取剧情文件失败');
+      setImportError(err instanceof Error ? err.message : '读取存档文件失败');
     }
   };
 
@@ -158,16 +192,33 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     );
   };
 
+  const hasBundleAssets =
+    !!parsedBundle &&
+    (parsedBundle.characters.length > 0 || parsedBundle.worldbooks.length > 0);
+  const showImportPreview = !!parsedBundle && (!!draft || hasBundleAssets);
+
   const confirmStoryImport = () => {
-    if (!draft) return;
-    importStory(
-      { ...draft, title: storyTitle.trim() || draft.title },
-      {
-        characterId: storyCharacterId || characters[0]?.id,
-        personaId: storyPersonaId || personas[0]?.id,
-        worldbookId: storyWorldbookId || undefined,
-      }
-    );
+    if (!parsedBundle) return;
+    if (includeAttachedAssets && hasBundleAssets) {
+      importSessionBundle({
+        parsed: parsedBundle,
+        storyIndex: draftIndex,
+        titleOverride: storyTitle.trim() || undefined,
+        fallbackCharacterId: storyCharacterId || characters[0]?.id,
+        fallbackPersonaId: storyPersonaId || personas[0]?.id,
+        fallbackWorldbookId: storyWorldbookId || undefined,
+      });
+    } else if (draft) {
+      importStory(
+        { ...draft, title: storyTitle.trim() || draft.title },
+        {
+          characterId: storyCharacterId || characters[0]?.id,
+          personaId: storyPersonaId || personas[0]?.id,
+          worldbookId: storyWorldbookId || undefined,
+        }
+      );
+    }
+    setParsedBundle(null);
     setStoryDrafts([]);
     setImportError(null);
     onSessionPicked?.();
@@ -181,15 +232,21 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,.md,.markdown,.txt,application/json,text/markdown,text/plain"
+            accept=".json,.png,.md,.markdown,.txt,application/json,image/png,text/markdown,text/plain"
             onChange={(e) => void handleStoryFile(e)}
             className="hidden"
           />
           <IconButton
-            label="导入剧情（JSON / Markdown）"
+            label="导入存档 / 角色卡 / 世界书（支持整包一步导入）"
             onClick={() => importInputRef.current?.click()}
           >
             <Upload className="h-4 w-4" />
+          </IconButton>
+          <IconButton
+            label="导出完整存档包（JSON，含角色+世界书+剧情+摘要）"
+            onClick={handleExportBundle}
+          >
+            <Package className="h-4 w-4" />
           </IconButton>
           <IconButton label="导出当前剧情为 Markdown" onClick={handleExportCurrent}>
             <Download className="h-4 w-4" />
@@ -202,13 +259,55 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
         </div>
       </header>
 
-      {/* 导入剧情预览 */}
-      {draft && (
+      {importError && !showImportPreview && (
+        <div className="border-b border-line p-3">
+          <Alert tone="danger">{importError}</Alert>
+        </div>
+      )}
+
+      {/* 导入存档/整包预览 */}
+      {showImportPreview && (
         <div className="space-y-2 border-b border-line bg-inset p-3">
           <div className="text-[11px] font-medium text-fg">
-            导入剧情预览 · {draft.messages.length} 条消息
+            {draft
+              ? `导入存档预览 · ${draft.messages.length} 条消息`
+              : '导入资产并新建存档'}
             {storyDrafts.length > 1 ? `（共 ${storyDrafts.length} 段）` : ''}
           </div>
+          {hasBundleAssets && (
+            <div className="space-y-1.5 rounded-lg border border-line bg-raised px-2.5 py-2 text-[11px] text-fg-muted">
+              <div>
+                随附资产：
+                {[
+                  parsedBundle.worldbooks.length > 0
+                    ? `${parsedBundle.worldbooks.length} 本世界书`
+                    : '',
+                  parsedBundle.characters.length > 0
+                    ? `${parsedBundle.characters.length} 个角色`
+                    : '',
+                  parsedBundle.personas && parsedBundle.personas.length > 0
+                    ? `${parsedBundle.personas.length} 个面具`
+                    : '',
+                  draft?.summaries?.length
+                    ? `${draft.summaries.length} 条摘要`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </div>
+              {draft && (
+                <label className="flex items-center gap-1.5 text-fg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={includeAttachedAssets}
+                    onChange={(e) => setIncludeAttachedAssets(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  一并导入随附的世界书与角色卡并自动绑定
+                </label>
+              )}
+            </div>
+          )}
           {storyDrafts.length > 1 && (
             <Select
               value={String(draftIndex)}
@@ -228,6 +327,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
             placeholder="存档名称"
             aria-label="导入存档名称"
           />
+          {(!includeAttachedAssets || !hasBundleAssets) && (
           <div className="grid grid-cols-2 gap-2">
             <Field label="主角">
               <Select
@@ -270,13 +370,20 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
               </Select>
             </Field>
           </div>
+          )}
           {importError && <Alert tone="danger">{importError}</Alert>}
           <div className="flex justify-end gap-1.5">
-            <Button size="xs" onClick={() => setStoryDrafts([])}>
+            <Button
+              size="xs"
+              onClick={() => {
+                setParsedBundle(null);
+                setStoryDrafts([]);
+              }}
+            >
               取消
             </Button>
             <Button size="xs" variant="primary" onClick={confirmStoryImport}>
-              导入并打开
+              {includeAttachedAssets && hasBundleAssets ? '一步导入整个存档' : '导入并打开'}
             </Button>
           </div>
         </div>

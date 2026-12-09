@@ -348,7 +348,8 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
 
   /* ── 编辑角色卡 ───────────────────────────────────────── */
   if (editing) {
-    const hasPortrait = editing.avatar.startsWith('data:');
+    const hasPortrait =
+      editing.avatar.startsWith('data:') || editing.avatar.startsWith('http');
     return (
       <form onSubmit={handleSave} className="space-y-3">
         <div className="flex items-center justify-between gap-2">
@@ -382,13 +383,19 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
 
         <div className="grid grid-cols-4 gap-2">
           <Field label="头像" className="col-span-1">
-            <Input
-              type="text"
-              value={hasPortrait ? '' : editing.avatar}
-              onChange={(e) => setEditing({ ...editing, avatar: e.target.value })}
-              placeholder={hasPortrait ? 'AI 画像' : '🌟'}
-              className="text-center text-base"
-            />
+            <div className="flex items-center gap-1.5">
+              <AvatarInline
+                value={editing.avatar || '🌟'}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-line bg-inset text-xl leading-none"
+              />
+              <Input
+                type="text"
+                value={hasPortrait ? '' : editing.avatar}
+                onChange={(e) => setEditing({ ...editing, avatar: e.target.value })}
+                placeholder={hasPortrait ? 'AI 画像' : '🌟'}
+                className="text-center text-base"
+              />
+            </div>
           </Field>
           <Field label="角色名称 *" className="col-span-3">
             <Input
@@ -539,41 +546,6 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           />
         </Field>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field
-            label="开局初始好感（0–100）"
-            hint="留空则按人际关系/人设自动推断（如世仇 5 / 恋人 82）"
-          >
-            <Input
-              type="number"
-              min={0}
-              max={100}
-              value={editing.initialAffection ?? ''}
-              onChange={(e) => {
-                const raw = e.target.value.trim();
-                setEditing({
-                  ...editing,
-                  initialAffection:
-                    raw === '' ? undefined : Math.max(0, Math.min(100, Math.round(Number(raw) || 0))),
-                });
-              }}
-              placeholder="留空自动推断（默认 30）"
-            />
-          </Field>
-          <Field label="开局初始心情" hint="留空则随关系与初始好感自动匹配">
-            <Input
-              value={editing.initialMood ?? ''}
-              onChange={(e) =>
-                setEditing({
-                  ...editing,
-                  initialMood: e.target.value || undefined,
-                })
-              }
-              placeholder="例如：敌视 / 戒备 / 温柔"
-            />
-          </Field>
-        </div>
-
         <Field
           label="开场白"
           action={
@@ -607,49 +579,91 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           />
         </Field>
 
-        <Field label="对话示例（可选，帮助固定文风）">
-          <Textarea
-            rows={3}
-            value={editing.exampleDialogue}
-            onChange={(e) => setEditing({ ...editing, exampleDialogue: e.target.value })}
-          />
-        </Field>
+        <details className="rounded-xl border border-line bg-inset/60 px-3 py-2.5">
+          <summary className="cursor-pointer select-none text-xs font-medium text-fg">
+            进阶设定（示例对话 / 系统追加 / 作者注释 / 初始好感 / BGM）
+          </summary>
+          <div className="mt-3 space-y-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                label="开局初始好感（0–100）"
+                hint="留空则按人际关系/人设自动推断（如世仇 5 / 恋人 82）"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={editing.initialAffection ?? ''}
+                  onChange={(e) => {
+                    const raw = e.target.value.trim();
+                    setEditing({
+                      ...editing,
+                      initialAffection:
+                        raw === '' ? undefined : Math.max(0, Math.min(100, Math.round(Number(raw) || 0))),
+                    });
+                  }}
+                  placeholder="留空自动推断（默认 30）"
+                />
+              </Field>
+              <Field label="开局初始心情" hint="留空则随关系与初始好感自动匹配">
+                <Input
+                  value={editing.initialMood ?? ''}
+                  onChange={(e) =>
+                    setEditing({
+                      ...editing,
+                      initialMood: e.target.value || undefined,
+                    })
+                  }
+                  placeholder="例如：敌视 / 戒备 / 温柔"
+                />
+              </Field>
+            </div>
 
-        <Field
-          label="系统提示追加（可选）"
-          hint="会拼在系统消息里，优先级高于普通设置。用来固定叙述视角、人称、禁忌内容；SillyTavern 卡里的 system_prompt 会自动填到这里。"
-        >
-          <Textarea
-            rows={3}
-            value={editing.systemPrompt || ''}
-            onChange={(e) => setEditing({ ...editing, systemPrompt: e.target.value })}
-            placeholder="例如：始终用第三人称限知视角叙述，不要替玩家决定行动。"
-          />
-        </Field>
+            <Field label="对话示例（可选，帮助固定文风）">
+              <Textarea
+                rows={3}
+                value={editing.exampleDialogue}
+                onChange={(e) => setEditing({ ...editing, exampleDialogue: e.target.value })}
+              />
+            </Field>
 
-        <Field
-          label="作者注释（可选，插在最近几轮里）"
-          hint="会被插到对话历史倒数第 4 条之前，越接近结尾越能压住文风漂移。写一句「保持冷硬短句，不要煽情」这类要求即可；SillyTavern 卡里的 post_history_instructions 会自动填到这里。"
-        >
-          <Textarea
-            rows={2}
-            value={editing.authorNote || ''}
-            onChange={(e) => setEditing({ ...editing, authorNote: e.target.value })}
-            placeholder="例如：保持克制的短句，不要描写心理活动。"
-          />
-        </Field>
+            <Field
+              label="系统提示追加（可选）"
+              hint="会拼在系统消息里，优先级高于普通设置。用来固定叙述视角、人称、禁忌内容；SillyTavern 卡里的 system_prompt 会自动填到这里。"
+            >
+              <Textarea
+                rows={3}
+                value={editing.systemPrompt || ''}
+                onChange={(e) => setEditing({ ...editing, systemPrompt: e.target.value })}
+                placeholder="例如：始终用第三人称限知视角叙述，不要替玩家决定行动。"
+              />
+            </Field>
 
-        <Field
-          label="专属背景音乐 URL（可选）"
-          hint="顶栏开启背景氛围音时优先播放此音频；留空则使用内置轻柔环境音。"
-        >
-          <Input
-            type="url"
-            value={editing.bgmUrl || ''}
-            onChange={(e) => setEditing({ ...editing, bgmUrl: e.target.value })}
-            placeholder="https://.../bgm.mp3"
-          />
-        </Field>
+            <Field
+              label="作者注释（可选，插在最近几轮里）"
+              hint="会被插到对话历史倒数第 4 条之前，越接近结尾越能压住文风漂移。写一句「保持冷硬短句，不要煽情」这类要求即可；SillyTavern 卡里的 post_history_instructions 会自动填到这里。"
+            >
+              <Textarea
+                rows={2}
+                value={editing.authorNote || ''}
+                onChange={(e) => setEditing({ ...editing, authorNote: e.target.value })}
+                placeholder="例如：保持克制的短句，不要描写心理活动。"
+              />
+            </Field>
+
+            <Field
+              label="专属背景音乐 URL（可选）"
+              hint="顶栏开启背景氛围音时优先播放此音频；留空则使用内置轻柔环境音。"
+            >
+              <Input
+                type="url"
+                value={editing.bgmUrl || ''}
+                onChange={(e) => setEditing({ ...editing, bgmUrl: e.target.value })}
+                placeholder="https://.../bgm.mp3"
+              />
+            </Field>
+          </div>
+        </details>
 
         {error && <Alert tone="danger">{error}</Alert>}
 
@@ -697,8 +711,13 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
             directLabel="重新构思"
             onClose={() => setPortrait(null)}
             onPick={(image) => {
+              const existing = characters.find((c) => c.id === editing.id);
+              if (existing) {
+                upsertCharacter({ ...existing, avatar: image.url });
+              }
               setEditing((prev) => (prev ? { ...prev, avatar: image.url } : prev));
               setPortrait(null);
+              setNotice(existing ? '已替换角色头像' : '已生成头像，点击「保存角色卡」后生效');
             }}
           />
         )}
@@ -789,7 +808,10 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        data-setting-anchor="char-toolbar"
+        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+      >
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           自定义角色性格、说话风格、初始场景与开场白；开启自动优化后会按新剧情微调角色卡
         </p>

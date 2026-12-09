@@ -1,5 +1,5 @@
 import type { ApiConfig, Character, OpenAIMessage } from '../types';
-import { requestChatCompletion } from './llmClient';
+import { requestChatCompletion } from './llmClient.ts';
 
 /**
  * 剧情人物（NPC）识别与登记

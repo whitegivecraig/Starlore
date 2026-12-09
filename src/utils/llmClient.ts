@@ -5,7 +5,7 @@ import {
   extractNonStreamText,
   parseStreamChunkByProtocol,
   resolveProtocol,
-} from './llmProtocols';
+} from './llmProtocols.ts';
 
 export interface StreamOptions {
   apiConfig: ApiConfig;

@@ -290,41 +290,57 @@ export const WorldbooksPanel: React.FC = () => {
                     placeholder="主触发关键词，逗号分隔；也可以写 /正则/i（例如：酒馆, /吧台|柜台/）"
                     className="py-1.5"
                   />
-                  <div className="flex items-center gap-1.5">
-                    <select
-                      value={entry.logicMode ?? 'and_any'}
-                      onChange={(e) =>
-                        updateEntry(entry.id, {
-                          logicMode: e.target.value as typeof entry.logicMode,
-                        })
-                      }
-                      aria-label="主次关键词逻辑门"
-                      className="rounded-lg border border-line bg-surface px-2 py-1 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
-                    >
-                      <option value="and_any">AND ANY（含任一）</option>
-                      <option value="and_all">AND ALL（全含）</option>
-                      <option value="not_any">NOT ANY（不含任一）</option>
-                      <option value="not_all">NOT ALL（不全含）</option>
-                    </select>
-                    <Input
-                      type="text"
-                      value={(entry.secondaryKeywords ?? []).join(', ')}
-                      onChange={(e) =>
-                        updateEntry(entry.id, {
-                          secondaryKeywords: e.target.value
-                            .split(/[,，]/)
-                            .map((s) => s.trim())
-                            .filter(Boolean),
-                        })
-                      }
-                      placeholder="次要关键词（可选，配合左侧逻辑门）"
-                      className="flex-1 py-1 text-xs"
-                    />
-                  </div>
                 </div>
               )}
 
-              <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[11px] text-fg-muted">
+              <Textarea
+                rows={2}
+                value={entry.content}
+                onChange={(e) => updateEntry(entry.id, { content: e.target.value })}
+                placeholder="当关键词出现时，自动注入给 AI 的背景设定..."
+                className="py-1.5"
+              />
+
+              <details className="rounded-lg border border-line bg-inset/60 px-2.5 py-1.5">
+                <summary className="cursor-pointer select-none text-[11px] text-fg-muted hover:text-fg">
+                  高级触发规则（逻辑门 / 扫描深度 / 时序 / @D 深度）
+                </summary>
+                <div className="mt-2 space-y-2">
+                  {!entry.alwaysActive && (
+                    <div className="flex items-center gap-1.5">
+                      <select
+                        value={entry.logicMode ?? 'and_any'}
+                        onChange={(e) =>
+                          updateEntry(entry.id, {
+                            logicMode: e.target.value as typeof entry.logicMode,
+                          })
+                        }
+                        aria-label="主次关键词逻辑门"
+                        className="rounded-lg border border-line bg-surface px-2 py-1 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                      >
+                        <option value="and_any">AND ANY（含任一）</option>
+                        <option value="and_all">AND ALL（全含）</option>
+                        <option value="not_any">NOT ANY（不含任一）</option>
+                        <option value="not_all">NOT ALL（不全含）</option>
+                      </select>
+                      <Input
+                        type="text"
+                        value={(entry.secondaryKeywords ?? []).join(', ')}
+                        onChange={(e) =>
+                          updateEntry(entry.id, {
+                            secondaryKeywords: e.target.value
+                              .split(/[,，]/)
+                              .map((s) => s.trim())
+                              .filter(Boolean),
+                          })
+                        }
+                        placeholder="次要关键词（可选，配合左侧逻辑门）"
+                        className="flex-1 py-1 text-xs"
+                      />
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2 text-[11px] text-fg-muted">
                 {!entry.alwaysActive && (
                   <label className="flex items-center gap-1" title="关键词按正则解释，可写 /pattern/flags">
                     <input
@@ -471,15 +487,9 @@ export const WorldbooksPanel: React.FC = () => {
                     </select>
                   </>
                 )}
-              </div>
-
-              <Textarea
-                rows={2}
-                value={entry.content}
-                onChange={(e) => updateEntry(entry.id, { content: e.target.value })}
-                placeholder="当关键词出现时，自动注入给 AI 的背景设定..."
-                className="py-1.5"
-              />
+                  </div>
+                </div>
+              </details>
             </div>
             );
           })}
@@ -499,7 +509,10 @@ export const WorldbooksPanel: React.FC = () => {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div
+        data-setting-anchor="wb-toolbar"
+        className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
+      >
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           支持全局世界观总纲 + 关键词动态触发条目（Lorebook）
         </p>

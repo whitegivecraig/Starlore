@@ -1,12 +1,14 @@
-import { normalizePlotPlan } from './plotPlan';
-import { normalizeSummary } from './sessionMemory';
-import { isPngBytes, parsePngCard, parseTavernCardJson, type ImportedCharacter } from './cardImport';
+import { normalizePlotPlan } from './plotPlan.ts';
+import { normalizeSummary } from './sessionMemory.ts';
+import { isPngBytes, parsePngCard, parseTavernCardJson, type ImportedCharacter } from './cardImport.ts';
 import type {
   CardRefineMeta,
   Character,
   ChatMessage,
+  ChatSession,
   PlotPlan,
   SessionSummary,
+  UserPersona,
   Worldbook,
   WorldbookEntry,
 } from '../types';
@@ -25,9 +27,14 @@ import type {
 export interface StoryDraft {
   title: string;
   messages: ChatMessage[];
-  /** 从文件里读到的角色/世界书名字，仅作为 UI 默认选择建议 */
+  /** 从文件里读到的角色/世界书/配角/面具名字，仅作为 UI 默认选择与整包自动绑定建议 */
   sourceCharacterName?: string;
   sourceWorldbookName?: string;
+  sourceCastNames?: string[];
+  sourcePersonaName?: string;
+  sceneMode?: 'multi' | 'solo';
+  trackAffection?: boolean;
+  variables?: Record<string, string | number>;
   /** 整包备份里存档自带的剧情玩法，导入时一并带过来 */
   plot?: PlotPlan;
   /** 存档自带的长期摘要，导入时重新分配 id 并指向新存档 */
@@ -38,6 +45,7 @@ export interface ParsedImport {
   characters: ImportedCharacter[];
   worldbooks: Worldbook[];
   stories: StoryDraft[];
+  personas?: UserPersona[];
   warnings: string[];
 }
 
@@ -174,6 +182,8 @@ function normalizeStory(
   lookup?: {
     characters?: { id: string; name: string }[];
     worldbooks?: { id: string; name: string }[];
+    personas?: { id: string; name: string }[];
+    summariesBySessionId?: Map<string, SessionSummary[]>;
   }
 ): StoryDraft | null {
   if (!Array.isArray(raw.messages)) return null;
@@ -181,21 +191,54 @@ function normalizeStory(
     .map(normalizeMessage)
     .filter((m): m is ChatMessage => !!m);
   if (messages.length === 0) return null;
+  const sessionId = str(raw.id);
   const characterId = str(raw.characterId);
   const worldbookId = str(raw.worldbookId);
+  const personaId = str(raw.personaId);
+  const castIds = strArray(raw.castIds);
+  const sourceCastNames = castIds
+    .map((cid) => lookup?.characters?.find((c) => c.id === cid)?.name)
+    .filter((n): n is string => !!n);
+
+  let variables: Record<string, string | number> | undefined;
+  const rawVars = asRecord(raw.variables);
+  if (rawVars) {
+    const cleanVars: Record<string, string | number> = {};
+    for (const [k, v] of Object.entries(rawVars)) {
+      if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) {
+        cleanVars[k] = v;
+      }
+    }
+    if (Object.keys(cleanVars).length > 0) variables = cleanVars;
+  }
+
+  const inlineSummaries = Array.isArray(raw.summaries)
+    ? raw.summaries
+        .map((s) => normalizeSummary(s as Partial<SessionSummary>))
+        .filter((s): s is SessionSummary => !!s)
+    : [];
+  const linkedSummaries =
+    sessionId && lookup?.summariesBySessionId?.get(sessionId)
+      ? lookup.summariesBySessionId.get(sessionId)!
+      : [];
+  const mergedSummaries = inlineSummaries.length > 0 ? inlineSummaries : linkedSummaries;
+
   return {
     title: str(raw.title).trim() || filename || '导入剧情',
     messages,
     sourceCharacterName: lookup?.characters?.find((c) => c.id === characterId)?.name,
     sourceWorldbookName: lookup?.worldbooks?.find((w) => w.id === worldbookId)?.name,
-    ...(raw.plot ? { plot: normalizePlotPlan(raw.plot as Partial<PlotPlan>) } : {}),
-    ...(Array.isArray(raw.summaries)
-      ? {
-          summaries: raw.summaries
-            .map((s) => normalizeSummary(s as Partial<SessionSummary>))
-            .filter((s): s is SessionSummary => !!s),
-        }
+    ...(sourceCastNames.length > 0 ? { sourceCastNames } : {}),
+    ...(personaId
+      ? { sourcePersonaName: lookup?.personas?.find((p) => p.id === personaId)?.name }
       : {}),
+    ...(raw.sceneMode === 'multi' || raw.sceneMode === 'solo'
+      ? { sceneMode: raw.sceneMode }
+      : {}),
+    ...(typeof raw.trackAffection === 'boolean' ? { trackAffection: raw.trackAffection } : {}),
+    ...(variables ? { variables } : {}),
+    ...(raw.plot ? { plot: normalizePlotPlan(raw.plot as Partial<PlotPlan>) } : {}),
+    ...(mergedSummaries.length > 0 ? { summaries: mergedSummaries } : {}),
   };
 }
 
@@ -281,17 +324,19 @@ function collectRecords(value: unknown): unknown[] {
   if (Array.isArray(value)) return value;
   const record = asRecord(value);
   if (!record) return [];
-  // 整包备份：每个分类各取各的
+  // 整包备份或单存档整包：每个分类各取各的
   if (
     'characters' in record ||
     'worldbooks' in record ||
     'sessions' in record ||
+    'session' in record ||
     'personas' in record
   ) {
     return [
       ...(Array.isArray(record.characters) ? record.characters : []),
       ...(Array.isArray(record.worldbooks) ? record.worldbooks : []),
       ...(Array.isArray(record.sessions) ? record.sessions : []),
+      ...(asRecord(record.session) ? [record.session] : []),
     ];
   }
   return [value];
@@ -337,6 +382,37 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
   const backupWorldbooks = Array.isArray(root?.worldbooks)
     ? root.worldbooks.map(asRecord).filter((r): r is Record<string, unknown> => !!r)
     : [];
+  const backupPersonas = Array.isArray(root?.personas)
+    ? root.personas.map(asRecord).filter((r): r is Record<string, unknown> => !!r)
+    : [];
+  const summariesBySessionId = new Map<string, SessionSummary[]>();
+  if (Array.isArray(root?.summaries)) {
+    for (const s of root.summaries) {
+      const rec = asRecord(s);
+      if (!rec) continue;
+      const norm = normalizeSummary(rec as Partial<SessionSummary>);
+      if (norm && norm.sessionId) {
+        const list = summariesBySessionId.get(norm.sessionId) ?? [];
+        list.push(norm);
+        summariesBySessionId.set(norm.sessionId, list);
+      }
+    }
+  }
+  if (backupPersonas.length > 0) {
+    result.personas = backupPersonas
+      .map((p): UserPersona | null => {
+        const name = str(p.name).trim();
+        if (!name) return null;
+        return {
+          id: makeId('persona'),
+          name,
+          avatar: str(p.avatar, '🧭') || '🧭',
+          description: str(p.description),
+          aiNotes: str(p.aiNotes).trim() || undefined,
+        };
+      })
+      .filter((p): p is UserPersona => !!p);
+  }
   const lookup = {
     characters: backupCharacters
       .map((r) => ({ id: str(r.id), name: str(r.name) }))
@@ -344,6 +420,10 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
     worldbooks: backupWorldbooks
       .map((r) => ({ id: str(r.id), name: str(r.name) }))
       .filter((w) => w.id && w.name),
+    personas: backupPersonas
+      .map((r) => ({ id: str(r.id), name: str(r.name) }))
+      .filter((p) => p.id && p.name),
+    summariesBySessionId,
   };
 
   for (const item of records) {
@@ -419,4 +499,46 @@ export function pickImportCategory(parsed: ParsedImport, kind: 'character' | 'wo
 /** 给会话标题用：去掉文件名后缀和路径 */
 export function importBaseName(filename: string): string {
   return filename.replace(/^.*[\\/]/, '').replace(/\.[^.]+$/, '').trim();
+}
+
+/**
+ * 导出单个完整存档包（JSON）：
+ * 打包当前剧情、主角与登场配角、关联世界书、用到的面具、长期摘要与 MVU 变量（不含 API Key）。
+ * 接收方在「剧情存档与分支」里一次导入即可直接开玩，无需分步导入。
+ */
+export function exportSessionBundleJson(params: {
+  session: ChatSession;
+  characters: Character[];
+  worldbooks: Worldbook[];
+  personas: UserPersona[];
+  summaries: SessionSummary[];
+}): string {
+  const { session, characters, worldbooks, personas, summaries } = params;
+  const charIds = new Set<string>([session.characterId, ...(session.castIds ?? [])]);
+  const relatedChars = characters.filter((c) => charIds.has(c.id));
+  const mainChar = relatedChars.find((c) => c.id === session.characterId);
+
+  const wbId = session.worldbookId ?? mainChar?.worldbookId;
+  const relatedWorldbooks = wbId ? worldbooks.filter((w) => w.id === wbId) : [];
+
+  const personaIds = new Set<string>([session.personaId]);
+  for (const m of session.messages) {
+    if (m.personaId) personaIds.add(m.personaId);
+  }
+  const relatedPersonas = personas.filter((p) => personaIds.has(p.id));
+  const relatedSummaries = summaries.filter((s) => s.sessionId === session.id);
+
+  return JSON.stringify(
+    {
+      format: 'starlore-session-bundle-v1',
+      exportedAt: Date.now(),
+      session,
+      characters: relatedChars,
+      worldbooks: relatedWorldbooks,
+      personas: relatedPersonas,
+      summaries: relatedSummaries,
+    },
+    null,
+    2
+  );
 }

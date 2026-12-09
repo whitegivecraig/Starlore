@@ -1,9 +1,11 @@
-import type { ChatMessage, ChatSession, MessageImage } from '../../types';
-import type { StoryDraft } from '../../utils/importAssets';
+import type { ChatMessage, ChatSession, MessageImage, UserPersona } from '../../types';
+import type { ParsedImport, StoryDraft } from '../../utils/importAssets';
 import { uid } from '../../utils/id';
 import { normalizePlotPlan } from '../../utils/plotPlan';
 import { buildInitialSession, numOrNow } from '../stateNormalizer';
 import type { PendingDelete, PersistedState } from '../useAppStore';
+import { importCharactersInState } from './characterActions';
+import { importWorldbooksInState } from './worldbookActions';
 
 export function createSessionInState(
   prev: PersistedState,
@@ -396,7 +398,7 @@ export function restorePendingDeleteInState(
 export function importStoryInState(
   prev: PersistedState,
   draft: StoryDraft,
-  links: { characterId: string; personaId: string; worldbookId?: string }
+  links: { characterId: string; personaId: string; worldbookId?: string; castIds?: string[] }
 ): { state: PersistedState; result: ChatSession } {
   const character =
     prev.characters.find((c) => c.id === links.characterId) || prev.characters[0];
@@ -428,7 +430,12 @@ export function importStoryInState(
     characterId: character?.id || links.characterId,
     personaId: persona?.id || links.personaId,
     worldbookId: links.worldbookId,
-    castIds: [],
+    castIds: links.castIds ?? [],
+    ...(draft.sceneMode ? { sceneMode: draft.sceneMode } : {}),
+    ...(typeof draft.trackAffection === 'boolean'
+      ? { trackAffection: draft.trackAffection }
+      : {}),
+    ...(draft.variables ? { variables: { ...draft.variables } } : {}),
     plot: draft.plot ? normalizePlotPlan(draft.plot) : undefined,
     messages,
     updatedAt: now,
@@ -447,5 +454,154 @@ export function importStoryInState(
       activeSessionId: session.id,
     },
     result: session,
+  };
+}
+
+/**
+ * 一步整包导入整个存档（世界书 + 角色/配角 + 面具 + 剧情 + 摘要 + 变量），
+ * 自动完成关联绑定，无需分步去各面板逐个导入。
+ */
+export function importSessionBundleInState(
+  prev: PersistedState,
+  params: {
+    parsed: ParsedImport;
+    storyIndex?: number;
+    titleOverride?: string;
+    fallbackCharacterId?: string;
+    fallbackPersonaId?: string;
+    fallbackWorldbookId?: string;
+  }
+): {
+  state: PersistedState;
+  result: {
+    session: ChatSession;
+    worldbooksAdded: number;
+    charactersAdded: number;
+    personasAdded: number;
+  };
+} {
+  const { parsed } = params;
+  let next = prev;
+
+  // 1. 导入随附世界书（记录原书名 -> 新 id）
+  const wbIdByOrigName = new Map<string, string>();
+  let worldbooksAdded = 0;
+  if (parsed.worldbooks.length > 0) {
+    const wbRes = importWorldbooksInState(next, parsed.worldbooks);
+    next = wbRes.state;
+    worldbooksAdded = wbRes.result.added;
+    for (let i = 0; i < wbRes.result.added; i += 1) {
+      const origName = parsed.worldbooks[i]?.name.trim();
+      const createdWb = next.worldbooks[i];
+      if (origName && createdWb) wbIdByOrigName.set(origName, createdWb.id);
+    }
+  }
+
+  // 2. 导入随附角色（含酒馆卡内嵌世界书；若角色未带书而包里有书，自动关联）
+  const charIdByOrigName = new Map<string, string>();
+  let charactersAdded = 0;
+  if (parsed.characters.length > 0) {
+    const charRes = importCharactersInState(next, parsed.characters);
+    next = charRes.state;
+    charactersAdded = charRes.result.added;
+    worldbooksAdded += charRes.result.worldbooks;
+    for (let i = 0; i < charRes.result.added; i += 1) {
+      const origName = parsed.characters[i]?.name.trim();
+      const createdChar = next.characters[i];
+      if (origName && createdChar) charIdByOrigName.set(origName, createdChar.id);
+    }
+  }
+
+  // 3. 合并随附面具（同名直接复用）
+  let personasAdded = 0;
+  const personaIdByOrigName = new Map<string, string>();
+  for (const p of next.personas) {
+    if (p.name.trim()) personaIdByOrigName.set(p.name.trim(), p.id);
+  }
+  if (parsed.personas && parsed.personas.length > 0) {
+    const newPersonas: UserPersona[] = [];
+    for (const p of parsed.personas) {
+      const name = p.name.trim();
+      if (!name || personaIdByOrigName.has(name)) continue;
+      const created: UserPersona = { ...p, id: uid('persona'), name };
+      newPersonas.push(created);
+      personaIdByOrigName.set(name, created.id);
+      personasAdded += 1;
+    }
+    if (newPersonas.length > 0) {
+      next = { ...next, personas: [...next.personas, ...newPersonas] };
+    }
+  }
+
+  // 4. 导入剧情或基于刚导入的角色开新档
+  const draft = parsed.stories[params.storyIndex ?? 0];
+  const fallbackCharId = params.fallbackCharacterId || next.characters[0]?.id || '';
+  const fallbackPersonaId = params.fallbackPersonaId || next.personas[0]?.id || '';
+
+  if (!draft) {
+    const firstImportedChar = charactersAdded > 0 ? next.characters[0] : undefined;
+    const pickedCharId = firstImportedChar?.id || fallbackCharId;
+    const pickedWbId =
+      firstImportedChar?.worldbookId ||
+      (worldbooksAdded > 0 ? next.worldbooks[0]?.id : params.fallbackWorldbookId);
+    const created = createSessionInState(next, {
+      characterId: pickedCharId,
+      personaId: fallbackPersonaId,
+      worldbookId: pickedWbId,
+      title: params.titleOverride?.trim() || undefined,
+    });
+    return {
+      state: created.state,
+      result: {
+        session: created.result,
+        worldbooksAdded,
+        charactersAdded,
+        personasAdded,
+      },
+    };
+  }
+
+  const charId =
+    (draft.sourceCharacterName ? charIdByOrigName.get(draft.sourceCharacterName.trim()) : undefined) ||
+    (charactersAdded > 0 ? next.characters[0]?.id : undefined) ||
+    fallbackCharId;
+
+  const pickedChar = next.characters.find((c) => c.id === charId);
+  const worldbookId =
+    (draft.sourceWorldbookName ? wbIdByOrigName.get(draft.sourceWorldbookName.trim()) : undefined) ||
+    pickedChar?.worldbookId ||
+    (worldbooksAdded > 0 ? next.worldbooks[0]?.id : undefined) ||
+    params.fallbackWorldbookId;
+
+  const personaId =
+    (draft.sourcePersonaName ? personaIdByOrigName.get(draft.sourcePersonaName.trim()) : undefined) ||
+    fallbackPersonaId;
+
+  const castIds = (draft.sourceCastNames ?? [])
+    .map((name) => charIdByOrigName.get(name.trim()))
+    .filter((id): id is string => !!id && id !== charId);
+
+  const storyRes = importStoryInState(
+    next,
+    {
+      ...draft,
+      title: params.titleOverride?.trim() || draft.title,
+    },
+    {
+      characterId: charId,
+      personaId,
+      worldbookId,
+      castIds,
+    }
+  );
+
+  return {
+    state: storyRes.state,
+    result: {
+      session: storyRes.result,
+      worldbooksAdded,
+      charactersAdded,
+      personasAdded,
+    },
   };
 }
