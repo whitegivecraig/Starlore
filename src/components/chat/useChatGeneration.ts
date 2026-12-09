@@ -15,6 +15,7 @@ import {
 import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers } from '../../utils/npcCast';
 import { parsePlotProgress, stripPlotProgress } from '../../utils/plotPlan';
 import { extractVariableUpdates, stripStreamingVariableTags } from '../../utils/macroEngine';
+import { retrieveHybridHistory } from '../../utils/hybridMemory';
 import {
   latestSummaryOf,
   localMemoryText,
@@ -324,6 +325,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       responder: opts?.responder ?? mainResponder,
     });
 
+    const windowSize = Math.max(4, apiConfig.contextWindow || 16);
+    const approxOmitted = Math.max(0, historyForPrompt.length - windowSize);
+    const precomputedRagHits =
+      apiConfig.enableRag !== false && approxOmitted > 0
+        ? await retrieveHybridHistory({
+            sessionId: activeSession.id,
+            allMessages: historyForPrompt,
+            omittedCount: approxOmitted,
+            queryMessages: historyForPrompt.slice(-3).map((m) => ({
+              role: m.role,
+              content: m.content,
+            })),
+            apiConfig,
+          })
+        : undefined;
+
     const {
       messages,
       matchedEntries: hits,
@@ -343,6 +360,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       localMemory,
       worldMemory,
       variables: activeSession.variables,
+      precomputedRagHits,
       trackAffection: activeSession.trackAffection,
     });
     setOmittedBySession((prev) =>

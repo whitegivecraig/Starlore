@@ -276,6 +276,12 @@ export interface ApiConfig {
   enableRag?: boolean;
   /** RAG 检索条数（默认 3） */
   ragTopK?: number;
+  /** 可选向量 Embedding 接口地址（留空则沿用主接口地址，例如 http://127.0.0.1:11434/v1） */
+  embeddingBaseUrl?: string;
+  /** 可选 Embedding API Key（留空则复用主接口 apiKey） */
+  embeddingApiKey?: string;
+  /** 可选 Embedding 模型名（如 bge-m3 / nomic-embed-text；留空仅用本地 FTS5/BM25） */
+  embeddingModel?: string;
   systemDirective: string;
 }
 

@@ -1,0 +1,309 @@
+import type { ApiConfig, ChatMessage, OpenAIMessage } from '../types';
+import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+
+interface TauriInternals {
+  invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
+}
+
+interface MemorySearchHit {
+  msgIndex: number;
+  msgId: string;
+  role: string;
+  content: string;
+  score: number;
+}
+
+interface MemoryEmbeddingRow {
+  msgIndex: number;
+  msgId: string;
+  role: string;
+  content: string;
+  embedding: number[];
+}
+
+export interface MemoryDbStats {
+  indexedCount: number;
+  embeddedCount: number;
+  dbSizeBytes: number;
+}
+
+const indexedLenCache = new Map<string, number>();
+const webEmbeddingCache = new Map<string, number[]>();
+
+function getTauriInvoke(): TauriInternals['invoke'] | null {
+  if (typeof window === 'undefined') return null;
+  const internals = (window as unknown as { __TAURI_INTERNALS__?: TauriInternals })
+    .__TAURI_INTERNALS__;
+  return typeof internals?.invoke === 'function' ? internals.invoke : null;
+}
+
+export function isNativeMemoryDbAvailable(): boolean {
+  return getTauriInvoke() !== null;
+}
+
+export async function getMemoryDbStats(sessionId: string): Promise<MemoryDbStats | null> {
+  const invoke = getTauriInvoke();
+  if (!invoke || !sessionId) return null;
+  try {
+    return await invoke<MemoryDbStats>('memory_stats', { sessionId });
+  } catch {
+    return null;
+  }
+}
+
+export function cosineSimilarity(a: number[], b: number[]): number {
+  const len = Math.min(a.length, b.length);
+  if (len === 0) return 0;
+  let dot = 0;
+  let normA = 0;
+  let normB = 0;
+  for (let i = 0; i < len; i += 1) {
+    dot += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  const denom = Math.sqrt(normA) * Math.sqrt(normB);
+  return denom > 0 ? dot / denom : 0;
+}
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, '');
+}
+
+export async function fetchEmbeddings(params: {
+  baseUrl: string;
+  apiKey?: string;
+  model: string;
+  inputs: string[];
+}): Promise<number[][] | null> {
+  const base = normalizeBaseUrl(params.baseUrl);
+  const model = params.model.trim();
+  if (!base || !model || params.inputs.length === 0) return null;
+
+  const endpoint = base.endsWith('/embeddings') ? base : `${base}/embeddings`;
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (params.apiKey?.trim()) {
+    headers.Authorization = `Bearer ${params.apiKey.trim()}`;
+  }
+
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), 8000);
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ model, input: params.inputs }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      data?: Array<{ index?: number; embedding?: number[] }>;
+    };
+    if (!Array.isArray(data.data)) return null;
+    const sorted = [...data.data].sort((x, y) => (x.index ?? 0) - (y.index ?? 0));
+    const vecs = sorted.map((d) => (Array.isArray(d.embedding) ? d.embedding : []));
+    return vecs.length === params.inputs.length ? vecs : null;
+  } catch {
+    return null;
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+function snippetPreview(text: string): string {
+  const clean = text.replace(/\s+/g, ' ').trim();
+  return clean.length <= 220 ? clean : `${clean.slice(0, 220)}…`;
+}
+
+/**
+ * 混合历史记忆召回：
+ * 1. Tauri 端：增量写入 SQLite FTS5（memory.db）并用中文双字倒排索引毫秒级检索；
+ * 2. Web 端：沿用纯前端 BM25 检索；
+ * 3. 若用户配置了可选 Embedding 模型，则对候选与近期历史做向量语义重排/补充召回。
+ */
+export async function retrieveHybridHistory(params: {
+  sessionId: string;
+  allMessages: ChatMessage[];
+  omittedCount: number;
+  queryMessages: OpenAIMessage[];
+  apiConfig: ApiConfig;
+  topK?: number;
+}): Promise<RagSnippet[]> {
+  const { sessionId, allMessages, omittedCount, queryMessages, apiConfig } = params;
+  const topK = params.topK ?? apiConfig.ragTopK ?? 3;
+  if (omittedCount <= 0 || topK <= 0 || apiConfig.enableRag === false) return [];
+
+  const queryText = queryMessages
+    .slice(-3)
+    .map((m) => m.content)
+    .join('\n')
+    .trim();
+  if (!queryText) return [];
+
+  const invoke = getTauriInvoke();
+  let candidates: Array<{ msgIndex: number; role: 'user' | 'assistant'; content: string; score: number }> = [];
+
+  if (invoke && sessionId) {
+    try {
+      const prevLen = indexedLenCache.get(sessionId) ?? -1;
+      if (prevLen !== allMessages.length) {
+        const start = prevLen > 0 && allMessages.length > prevLen ? prevLen : 0;
+        const delta = allMessages.slice(start).map((m, idx) => ({
+          msgIndex: start + idx,
+          msgId: m.id,
+          role: m.role,
+          content: m.content,
+        }));
+        await invoke<number>('memory_index_session', {
+          sessionId,
+          messages: delta,
+        });
+        indexedLenCache.set(sessionId, allMessages.length);
+      }
+
+      const hits = await invoke<MemorySearchHit[]>('memory_search_fts', {
+        sessionId,
+        query: queryText,
+        maxMsgIndex: omittedCount,
+        limit: topK * 4,
+      });
+      candidates = hits.map((h) => ({
+        msgIndex: h.msgIndex,
+        role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
+        content: h.content,
+        score: h.score,
+      }));
+    } catch {
+      candidates = [];
+    }
+  }
+
+  if (candidates.length === 0) {
+    const omittedOpenAI: OpenAIMessage[] = allMessages
+      .slice(0, omittedCount)
+      .map((m) => ({ role: m.role, content: m.content }));
+    const bm25Hits = retrieveRelevantHistory(omittedOpenAI, queryMessages, topK * 3);
+    candidates = bm25Hits.map((h) => ({
+      msgIndex: h.index,
+      role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
+      content: allMessages[h.index]?.content ?? h.content,
+      score: h.score,
+    }));
+  }
+
+  // 可选 Embedding 语义重排 + 跨同义词召回
+  const embModel = apiConfig.embeddingModel?.trim();
+  const embBase = (apiConfig.embeddingBaseUrl?.trim() || apiConfig.baseUrl || '').trim();
+  if (embModel && embBase) {
+    const embKey = apiConfig.embeddingApiKey?.trim() || apiConfig.apiKey;
+    const queryVecs = await fetchEmbeddings({
+      baseUrl: embBase,
+      apiKey: embKey,
+      model: embModel,
+      inputs: [queryText.slice(0, 1200)],
+    });
+    const queryVec = queryVecs?.[0];
+    if (queryVec && queryVec.length > 0) {
+      const vecMap = new Map<number, number[]>();
+
+      if (invoke && sessionId) {
+        try {
+          const cached = await invoke<MemoryEmbeddingRow[]>('memory_get_embeddings', {
+            sessionId,
+            maxMsgIndex: omittedCount,
+            limit: 120,
+          });
+          for (const row of cached) {
+            vecMap.set(row.msgIndex, row.embedding);
+            if (!candidates.some((c) => c.msgIndex === row.msgIndex)) {
+              candidates.push({
+                msgIndex: row.msgIndex,
+                role: row.role === 'user' ? 'user' : 'assistant',
+                content: row.content,
+                score: 0,
+              });
+            }
+          }
+        } catch {
+          /* ignore */
+        }
+      }
+
+      // 为尚未缓存向量的候选/最新被裁剪消息补算向量（单次最多 12 条，防止卡顿）
+      const recentOmittedStart = Math.max(0, omittedCount - 8);
+      for (let idx = recentOmittedStart; idx < omittedCount; idx += 1) {
+        if (!candidates.some((c) => c.msgIndex === idx)) {
+          const msg = allMessages[idx];
+          if (msg && msg.content.trim().length > 8) {
+            candidates.push({
+              msgIndex: idx,
+              role: msg.role === 'user' ? ('user' as const) : ('assistant' as const),
+              content: msg.content,
+              score: 0,
+            });
+          }
+        }
+      }
+
+      const missing = candidates
+        .filter((c) => {
+          if (vecMap.has(c.msgIndex)) return false;
+          const webKey = `${sessionId}:${c.msgIndex}`;
+          const cached = webEmbeddingCache.get(webKey);
+          if (cached) {
+            vecMap.set(c.msgIndex, cached);
+            return false;
+          }
+          return c.content.trim().length > 0;
+        })
+        .slice(0, 12);
+
+      if (missing.length > 0) {
+        const vecs = await fetchEmbeddings({
+          baseUrl: embBase,
+          apiKey: embKey,
+          model: embModel,
+          inputs: missing.map((m) => m.content.slice(0, 800)),
+        });
+        if (vecs) {
+          const toPut: Array<{ msgIndex: number; embedding: number[] }> = [];
+          missing.forEach((m, i) => {
+            const v = vecs[i];
+            if (v && v.length > 0) {
+              vecMap.set(m.msgIndex, v);
+              webEmbeddingCache.set(`${sessionId}:${m.msgIndex}`, v);
+              toPut.push({ msgIndex: m.msgIndex, embedding: v });
+            }
+          });
+          if (invoke && sessionId && toPut.length > 0) {
+            void invoke('memory_put_embeddings', { sessionId, items: toPut });
+          }
+        }
+      }
+
+      // 归一化并融合词法得分 + 语义余弦相似度
+      const maxLex = Math.max(1e-6, ...candidates.map((c) => c.score));
+      candidates = candidates.map((c) => {
+        const vec = vecMap.get(c.msgIndex);
+        const sem = vec ? Math.max(0, cosineSimilarity(queryVec, vec)) : 0;
+        const lexNorm = c.score > 0 ? c.score / maxLex : 0;
+        return {
+          ...c,
+          score: lexNorm * 0.35 + sem * 0.65,
+        };
+      });
+    }
+  }
+
+  return candidates
+    .filter((c) => c.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, topK)
+    .sort((a, b) => a.msgIndex - b.msgIndex)
+    .map((c) => ({
+      index: c.msgIndex,
+      role: c.role,
+      content: snippetPreview(c.content),
+      score: c.score,
+    }));
+}

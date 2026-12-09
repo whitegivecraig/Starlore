@@ -11,7 +11,7 @@ import { normalizePlotPlan } from './plotPlan';
 import { buildAffectionPrompt } from './affection';
 import { replaceMacros, type VariableMap } from './macroEngine';
 import { normalizePromptBlocks, type BuiltinPromptKey } from './promptPreset';
-import { retrieveRelevantHistory } from './ragMemory';
+import { retrieveRelevantHistory, type RagSnippet } from './ragMemory';
 import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch';
 
 export { matchWorldbookEntries };
@@ -117,6 +117,8 @@ export function buildPromptMessages(params: {
   worldMemory?: string;
   /** 当前存档的 MVU 变量表（用于 {{getvar::...}} 等宏替换） */
   variables?: VariableMap;
+  /** 若外层已异步通过 SQLite FTS5 / Embedding 召回，直接复用，避免主线程重扫 */
+  precomputedRagHits?: RagSnippet[];
   /** 是否在提示词中注入好感度与情绪追踪引导（默认开启） */
   trackAffection?: boolean;
 }): BuiltPromptResult {
@@ -333,7 +335,9 @@ export function buildPromptMessages(params: {
     );
   }
   if (apiConfig.enableRag !== false && omittedHistory.length > 0) {
-    const ragHits = retrieveRelevantHistory(omittedHistory, trimmedHistory, apiConfig.ragTopK ?? 3);
+    const ragHits =
+      params.precomputedRagHits ??
+      retrieveRelevantHistory(omittedHistory, trimmedHistory, apiConfig.ragTopK ?? 3);
     if (ragHits.length > 0) {
       sections.memory.push(
         `【相关历史记忆检索（RAG）】\n` +

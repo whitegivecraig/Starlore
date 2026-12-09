@@ -1,14 +1,20 @@
-import React, { useState } from 'react';
-import { Brain, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Brain, Database, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { SessionSummary } from '../../types';
+import {
+  fetchEmbeddings,
+  getMemoryDbStats,
+  isNativeMemoryDbAvailable,
+  type MemoryDbStats,
+} from '../../utils/hybridMemory';
 import {
   latestSummaryOf,
   pendingSummaryStats,
   resolvedWorldbookId,
   summarizeSession,
 } from '../../utils/sessionMemory';
-import { Alert, Button, Field, IconButton, Switch, Textarea } from '../ui';
+import { Alert, Badge, Button, Field, IconButton, Input, Switch, Textarea } from '../ui';
 
 /**
  * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。
@@ -34,6 +40,22 @@ export const MemoryPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [dbStats, setDbStats] = useState<MemoryDbStats | null>(null);
+  const [embTesting, setEmbTesting] = useState(false);
+  const [embTestMsg, setEmbTestMsg] = useState<string | null>(null);
+
+  const hasNativeDb = isNativeMemoryDbAvailable();
+
+  useEffect(() => {
+    let alive = true;
+    if (!hasNativeDb) return;
+    void getMemoryDbStats(activeSession.id).then((st) => {
+      if (alive) setDbStats(st);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeSession.id, hasNativeDb]);
 
   const stats = pendingSummaryStats(activeSession, summaries);
   const own = summaries
@@ -317,6 +339,77 @@ export const MemoryPanel: React.FC = () => {
             </div>
           </>
         )}
+      </section>
+
+      <section className="space-y-2.5 rounded-xl border border-line bg-raised p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 text-xs font-medium text-fg">
+            <Database className="h-3.5 w-3.5 text-accent" />
+            记忆召回数据库（FTS5 + 可选语义向量）
+          </div>
+          <Badge tone={hasNativeDb ? 'success' : 'neutral'}>
+            {hasNativeDb
+              ? `SQLite FTS5 · 已索引 ${dbStats?.indexedCount ?? 0} 条 / 向量 ${dbStats?.embeddedCount ?? 0} 条`
+              : 'Web 轻量 BM25 模式'}
+          </Badge>
+        </div>
+        <p className="text-[11px] leading-relaxed text-fg-muted">
+          客户端内置零依赖倒排检索（桌面/Android 使用本地 SQLite FTS5，支持 100MB+ 历史毫秒级召回）。
+          若电脑跑了 Ollama（如 <code>bge-m3</code>）或有云端 Embedding 接口，填入下方配置即可开启「换个说法也能想起」的语义向量召回。
+        </p>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <Field label="Embedding 模型名（留空仅用 FTS5/BM25）">
+            <Input
+              value={apiConfig.embeddingModel ?? ''}
+              onChange={(e) => updateApiConfig({ embeddingModel: e.target.value })}
+              placeholder="例如：bge-m3 / nomic-embed-text"
+            />
+          </Field>
+          <Field label="Embedding 接口地址（留空复用主接口）">
+            <Input
+              value={apiConfig.embeddingBaseUrl ?? ''}
+              onChange={(e) => updateApiConfig({ embeddingBaseUrl: e.target.value })}
+              placeholder="例如：http://127.0.0.1:11434/v1"
+            />
+          </Field>
+        </div>
+        <Field label="Embedding API Key（留空复用主接口 Key）">
+          <Input
+            type="password"
+            value={apiConfig.embeddingApiKey ?? ''}
+            onChange={(e) => updateApiConfig({ embeddingApiKey: e.target.value })}
+            placeholder="本地 Ollama 可留空"
+          />
+        </Field>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            disabled={embTesting || !apiConfig.embeddingModel?.trim()}
+            onClick={() => {
+              const model = apiConfig.embeddingModel?.trim() || '';
+              const baseUrl = (apiConfig.embeddingBaseUrl?.trim() || apiConfig.baseUrl || '').trim();
+              const apiKey = apiConfig.embeddingApiKey?.trim() || apiConfig.apiKey;
+              if (!model || !baseUrl) {
+                setEmbTestMsg('请先填写 Embedding 模型名和接口地址');
+                return;
+              }
+              setEmbTesting(true);
+              setEmbTestMsg(null);
+              void fetchEmbeddings({ baseUrl, apiKey, model, inputs: ['星语剧场记忆召回测试'] })
+                .then((vecs) => {
+                  if (vecs && vecs[0]?.length > 0) {
+                    setEmbTestMsg(`连接成功！向量维度：${vecs[0].length}`);
+                  } else {
+                    setEmbTestMsg('连接失败或返回空向量，请检查接口地址与模型名');
+                  }
+                })
+                .finally(() => setEmbTesting(false));
+            }}
+          >
+            {embTesting ? '测试中…' : '测试 Embedding 连通性'}
+          </Button>
+          {embTestMsg && <span className="text-[11px] text-fg-muted">{embTestMsg}</span>}
+        </div>
       </section>
     </div>
   );

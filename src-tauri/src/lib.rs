@@ -1,3 +1,5 @@
+mod memory_db;
+
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -253,7 +255,12 @@ pub fn run() {
       vault_delete_shard,
       vault_list_sessions,
       read_vault_snapshot,
-      get_vault_info
+      get_vault_info,
+      memory_db::memory_index_session,
+      memory_db::memory_search_fts,
+      memory_db::memory_put_embeddings,
+      memory_db::memory_get_embeddings,
+      memory_db::memory_stats
     ])
     .setup(|app| {
       if cfg!(debug_assertions) {

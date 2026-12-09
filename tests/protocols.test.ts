@@ -23,6 +23,7 @@ import {
   readCustomVariables,
 } from '../src/utils/affection.ts';
 import { buildExportBlobParts } from '../src/utils/localVault.ts';
+import { cosineSimilarity } from '../src/utils/hybridMemory.ts';
 import { stripStreamingVariableTags } from '../src/utils/macroEngine.ts';
 import { parseSpeakerMarker } from '../src/utils/speakerMarker.ts';
 import { matchWorldbook } from '../src/utils/worldbookMatch.ts';
@@ -368,4 +369,10 @@ test('localVault: buildExportBlobParts produces valid JSON across multi-session 
   assert.equal(parsed.state.sessions[0].messages.length, 1050);
   assert.equal(parsed.state.sessions[0].messages[1049].id, 'm1049');
   assert.equal(parsed.state.sessions[1].messages.length, 0);
+});
+
+test('hybridMemory: cosineSimilarity scores identical and orthogonal vectors accurately', () => {
+  assert.ok(Math.abs(cosineSimilarity([1, 2, 3], [2, 4, 6]) - 1) < 1e-6);
+  assert.equal(cosineSimilarity([1, 0], [0, 1]), 0);
+  assert.equal(cosineSimilarity([], []), 0);
 });
