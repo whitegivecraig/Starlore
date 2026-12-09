@@ -1,8 +1,35 @@
-import React, { lazy, Suspense, useRef, useState } from 'react';
-import { Cloud, Database, Download, ImageOff, RefreshCw, Sparkles, Upload } from 'lucide-react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import {
+  Cloud,
+  Database,
+  Download,
+  FolderCheck,
+  FolderOpen,
+  ImageOff,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Upload,
+} from 'lucide-react';
 import type { SyncModalMode } from '../SyncModal';
 import { useAppStore } from '../../store/useAppStore';
 import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater';
+import {
+  exportStateAsBlob,
+  getBrowserPersistenceStatus,
+  getLastBackupTs,
+  getLinkedBackupDirectoryName,
+  getNativeVaultInfo,
+  isTauriVaultAvailable,
+  markBackupDone,
+  pickBackupDirectory,
+  requestBrowserPersistence,
+  restoreFromBackupDirectory,
+  supportsDirectoryBackup,
+  unlinkBackupDirectory,
+  type BrowserPersistenceStatus,
+  type NativeVaultInfo,
+} from '../../utils/localVault';
 import { Alert, Badge, Button, SectionCard } from '../ui';
 
 const SyncModal = lazy(() =>
@@ -13,25 +40,81 @@ const UpdateModal = lazy(() =>
 );
 
 export const SyncAndAboutPanel: React.FC = () => {
-  const { sessions, characters, worldbooks, exportAllData, importAllData, clearAllImages } =
-    useAppStore();
+  const {
+    sessions,
+    characters,
+    worldbooks,
+    personas,
+    summaries,
+    activeSessionId,
+    apiConfig,
+    mediaConfig,
+    balance,
+    textRules,
+    importAllData,
+    clearAllImages,
+  } = useAppStore();
   const [syncModalMode, setSyncModalMode] = useState<SyncModalMode | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [confirmClearImages, setConfirmClearImages] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [manualUpdateInfo, setManualUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [vaultInfo, setVaultInfo] = useState<NativeVaultInfo | null>(null);
+  const [persistStatus, setPersistStatus] = useState<BrowserPersistenceStatus>('unsupported');
+  const [linkedDir, setLinkedDir] = useState<string | null>(null);
+  const [lastBackupTs, setLastBackupTs] = useState<number>(() => getLastBackupTs());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const inTauri = isTauriVaultAvailable();
+  const canPickDir = !inTauri && supportsDirectoryBackup();
+
+  useEffect(() => {
+    let alive = true;
+    void (async () => {
+      if (inTauri) {
+        const info = await getNativeVaultInfo();
+        if (alive) setVaultInfo(info);
+      } else {
+        const [st, dir] = await Promise.all([
+          getBrowserPersistenceStatus(),
+          getLinkedBackupDirectoryName(),
+        ]);
+        if (alive) {
+          setPersistStatus(st);
+          setLinkedDir(dir);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [inTauri]);
+
+  const buildCurrentState = () => ({
+    characters,
+    worldbooks,
+    personas,
+    sessions,
+    summaries,
+    activeSessionId,
+    apiConfig,
+    mediaConfig,
+    balance,
+    textRules,
+  });
+
   const handleExport = () => {
-    const json = exportAllData();
-    const blob = new Blob([json], { type: 'application/json' });
+    const blob = exportStateAsBlob(buildCurrentState());
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
     a.download = `starlore-backup-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
+    const now = Date.now();
+    markBackupDone(now);
+    setLastBackupTs(now);
   };
 
   const handleImport = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -108,6 +191,140 @@ export const SyncAndAboutPanel: React.FC = () => {
         <p className="text-xs leading-relaxed text-fg-muted">
           所有角色卡、世界书、剧情与配图均保存在本地。换设备或清理浏览器缓存前建议导出一份 JSON 备份。
         </p>
+
+        {/* ── 本机持久化与独立保险库状态 ───────────────────────── */}
+        <div className="space-y-1.5 rounded-xl border border-line bg-inset/60 p-2.5 text-xs">
+          {inTauri ? (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1 font-medium text-fg">
+                  <ShieldCheck className="h-3.5 w-3.5 text-success" />
+                  独立文件保险库已开启
+                </span>
+                <Badge tone="success">
+                  {vaultInfo?.exists
+                    ? `${(vaultInfo.sizeBytes / 1024).toFixed(1)} KB`
+                    : '等待首次同步'}
+                </Badge>
+              </div>
+              <p className="text-[11px] leading-relaxed text-fg-muted">
+                存档会同步写入系统应用数据目录，脱离 WebView 缓存；清理缓存后重启 App 会自动恢复。
+              </p>
+              {vaultInfo?.path && (
+                <p className="truncate font-mono text-[10px] text-fg-subtle" title={vaultInfo.path}>
+                  {vaultInfo.path}
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="inline-flex items-center gap-1 font-medium text-fg">
+                  <ShieldCheck className="h-3.5 w-3.5 text-accent" />
+                  浏览器持久存储状态
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <Badge
+                    tone={
+                      persistStatus === 'persisted'
+                        ? 'success'
+                        : persistStatus === 'best-effort'
+                          ? 'warn'
+                          : 'neutral'
+                    }
+                  >
+                    {persistStatus === 'persisted'
+                      ? '已锁定持久配额'
+                      : persistStatus === 'best-effort'
+                        ? '普通配额（清缓存会清空）'
+                        : '浏览器不支持查询'}
+                  </Badge>
+                  {persistStatus === 'best-effort' && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void requestBrowserPersistence().then((next) => setPersistStatus(next))
+                      }
+                      className="text-[11px] text-accent hover:underline cursor-pointer"
+                    >
+                      申请锁定
+                    </button>
+                  )}
+                </div>
+              </div>
+              <p className="text-[11px] text-fg-muted">
+                上次手动/自动备份：
+                {lastBackupTs > 0
+                  ? new Date(lastBackupTs).toLocaleString('zh-CN', { hour12: false })
+                  : '尚未备份（建议导出或绑定本地文件夹）'}
+              </p>
+              {canPickDir && (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    icon={
+                      linkedDir ? (
+                        <FolderCheck className="h-3.5 w-3.5 text-success" />
+                      ) : (
+                        <FolderOpen className="h-3.5 w-3.5" />
+                      )
+                    }
+                    onClick={() =>
+                      void pickBackupDirectory(buildCurrentState()).then((res) => {
+                        if (res.ok && res.name) {
+                          setLinkedDir(res.name);
+                          setLastBackupTs(Date.now());
+                          setStatusMsg(
+                            `已绑定本地自动备份文件夹「${res.name}」，对话时会自动镜像写入。`
+                          );
+                        } else if (res.error) {
+                          setStatusMsg(res.error);
+                        }
+                      })
+                    }
+                  >
+                    {linkedDir ? `自动备份：${linkedDir}` : '绑定本地自动备份文件夹'}
+                  </Button>
+                  {linkedDir && (
+                    <Button
+                      size="sm"
+                      onClick={() =>
+                        void unlinkBackupDirectory().then(() => {
+                          setLinkedDir(null);
+                          setStatusMsg('已解除本地文件夹自动备份绑定。');
+                        })
+                      }
+                    >
+                      解除绑定
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    icon={<Upload className="h-3.5 w-3.5" />}
+                    onClick={() =>
+                      void restoreFromBackupDirectory().then((res) => {
+                        if (res.ok && res.json) {
+                          const imported = importAllData(res.json);
+                          if (imported.ok) {
+                            if (res.folderName) setLinkedDir(res.folderName);
+                            setStatusMsg(`已从「${res.folderName}」恢复全部存档并重新绑定自动备份！`);
+                          } else {
+                            setStatusMsg(`恢复失败：${imported.error}`);
+                          }
+                        } else if (res.error) {
+                          setStatusMsg(res.error);
+                        }
+                      })
+                    }
+                  >
+                    从文件夹恢复
+                  </Button>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+
         <div className="flex flex-wrap gap-2">
           <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} onClick={handleExport}>
             导出 JSON 备份

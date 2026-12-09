@@ -31,6 +31,18 @@ import {
   saveShardedState,
 } from '../utils/persistStore';
 import {
+  getNativeVaultInfo,
+  isTauriVaultAvailable,
+  listVaultSessions,
+  mirrorShardedToBackupDirectory,
+  readLegacyNativeVault,
+  readVaultShard,
+  requestBrowserPersistence,
+  saveShardedNativeVault,
+  type VaultMetaPayload,
+} from '../utils/localVault';
+import type { ChatSession } from '../types';
+import {
   deleteCharacterInState,
   importCharactersInState,
   registerStoryCharactersInState,
@@ -122,6 +134,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const prevPersistedState = useRef<PersistedState | null>(null);
   const localOverflowed = useRef(hasLocalOverflowed());
   const persistTimer = useRef<number | null>(null);
+  const lastVaultMirrorTs = useRef(0);
+  const lastVaultState = useRef<PersistedState | null>(null);
 
   /**
    * 同步更新 latestState.current 与 React state：
@@ -177,32 +191,150 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const localOk = saveLocalSnapshot({ json, ts });
         if (localOk) {
           setStorageError((prev) => (prev === null ? prev : null));
-          void shardedPromise;
-          return;
+        } else {
+          localOverflowed.current = true;
+          markLocalOverflowed(true);
         }
-        localOverflowed.current = true;
-        markLocalOverflowed(true);
       } catch {
         localOverflowed.current = true;
         markLocalOverflowed(true);
       }
     }
 
-    void shardedPromise.then((idbOk) => {
-      setStorageError(
-        idbOk
-          ? null
-          : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
-      );
-    });
+    // 至少每 15 秒向本地独立分片保险库 / 绑定目录增量镜像一次，只写变动会话，兼顾 1GB 大存档流畅度
+    if (ts - lastVaultMirrorTs.current >= 15000) {
+      lastVaultMirrorTs.current = ts;
+      const prevVault = lastVaultState.current;
+      lastVaultState.current = snapshot;
+      if (isTauriVaultAvailable()) {
+        void saveShardedNativeVault(prevVault, snapshot, ts);
+      } else {
+        void mirrorShardedToBackupDirectory(prevVault, snapshot, ts);
+      }
+    }
+
+    if (localOverflowed.current) {
+      void shardedPromise.then((idbOk) => {
+        setStorageError(
+          idbOk
+            ? null
+            : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
+        );
+      });
+    } else {
+      void shardedPromise;
+    }
   }, []);
 
-  // 启动水合：localStorage 已经用于首屏，这里从 IndexedDB v2 分片（或旧版 v1）补齐最新状态
+  // 启动水合：localStorage 已经用于首屏，这里从 IndexedDB v2 分片（或原生保险库 / 旧版 v1）补齐最新状态
   useEffect(() => {
     let alive = true;
+    if (!isTauriVaultAvailable()) {
+      void requestBrowserPersistence();
+    }
     void (async () => {
       try {
-        const sharded = await loadShardedState();
+        const [sharded, vaultInfo] = await Promise.all([loadShardedState(), getNativeVaultInfo()]);
+        const shardedTs = sharded?.ts ?? 0;
+        const knownTs = Math.max(shardedTs, storedTs.current);
+        const shouldTryVault = Boolean(
+          vaultInfo?.exists && (!sharded || vaultInfo.ts === null || vaultInfo.ts > knownTs)
+        );
+
+        // 仅在 IndexedDB 缺失或原生保险库更新时才读取恢复，正常冷启动 0 开销
+        if (shouldTryVault) {
+          const metaRaw = await readVaultShard('meta');
+          if (metaRaw) {
+            const meta = JSON.parse(metaRaw) as VaultMetaPayload;
+            const [charsRaw, wbsRaw, personasRaw, summariesRaw] = await Promise.all([
+              readVaultShard('characters'),
+              readVaultShard('worldbooks'),
+              readVaultShard('personas'),
+              readVaultShard('summaries'),
+            ]);
+            const allIds =
+              meta.sessionIds?.length > 0 ? meta.sessionIds : await listVaultSessions();
+            const firstId = meta.activeSessionId || allIds[0];
+            const firstRaw = firstId ? await readVaultShard('session', firstId) : null;
+            const firstSessions: ChatSession[] = firstRaw
+              ? [JSON.parse(firstRaw) as ChatSession]
+              : [];
+
+            const firstState = normalizePersistedState({
+              characters: charsRaw ? JSON.parse(charsRaw) : undefined,
+              worldbooks: wbsRaw ? JSON.parse(wbsRaw) : undefined,
+              personas: personasRaw ? JSON.parse(personasRaw) : undefined,
+              summaries: summariesRaw ? JSON.parse(summariesRaw) : undefined,
+              sessions: firstSessions,
+              activeSessionId: meta.activeSessionId,
+              apiConfig: meta.apiConfig,
+              mediaConfig: meta.mediaConfig,
+              balance: meta.balance,
+              textRules: meta.textRules,
+            });
+
+            if (alive) {
+              storedTs.current = meta.ts || Date.now();
+              prevPersistedState.current = firstState;
+              lastVaultState.current = firstState;
+              latestState.current = firstState;
+              setState(firstState);
+            }
+
+            // 其余历史会话在后台分批恢复，避免 100MB～1GB 大存档阻塞首屏
+            const restIds = allIds.filter((id) => id !== firstId);
+            if (restIds.length > 0) {
+              void (async () => {
+                const extra: ChatSession[] = [];
+                for (const sid of restIds) {
+                  if (!alive) return;
+                  const sRaw = await readVaultShard('session', sid);
+                  if (sRaw) {
+                    try {
+                      extra.push(JSON.parse(sRaw) as ChatSession);
+                    } catch {
+                      /* 单个坏分片不影响其余会话恢复 */
+                    }
+                  }
+                  await new Promise((r) => window.setTimeout(r, 0));
+                }
+                if (!alive || extra.length === 0) return;
+                setState((curr) => {
+                  const seen = new Set(curr.sessions.map((s) => s.id));
+                  const merged = [...curr.sessions];
+                  for (const s of extra) {
+                    if (!seen.has(s.id)) merged.push(s);
+                  }
+                  const next = normalizePersistedState({ ...curr, sessions: merged });
+                  prevPersistedState.current = next;
+                  lastVaultState.current = next;
+                  latestState.current = next;
+                  void saveShardedState(null, next, meta.ts || Date.now());
+                  return next;
+                });
+              })();
+            } else {
+              void saveShardedState(null, firstState, meta.ts || Date.now());
+            }
+            return;
+          }
+
+          // 兼容旧版单文件保险库
+          const legacyVault = await readLegacyNativeVault();
+          const legacyParsed = legacyVault ? parsePersistedState(legacyVault.json) : null;
+          if (legacyVault && legacyParsed && (!sharded || legacyVault.ts > knownTs)) {
+            if (alive) {
+              storedTs.current = legacyVault.ts;
+              prevPersistedState.current = legacyParsed;
+              lastVaultState.current = legacyParsed;
+              latestState.current = legacyParsed;
+              setState(legacyParsed);
+            }
+            void saveShardedState(null, legacyParsed, legacyVault.ts);
+            return;
+          }
+        }
+
         if (sharded && sharded.ts > 0) {
           if (alive && (sharded.ts >= storedTs.current || !boot.hadLocal)) {
             const normalized = normalizePersistedState(sharded.state);

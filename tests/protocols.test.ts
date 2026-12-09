@@ -22,6 +22,7 @@ import {
   readCharacterAffection,
   readCustomVariables,
 } from '../src/utils/affection.ts';
+import { buildExportBlobParts } from '../src/utils/localVault.ts';
 import { stripStreamingVariableTags } from '../src/utils/macroEngine.ts';
 import { parseSpeakerMarker } from '../src/utils/speakerMarker.ts';
 import { matchWorldbook } from '../src/utils/worldbookMatch.ts';
@@ -304,4 +305,67 @@ test('affection: infers initial affection from relationships/persona and respect
     variables: {},
   });
   assert.ok(prompt.includes('谢渊：好感 5/100（戒备疏离），当前心情「敌视」'));
+});
+
+test('localVault: buildExportBlobParts produces valid JSON across multi-session chunks', () => {
+  const msgs = Array.from({ length: 1050 }, (_, i) => ({
+    id: `m${i}`,
+    role: (i % 2 === 0 ? 'user' : 'assistant') as 'user' | 'assistant',
+    content: `msg-${i}`,
+    createdAt: 1000 + i,
+  }));
+  const parts = buildExportBlobParts({
+    characters: [],
+    worldbooks: [],
+    personas: [],
+    summaries: [],
+    sessions: [
+      {
+        id: 's1',
+        title: '长线',
+        characterId: 'c1',
+        personaId: 'p1',
+        createdAt: 1,
+        updatedAt: 2,
+        messages: msgs,
+      },
+      {
+        id: 's2',
+        title: '短线',
+        characterId: 'c1',
+        personaId: 'p1',
+        createdAt: 3,
+        updatedAt: 4,
+        messages: [],
+      },
+    ],
+    activeSessionId: 's1',
+    apiConfig: {
+      baseUrl: '',
+      apiKey: '',
+      model: '',
+      temperature: 0.7,
+      maxTokens: 1000,
+    },
+    mediaConfig: {
+      imageBaseUrl: '',
+      imageApiKey: '',
+      imageModel: '',
+      ttsBaseUrl: '',
+      ttsApiKey: '',
+      ttsModel: '',
+      ttsVoice: '',
+    },
+    balance: null,
+    textRules: [],
+  });
+  const parsed = JSON.parse(parts.join('')) as {
+    version: number;
+    state: { sessions: Array<{ id: string; messages: Array<{ id: string }> }> };
+  };
+  assert.equal(parsed.version, 1);
+  assert.equal(parsed.state.sessions.length, 2);
+  assert.equal(parsed.state.sessions[0].messages.length, 1050);
+  assert.equal(parsed.state.sessions[0].messages[1049].id, 'm1049');
+  assert.equal(parsed.state.sessions[1].messages.length, 0);
 });
