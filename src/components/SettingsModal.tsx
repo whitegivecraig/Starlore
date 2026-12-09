@@ -1,40 +1,42 @@
-import React, { lazy, Suspense, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useMemo, useRef, useState } from 'react';
 import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
 import type { SettingsTab } from './chat/types';
+import { PanelErrorBoundary } from './ErrorBoundary';
+import { lazyWithRetry } from '../utils/lazyRetry';
 import { Modal, Tabs, type TabItem } from './ui';
 import { cn } from './ui/cn';
 
-const CharactersPanel = lazy(() =>
+const CharactersPanel = lazyWithRetry(() =>
   import('./settings/CharactersPanel').then((m) => ({ default: m.CharactersPanel }))
 );
-const WorldbooksPanel = lazy(() =>
+const WorldbooksPanel = lazyWithRetry(() =>
   import('./settings/WorldbooksPanel').then((m) => ({ default: m.WorldbooksPanel }))
 );
-const PersonasPanel = lazy(() =>
+const PersonasPanel = lazyWithRetry(() =>
   import('./settings/PersonasPanel').then((m) => ({ default: m.PersonasPanel }))
 );
-const PlotPanel = lazy(() =>
+const PlotPanel = lazyWithRetry(() =>
   import('./settings/PlotPanel').then((m) => ({ default: m.PlotPanel }))
 );
-const MemoryPanel = lazy(() =>
+const MemoryPanel = lazyWithRetry(() =>
   import('./settings/MemoryPanel').then((m) => ({ default: m.MemoryPanel }))
 );
-const PromptPresetPanel = lazy(() =>
+const PromptPresetPanel = lazyWithRetry(() =>
   import('./settings/PromptPresetPanel').then((m) => ({ default: m.PromptPresetPanel }))
 );
-const TextRulesPanel = lazy(() =>
+const TextRulesPanel = lazyWithRetry(() =>
   import('./settings/TextRulesPanel').then((m) => ({ default: m.TextRulesPanel }))
 );
-const ApiPanel = lazy(() =>
+const ApiPanel = lazyWithRetry(() =>
   import('./settings/ApiPanel').then((m) => ({ default: m.ApiPanel }))
 );
-const MediaPanel = lazy(() =>
+const MediaPanel = lazyWithRetry(() =>
   import('./settings/MediaPanel').then((m) => ({ default: m.MediaPanel }))
 );
-const ExtensionsPanel = lazy(() =>
+const ExtensionsPanel = lazyWithRetry(() =>
   import('./settings/ExtensionsPanel').then((m) => ({ default: m.ExtensionsPanel }))
 );
-const SyncAndAboutPanel = lazy(() =>
+const SyncAndAboutPanel = lazyWithRetry(() =>
   import('./settings/SyncAndAboutPanel').then((m) => ({ default: m.SyncAndAboutPanel }))
 );
 
@@ -190,7 +192,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ariaLabel="设置分类"
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          <div className="relative shrink-0 border-b border-line bg-surface/80 px-4 py-2">
+          <div className="relative shrink-0 border-b border-line bg-surface/80 px-3 py-1.5 sm:px-4 sm:py-2">
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
               <input
@@ -230,7 +232,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {subItems.length > 0 && (
-            <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line bg-surface/60 px-4 py-2">
+            <div className="no-scrollbar flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto border-b border-line bg-surface/60 px-3 py-1.5 sm:flex-wrap sm:px-4 sm:py-2">
               {subItems.map((item) => {
                 const active = item.id === activeTab;
                 return (
@@ -239,7 +241,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     type="button"
                     onClick={() => onChangeTab(item.id)}
                     className={cn(
-                      'rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer',
+                      'shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer',
                       active
                         ? 'bg-accent text-white shadow-sm'
                         : 'text-fg-muted hover:bg-hover hover:text-fg'
@@ -251,20 +253,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
           )}
-          <div ref={contentScrollRef} className="min-h-0 flex-1 overflow-y-auto p-4">
-            <Suspense fallback={<PanelFallback />}>
-              {activeTab === 'characters' && <CharactersPanel onCloseModal={onClose} />}
-              {activeTab === 'worldbooks' && <WorldbooksPanel />}
-              {activeTab === 'personas' && <PersonasPanel />}
-              {activeTab === 'plot' && <PlotPanel />}
-              {activeTab === 'memory' && <MemoryPanel />}
-              {activeTab === 'preset' && <PromptPresetPanel />}
-              {activeTab === 'text' && <TextRulesPanel />}
-              {activeTab === 'api' && <ApiPanel />}
-              {activeTab === 'media' && <MediaPanel />}
-              {activeTab === 'extensions' && <ExtensionsPanel />}
-              {activeTab === 'sync' && <SyncAndAboutPanel />}
-            </Suspense>
+          <div ref={contentScrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+            <PanelErrorBoundary key={activeTab}>
+              <Suspense fallback={<PanelFallback />}>
+                {activeTab === 'characters' && <CharactersPanel onCloseModal={onClose} />}
+                {activeTab === 'worldbooks' && <WorldbooksPanel />}
+                {activeTab === 'personas' && <PersonasPanel />}
+                {activeTab === 'plot' && <PlotPanel />}
+                {activeTab === 'memory' && <MemoryPanel />}
+                {activeTab === 'preset' && <PromptPresetPanel />}
+                {activeTab === 'text' && <TextRulesPanel />}
+                {activeTab === 'api' && <ApiPanel />}
+                {activeTab === 'media' && <MediaPanel />}
+                {activeTab === 'extensions' && <ExtensionsPanel />}
+                {activeTab === 'sync' && <SyncAndAboutPanel />}
+              </Suspense>
+            </PanelErrorBoundary>
           </div>
         </div>
       </div>

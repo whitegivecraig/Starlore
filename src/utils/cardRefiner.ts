@@ -1,5 +1,5 @@
 import type { ApiConfig, ChatMessage, ChatSession, Character, OpenAIMessage } from '../types';
-import { requestChatCompletion } from './llmClient';
+import { requestTaskChatCompletion } from './sidecarClient';
 import { stripNpcMarkers } from './npcCast';
 import { stripSpeakerMarker } from './speakerMarker';
 
@@ -193,8 +193,9 @@ export async function refineCharacterCard({
     { role: 'user', content: userContent },
   ];
 
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'cardRefine',
     messages,
     signal,
     maxTokens: 1200,

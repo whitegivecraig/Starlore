@@ -2,6 +2,7 @@ import type { Character, PlotPlan } from '../types';
 import { buildAffectionPrompt } from './affection.ts';
 import type { VariableMap } from './macroEngine.ts';
 import { normalizePlotPlan } from './plotPlan.ts';
+import { buildTrpgPromptRule } from './trpgEngine.ts';
 
 export interface SectionResponder {
   kind: 'main' | 'persona' | 'cast' | 'auto';
@@ -23,7 +24,10 @@ export function buildPlotSection(params: {
 
   if (
     plot &&
-    (plot.premise.trim() || plot.rules.trim() || plot.goals.length > 0)
+    (plot.premise.trim() ||
+      plot.rules.trim() ||
+      plot.goals.length > 0 ||
+      (plot.trpgPreset && plot.trpgPreset !== 'none'))
   ) {
     const plotLines = [`【玩家规定的剧情框架】`];
     if (plot.premise.trim()) {
@@ -62,6 +66,10 @@ export function buildPlotSection(params: {
           `（多个用逗号分隔，例如【剧情进度：1,2】）；序号对应上面的阶段目标。` +
           `只标记真正发生的事，正文里不要提到这个标记。`
       );
+    }
+    const trpgRule = buildTrpgPromptRule(plot.trpgPreset);
+    if (trpgRule) {
+      plotLines.push(trpgRule);
     }
     result.push(plotLines.join('\n'));
   }

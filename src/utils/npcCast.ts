@@ -1,5 +1,5 @@
 import type { ApiConfig, Character, OpenAIMessage } from '../types';
-import { requestChatCompletion } from './llmClient.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
 
 /**
  * 剧情人物（NPC）识别与登记
@@ -329,8 +329,9 @@ export async function generateCharacterCard(params: {
     },
   ];
 
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'cardRefine',
     messages,
     signal,
     maxTokens: 800,

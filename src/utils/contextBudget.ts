@@ -1,7 +1,9 @@
 import type { Character, ChatMessage, OpenAIMessage, Worldbook, WorldbookEntry } from '../types';
 
 export const DEFAULT_MAX_PROMPT_CHARS = 24_000;
+export const DEFAULT_MAX_PROMPT_TOKENS = 8_192;
 export const WORLDBOOK_CHAR_BUDGET = 3600;
+export const WORLDBOOK_TOKEN_BUDGET = 1800;
 export const MAX_ACTIVE_CAST = 5;
 
 export interface ActiveCastResponder {
@@ -120,6 +122,134 @@ export function trimHistoryByCharBudget(params: {
         break;
       }
       keptChars += len;
+      cutIdx = i;
+    }
+    if (cutIdx > 0) {
+      omittedHistory = [...omittedHistory, ...trimmedHistory.slice(0, cutIdx)];
+      trimmedHistory = trimmedHistory.slice(cutIdx);
+    }
+  }
+
+  return { trimmedHistory, omittedHistory };
+}
+
+/**
+ * [实验性] 解析世界书 Token 预算（0 表示不限制，否则至少 300 tokens）。
+ */
+export function resolveWorldbookTokenBudget(worldbookTokenBudget?: number): number {
+  return worldbookTokenBudget === 0
+    ? Number.POSITIVE_INFINITY
+    : Math.max(300, worldbookTokenBudget ?? WORLDBOOK_TOKEN_BUDGET);
+}
+
+/**
+ * [实验性] 解析单次请求的输入 Token 上限（0 表示不限制，否则至少 1024 tokens）。
+ */
+export function resolvePromptInputTokenBudget(maxPromptTokens?: number): number {
+  return maxPromptTokens === 0
+    ? Number.POSITIVE_INFINITY
+    : Math.max(1024, maxPromptTokens ?? DEFAULT_MAX_PROMPT_TOKENS);
+}
+
+function truncateTextToTokenBudget(text: string, maxTokens: number): string {
+  if (estimateTokens(text) <= maxTokens) return text;
+  let lo = 0;
+  let hi = text.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (estimateTokens(text.slice(0, mid)) <= maxTokens) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return text.slice(0, lo);
+}
+
+/**
+ * [实验性] 按 Token 预算裁剪世界观总纲（最多占用世界书 Token 预算的 60%，至少 400 tokens）。
+ */
+export function applyWorldbookGlobalLoreTokenBudget(
+  worldbook: Worldbook,
+  rawLore: string,
+  wbTokenBudget: number
+): { section: string; usedTokens: number } {
+  let loreText = rawLore.trim();
+  if (!loreText) return { section: '', usedTokens: 0 };
+  if (Number.isFinite(wbTokenBudget)) {
+    const loreCap = Math.max(400, Math.floor(wbTokenBudget * 0.6));
+    if (estimateTokens(loreText) > loreCap) {
+      loreText = `${truncateTextToTokenBudget(loreText, Math.max(360, loreCap - 24))}…（世界观总纲已按 Token 预算截断）`;
+    }
+  }
+  const section = `【世界观总纲：${worldbook.name}】\n${loreText}`;
+  return { section, usedTokens: estimateTokens(section) };
+}
+
+/**
+ * [实验性] 基于优先级与信息密度（priority / tokenCost）的竞价截断：
+ * - alwaysActive 与 @D 条目拥有置顶权重
+ * - 普通条目按 (2000 - order) / tokenCost 竞价，优先保留高优先级且精炼的条目
+ * - 最终返回仍保持原始注入顺序
+ */
+export function selectBudgetedWorldbookEntriesByTokens(
+  activeEntries: WorldbookEntry[],
+  wbTokenBudget: number,
+  initialUsedTokens: number,
+  hasLoreSection: boolean,
+  renderText: (s: string) => string
+): WorldbookEntry[] {
+  if (!Number.isFinite(wbTokenBudget)) {
+    return activeEntries;
+  }
+
+  const candidates = activeEntries.map((entry, idx) => {
+    const rendered = renderText(entry.content.trim());
+    const cost = Math.max(1, estimateTokens(rendered) + estimateTokens(entry.title) + 6);
+    const order = entry.order ?? 100;
+    const isPinned = entry.alwaysActive || entry.position === 'at_depth';
+    const score = (isPinned ? 100_000 : 0) + Math.max(10, 2000 - order) / Math.max(20, cost);
+    return { entry, idx, cost, score };
+  });
+
+  candidates.sort((a, b) => b.score - a.score || a.idx - b.idx);
+
+  let used = initialUsedTokens;
+  const pickedIndices = new Set<number>();
+  for (const item of candidates) {
+    const hasAny = pickedIndices.size > 0 || hasLoreSection;
+    if (hasAny && used + item.cost > wbTokenBudget) {
+      continue;
+    }
+    pickedIndices.add(item.idx);
+    used += item.cost;
+  }
+
+  return activeEntries.filter((_, idx) => pickedIndices.has(idx));
+}
+
+/**
+ * [实验性] 按 Token 预算从早到晚裁剪对话历史，至少保留最近 2 条消息。
+ */
+export function trimHistoryByTokenBudget(params: {
+  trimmedHistory: OpenAIMessage[];
+  omittedHistory: OpenAIMessage[];
+  maxInputTokens: number;
+  nonHistoryTokens: number;
+}): { trimmedHistory: OpenAIMessage[]; omittedHistory: OpenAIMessage[] } {
+  const { maxInputTokens, nonHistoryTokens } = params;
+  let { trimmedHistory, omittedHistory } = params;
+
+  if (Number.isFinite(maxInputTokens) && trimmedHistory.length > 2) {
+    const historyBudget = Math.max(800, maxInputTokens - nonHistoryTokens);
+    let keptTokens = 0;
+    let cutIdx = trimmedHistory.length;
+    for (let i = trimmedHistory.length - 1; i >= 0; i -= 1) {
+      const msgTokens = estimateTokens(trimmedHistory[i].content) + 6;
+      if (trimmedHistory.length - i > 2 && keptTokens + msgTokens > historyBudget) {
+        break;
+      }
+      keptTokens += msgTokens;
       cutIdx = i;
     }
     if (cutIdx > 0) {

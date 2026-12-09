@@ -1,6 +1,8 @@
 import React from 'react';
 import {
   BookOpen,
+  Clapperboard,
+  GitBranch,
   Menu,
   Moon,
   Music,
@@ -38,6 +40,9 @@ interface TopBarProps {
   onToggleTheme: () => void;
   onOpenSessions: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  onOpenStoryGraph?: () => void;
+  theaterActive?: boolean;
+  onToggleTheater?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
 }
@@ -61,6 +66,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheme,
   onOpenSessions,
   onOpenSettings,
+  onOpenStoryGraph,
+  theaterActive = false,
+  onToggleTheater,
   showMenuButton = true,
 }) => (
   <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
@@ -128,6 +136,24 @@ export const TopBar: React.FC<TopBarProps> = ({
       >
         <Route className="h-4 w-4" />
       </IconButton>
+      {onOpenStoryGraph && (
+        <IconButton
+          label="剧情树与时间线（Story Graph）"
+          onClick={onOpenStoryGraph}
+        >
+          <GitBranch className="h-4 w-4" />
+        </IconButton>
+      )}
+      {onToggleTheater && (
+        <IconButton
+          label={theaterActive ? 'AI 自主演戏中（点击打开导演台）' : 'AI 自主演戏（挂机剧场）'}
+          aria-pressed={theaterActive}
+          onClick={onToggleTheater}
+          variant={theaterActive ? 'info' : 'ghost'}
+        >
+          <Clapperboard className="h-4 w-4" />
+        </IconButton>
+      )}
       <IconButton
         label={autoRead ? '自动朗读已开启（点击关闭）' : '自动朗读已关闭（点击开启）'}
         aria-pressed={autoRead}

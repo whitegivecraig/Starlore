@@ -322,6 +322,15 @@
   border-radius: var(--radius-card);
 }
 
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
 /* 新消息进场：轻微上浮，避免流式输出时内容跳动 */
 @keyframes msg-in {
   from {

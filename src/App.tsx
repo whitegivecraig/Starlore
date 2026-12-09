@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import { Undo2, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore';
 import { AppStoreProvider } from './store/AppStoreProvider';
@@ -7,6 +7,7 @@ import { SessionsDrawer } from './components/SessionsDrawer';
 import { SessionsPanel } from './components/SessionsDrawer';
 import { Button, IconButton } from './components/ui';
 import { AppErrorBoundary } from './components/ErrorBoundary';
+import { lazyWithRetry } from './utils/lazyRetry';
 import {
   checkForAppUpdate,
   markUpdateSeen,
@@ -15,13 +16,13 @@ import {
 } from './utils/appUpdater';
 import type { SettingsTab } from './components/chat/types';
 
-const SettingsModal = lazy(() =>
+const SettingsModal = lazyWithRetry(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
 );
-const SyncModal = lazy(() =>
+const SyncModal = lazyWithRetry(() =>
   import('./components/SyncModal').then((m) => ({ default: m.SyncModal }))
 );
-const UpdateModal = lazy(() =>
+const UpdateModal = lazyWithRetry(() =>
   import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
 );
 

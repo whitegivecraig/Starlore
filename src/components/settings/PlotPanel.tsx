@@ -2,8 +2,9 @@ import React, { useRef, useState } from 'react';
 import { FileUp, Info, Plus, RotateCcw, Route, Save, Trash2, Upload } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
-import type { PlotPlan } from '../../types';
+import type { PlotPlan, TrpgRulePreset } from '../../types';
 import { normalizePlotPlan, parsePlotText } from '../../utils/plotPlan';
+import { TRPG_PRESET_LABELS } from '../../utils/trpgEngine';
 import { readImportFile } from '../../utils/importAssets';
 import { Alert, Button, Field, IconButton, Input, Modal, Select, Switch, Textarea } from '../ui';
 
@@ -239,6 +240,22 @@ export const PlotPanel: React.FC = () => {
           </div>
         )}
       </div>
+
+      <Field
+        label="TRPG 规则驱动模式（骰子与检定）"
+        hint="开启后在聊天输入框支持 /roll 1d20+3、/coc 55 等指令，AI 也会给出可一键投骰的检定提示。"
+      >
+        <Select
+          value={draft.trpgPreset ?? 'none'}
+          onChange={(e) => change({ trpgPreset: e.target.value as TrpgRulePreset })}
+        >
+          {(Object.keys(TRPG_PRESET_LABELS) as TrpgRulePreset[]).map((key) => (
+            <option key={key} value={key}>
+              {TRPG_PRESET_LABELS[key].label} — {TRPG_PRESET_LABELS[key].desc}
+            </option>
+          ))}
+        </Select>
+      </Field>
 
       <p className="flex gap-1.5 rounded-[var(--radius-control)] border border-line bg-raised px-2.5 py-2 text-[11px] leading-relaxed text-fg-muted">
         <Info className="mt-px h-3.5 w-3.5 shrink-0 text-accent" />

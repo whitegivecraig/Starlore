@@ -9,10 +9,16 @@ import type {
 } from '../types';
 import {
   applyWorldbookGlobalLoreBudget,
+  applyWorldbookGlobalLoreTokenBudget,
+  estimateTokens,
   pickActiveCast,
+  resolvePromptInputTokenBudget,
   resolveWorldbookBudget,
+  resolveWorldbookTokenBudget,
   selectBudgetedWorldbookEntries,
+  selectBudgetedWorldbookEntriesByTokens,
   trimHistoryByCharBudget,
+  trimHistoryByTokenBudget,
 } from './contextBudget.ts';
 import { replaceMacros, type VariableMap } from './macroEngine.ts';
 import { normalizePromptBlocks, type BuiltinPromptKey } from './promptPreset.ts';
@@ -78,6 +84,10 @@ export interface BuiltPromptResult {
   omittedCount: number;
   /** 最终发送给模型的总字符数估算（便于调试与防爆监控） */
   estimatedChars: number;
+  /** 最终发送给模型的总 Token 数估算 */
+  estimatedTokens: number;
+  /** 预算模式 */
+  budgetMode: 'chars' | 'tokens';
 }
 
 export function buildPromptMessages(params: {
@@ -206,7 +216,10 @@ export function buildPromptMessages(params: {
   }
 
   // 世界书触发与预算控制
-  const wbBudget = resolveWorldbookBudget(apiConfig.worldbookBudget);
+  const useTokenBudget = apiConfig.experimentalTokenBudget === true;
+  const wbBudget = useTokenBudget
+    ? resolveWorldbookTokenBudget(apiConfig.worldbookTokenBudget)
+    : resolveWorldbookBudget(apiConfig.worldbookBudget);
   let wbUsed = 0;
   let worldLoreSection = '';
   let worldEntriesSection = '';
@@ -214,13 +227,23 @@ export function buildPromptMessages(params: {
 
   if (worldbook) {
     if (worldbook.globalLore.trim()) {
-      const lore = applyWorldbookGlobalLoreBudget(
-        worldbook,
-        rp(worldbook.globalLore.trim()),
-        wbBudget
-      );
-      worldLoreSection = lore.section;
-      wbUsed += lore.used;
+      if (useTokenBudget) {
+        const lore = applyWorldbookGlobalLoreTokenBudget(
+          worldbook,
+          rp(worldbook.globalLore.trim()),
+          wbBudget
+        );
+        worldLoreSection = lore.section;
+        wbUsed += lore.usedTokens;
+      } else {
+        const lore = applyWorldbookGlobalLoreBudget(
+          worldbook,
+          rp(worldbook.globalLore.trim()),
+          wbBudget
+        );
+        worldLoreSection = lore.section;
+        wbUsed += lore.used;
+      }
     }
     const texts = historyMessages.map((m) => m.content.toLowerCase());
     const activeEntries = matchWorldbook(worldbook, {
@@ -229,13 +252,21 @@ export function buildPromptMessages(params: {
       seed: validMessages[validMessages.length - 1]?.id ?? '',
     }).entries;
 
-    const budgetedEntries = selectBudgetedWorldbookEntries(
-      activeEntries,
-      wbBudget,
-      wbUsed,
-      worldLoreSection.length > 0,
-      rp
-    );
+    const budgetedEntries = useTokenBudget
+      ? selectBudgetedWorldbookEntriesByTokens(
+          activeEntries,
+          wbBudget,
+          wbUsed,
+          worldLoreSection.length > 0,
+          rp
+        )
+      : selectBudgetedWorldbookEntries(
+          activeEntries,
+          wbBudget,
+          wbUsed,
+          worldLoreSection.length > 0,
+          rp
+        );
     matchedEntries.push(...budgetedEntries.map((e) => e.title));
 
     const defaultEntries = budgetedEntries.filter((e) => e.position !== 'at_depth');
@@ -390,12 +421,32 @@ export function buildPromptMessages(params: {
     customPresetChars +
     atDepthCustomBlocks.reduce((sum, b) => sum + b.content.length, 0);
 
-  const trimmed = trimHistoryByCharBudget({
-    trimmedHistory,
-    omittedHistory,
-    maxPromptChars: apiConfig.maxPromptChars,
-    nonHistoryChars,
-  });
+  const trimmed = useTokenBudget
+    ? (() => {
+        const nonHistoryTokens =
+          Object.entries(sections)
+            .filter(([k]) => k !== 'chat_history')
+            .reduce((sum, [, arr]) => sum + estimateTokens(arr.join('\n\n')), 0) +
+          estimateTokens(
+            presetBlocks
+              .filter((b) => b.enabled && b.kind === 'custom' && b.position !== 'at_depth')
+              .map((b) => rp((b.content ?? '').trim()).trim())
+              .join('\n')
+          ) +
+          atDepthCustomBlocks.reduce((sum, b) => sum + estimateTokens(b.content) + 6, 0);
+        return trimHistoryByTokenBudget({
+          trimmedHistory,
+          omittedHistory,
+          maxInputTokens: resolvePromptInputTokenBudget(apiConfig.maxPromptTokens),
+          nonHistoryTokens,
+        });
+      })()
+    : trimHistoryByCharBudget({
+        trimmedHistory,
+        omittedHistory,
+        maxPromptChars: apiConfig.maxPromptChars,
+        nonHistoryChars,
+      });
   trimmedHistory = trimmed.trimmedHistory;
   omittedHistory = trimmed.omittedHistory;
   const omittedCount = omittedHistory.length;
@@ -445,6 +496,10 @@ export function buildPromptMessages(params: {
   flushSystem();
 
   const estimatedChars = messages.reduce((sum, m) => sum + m.content.length, 0);
+  const estimatedTokens = messages.reduce(
+    (sum, m) => sum + estimateTokens(m.content) + 6,
+    0
+  );
 
   return {
     messages,
@@ -454,5 +509,7 @@ export function buildPromptMessages(params: {
     sceneMode: mode,
     omittedCount,
     estimatedChars,
+    estimatedTokens,
+    budgetMode: useTokenBudget ? 'tokens' : 'chars',
   };
 }

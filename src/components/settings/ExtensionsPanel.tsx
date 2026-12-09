@@ -1,20 +1,41 @@
 import React, { useRef, useState } from 'react';
-import { Download, Puzzle, ShieldCheck, Sparkles, Trash2, Upload } from 'lucide-react';
+import { Download, Loader2, Puzzle, ShieldCheck, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore';
 import type { StarloreExtension } from '../../types';
+import { generateExtensionFromContext } from '../../utils/extensionGenerator';
 import {
   BUILTIN_SAMPLE_EXTENSIONS,
   exportExtensionJson,
   parseExtensionJson,
   PERMISSION_LABELS,
 } from '../../utils/extensionRegistry';
-import { Alert, Badge, Button, EmptyState, IconButton, Switch, Textarea } from '../ui';
+import { SandboxFrame } from '../SandboxFrame';
+import { Alert, Badge, Button, EmptyState, IconButton, Input, Switch, Textarea } from '../ui';
+
+const EXTENSION_PRESETS = [
+  'TRPG 状态卡：显示 HP/SAN/金币 与常用 1d20/1d100 检定快捷按钮',
+  '好感度与情绪仪表盘：展示当前好感度进度条与近期关系变化',
+  '线索与道具背包：可记录/消耗随身物品并点击触发使用旁白',
+];
 
 export const ExtensionsPanel: React.FC = () => {
-  const { extensions = [], upsertExtension, toggleExtension, deleteExtension } = useAppStore();
+  const {
+    extensions = [],
+    apiConfig,
+    activeCharacter,
+    activeWorldbook,
+    activeSession,
+    upsertExtension,
+    toggleExtension,
+    deleteExtension,
+  } = useAppStore();
   const [rawJson, setRawJson] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [aiRequirement, setAiRequirement] = useState('');
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiDraft, setAiDraft] = useState<StarloreExtension | null>(null);
+  const [refineNote, setRefineNote] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -53,6 +74,38 @@ export const ExtensionsPanel: React.FC = () => {
     if (!sample) return;
     upsertExtension({ ...sample, enabled: true, updatedAt: Date.now() });
     setNotice(`已安装并启用示范扩展「${sample.name}」`);
+  };
+
+  const handleGenerateAi = async (isRefine = false) => {
+    const req = isRefine ? refineNote.trim() : aiRequirement.trim();
+    if (!req) return;
+    setError(null);
+    setNotice(null);
+    setAiGenerating(true);
+    try {
+      const generated = await generateExtensionFromContext({
+        apiConfig,
+        requirement: req,
+        character: activeCharacter,
+        worldbook: activeWorldbook,
+        variables: activeSession.variables,
+        currentExtension: isRefine ? aiDraft : null,
+      });
+      setAiDraft(generated);
+      if (isRefine) setRefineNote('');
+      setNotice(`已生成扩展预览「${generated.name}」，请确认权限与效果后安装。`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'AI 生成扩展失败');
+    } finally {
+      setAiGenerating(false);
+    }
+  };
+
+  const handleInstallDraft = () => {
+    if (!aiDraft) return;
+    upsertExtension({ ...aiDraft, enabled: true, updatedAt: Date.now() });
+    setNotice(`已安装并启用扩展「${aiDraft.name}」`);
+    setAiDraft(null);
   };
 
   const handleExport = (ext: StarloreExtension) => {
@@ -102,6 +155,105 @@ export const ExtensionsPanel: React.FC = () => {
       <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
         沙盒隔离保护：扩展仅授予 <code>allow-scripts</code>，无法访问 API Key、本地存储或主站 DOM，且仅可使用其声明的权限。
       </Alert>
+
+      {/* AI 一键生成专属扩展 */}
+      <div className="space-y-2.5 rounded-xl border border-accent-line/60 bg-accent-soft/25 p-3">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-1.5 text-xs font-semibold text-fg">
+            <Wand2 className="h-3.5 w-3.5 text-accent" />
+            AI 一键生成专属扩展面板
+          </div>
+          <span className="text-[10px] text-fg-subtle">
+            自动读取当前角色、世界观与 MVU 变量（优先走 Sidecar 旁路模型）
+          </span>
+        </div>
+
+        <div className="flex flex-wrap gap-1.5">
+          {EXTENSION_PRESETS.map((preset) => (
+            <button
+              key={preset}
+              type="button"
+              onClick={() => setAiRequirement(preset)}
+              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover cursor-pointer"
+            >
+              {preset.split('：')[0]}
+            </button>
+          ))}
+        </div>
+
+        <Textarea
+          rows={2}
+          value={aiRequirement}
+          onChange={(e) => setAiRequirement(e.target.value)}
+          placeholder="描述你想要的面板功能，例如：做一个克苏鲁跑团状态卡，显示 HP/SAN/MP 和随身物品，带一键检定按钮"
+        />
+
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={aiGenerating || !aiRequirement.trim()}
+            onClick={() => void handleGenerateAi(false)}
+          >
+            {aiGenerating ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Wand2 className="h-3.5 w-3.5" />}
+            {aiGenerating ? '生成中…' : '生成并预览'}
+          </Button>
+        </div>
+
+        {aiDraft && (
+          <div className="space-y-2.5 rounded-xl border border-line bg-surface p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <div className="text-xs font-semibold text-fg">{aiDraft.name}</div>
+                {aiDraft.description && (
+                  <div className="text-[11px] text-fg-muted">{aiDraft.description}</div>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1">
+                {aiDraft.permissions.map((perm) => (
+                  <Badge
+                    key={perm}
+                    tone={perm === 'vars:write' || perm === 'directive:send' ? 'warn' : 'info'}
+                  >
+                    {PERMISSION_LABELS[perm].label}
+                  </Badge>
+                ))}
+              </div>
+            </div>
+
+            <div className="rounded-lg border border-line/80 bg-inset/40 p-2">
+              <div className="mb-1 text-[10px] text-fg-subtle">沙盒实时预览</div>
+              <SandboxFrame
+                html={aiDraft.html}
+                title={aiDraft.name}
+                permissions={aiDraft.permissions}
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <Input
+                value={refineNote}
+                onChange={(e) => setRefineNote(e.target.value)}
+                placeholder="一句话微调（如：把血条改成红色进度条，加一个休息回血按钮）"
+                className="flex-1 min-w-[180px]"
+              />
+              <Button
+                size="xs"
+                disabled={aiGenerating || !refineNote.trim()}
+                onClick={() => void handleGenerateAi(true)}
+              >
+                微调重生成
+              </Button>
+              <Button size="xs" variant="primary" onClick={handleInstallDraft}>
+                安装并启用
+              </Button>
+              <Button size="xs" variant="ghost" onClick={() => setAiDraft(null)}>
+                丢弃
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}

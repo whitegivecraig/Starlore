@@ -211,6 +211,8 @@ export interface PlotGoal {
   done: boolean;
 }
 
+export type TrpgRulePreset = 'none' | 'dnd5e' | 'coc7' | 'custom';
+
 /** 玩家规定的大致剧情走向与玩法：每个存档独立，随备份一起导出 */
 export interface PlotPlan {
   /** 关闭后完全不注入提示词 */
@@ -223,6 +225,8 @@ export interface PlotPlan {
   goals: PlotGoal[];
   /** 模型对大纲的遵循强度：loose 只作参考；balanced 顺势引导；strict 严格照大纲走 */
   strictness?: 'loose' | 'balanced' | 'strict';
+  /** 内置 TRPG 规则驱动模式 */
+  trpgPreset?: TrpgRulePreset;
 }
 
 export interface ChatSession {
@@ -242,10 +246,41 @@ export interface ChatSession {
   variables?: Record<string, string | number>;
   /** 是否启用角色好感度与情绪追踪（默认开启） */
   trackAffection?: boolean;
+  /** 分支血缘：父存档 ID */
+  parentSessionId?: string;
+  /** 分支血缘：分叉时的原始消息 ID */
+  branchPointMessageId?: string;
+  /** 分支血缘：分叉处消息的内容预览 */
+  branchPointPreview?: string;
+  /** 分支血缘：分叉时间戳 */
+  branchCreatedAt?: number;
   updatedAt: number;
 }
 
 export type LlmProtocol = 'openai' | 'anthropic' | 'gemini';
+
+export type SidecarTaskType =
+  | 'summary'
+  | 'cardRefine'
+  | 'characterGen'
+  | 'mediaDirector'
+  | 'extensionGen';
+
+export interface SidecarConfig {
+  enabled: boolean;
+  /** 留空则沿用主接口协议 */
+  protocol?: LlmProtocol;
+  /** 留空则沿用主接口 Base URL */
+  baseUrl?: string;
+  /** 留空则沿用主接口 API Key */
+  apiKey?: string;
+  /** 旁路模型名（如 qwen2.5:7b / gpt-4o-mini / gemini-2.5-flash） */
+  model?: string;
+  /** 旁路调用失败时是否自动回退到主模型（默认 true） */
+  fallbackToPrimary?: boolean;
+  /** 按任务开关分流（默认全部开启） */
+  tasks?: Partial<Record<SidecarTaskType, boolean>>;
+}
 
 export interface ApiConfig {
   /** 接口协议：默认 openai（兼容本地与绝大多数中转站），可选 anthropic / gemini 原生协议 */
@@ -298,6 +333,14 @@ export interface ApiConfig {
   embeddingApiKey?: string;
   /** 可选 Embedding 模型名（如 bge-m3 / nomic-embed-text；留空仅用本地 FTS5/BM25） */
   embeddingModel?: string;
+  /** 旁路小模型（Sidecar Model）分流配置：把摘要/精修/建卡/导演等辅助任务交给低成本或本地小模型 */
+  sidecar?: SidecarConfig;
+  /** [实验性] 启用精确 Token 预算与世界书优先级竞价截断（替代默认字符数预算） */
+  experimentalTokenBudget?: boolean;
+  /** [实验性] 单次请求输入 Token 上限（仅开启 experimentalTokenBudget 时生效，默认 8192，0 表示不限） */
+  maxPromptTokens?: number;
+  /** [实验性] 世界书 Token 预算（仅开启 experimentalTokenBudget 时生效，默认 1800，0 表示不限制） */
+  worldbookTokenBudget?: number;
   systemDirective: string;
 }
 

@@ -1,5 +1,5 @@
 import type { ApiConfig, ChatMessage, ChatSession, UserPersona } from '../types';
-import { requestChatCompletion } from './llmClient';
+import { requestTaskChatCompletion } from './sidecarClient';
 import { buildImagePrompt } from './mediaClient';
 import { type SceneDirection } from './mediaDirector';
 
@@ -28,8 +28,9 @@ export async function generatePersonaFromDescription(
   description: string,
   apiConfig: ApiConfig
 ): Promise<GeneratedPersonaDraft> {
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'characterGen',
     temperature: 0.75,
     maxTokens: 700,
     messages: [
@@ -81,8 +82,9 @@ export async function refinePersonaNotes(params: {
     })
     .join('\n');
 
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'cardRefine',
     temperature: 0.45,
     maxTokens: 500,
     signal,
@@ -149,8 +151,9 @@ export async function directPersonaPortrait(req: {
   if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) return fallback;
 
   try {
-    const raw = await requestChatCompletion({
+    const raw = await requestTaskChatCompletion({
       apiConfig,
+      task: 'mediaDirector',
       temperature: 0.7,
       maxTokens: 350,
       messages: [

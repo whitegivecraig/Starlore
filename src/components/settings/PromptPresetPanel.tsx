@@ -193,115 +193,128 @@ export const PromptPresetPanel: React.FC = () => {
             onDragEnd={() => setDragIndex(null)}
             className="space-y-2 rounded-xl border border-line bg-raised p-2.5 transition-colors hover:border-line-strong"
           >
-            <div className="flex items-center gap-2">
-              <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-fg-subtle" />
-              <label className="flex shrink-0 items-center gap-1.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={block.enabled}
-                  onChange={(e) => updateBlock(block.id, { enabled: e.target.checked })}
-                  className="accent-accent"
-                />
-              </label>
+            <div className="space-y-1.5">
+              {/* 第一行：拖拽手柄 / 开关 / 名称 / 类型徽标 / 上下移动与删除 */}
+              <div className="flex items-center gap-1.5">
+                <GripVertical className="h-4 w-4 shrink-0 cursor-grab text-fg-subtle" />
+                <label className="flex shrink-0 items-center cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={block.enabled}
+                    onChange={(e) => updateBlock(block.id, { enabled: e.target.checked })}
+                    className="accent-accent"
+                  />
+                </label>
 
-              {block.kind === 'custom' ? (
-                <Input
-                  type="text"
-                  value={block.name}
-                  onChange={(e) => updateBlock(block.id, { name: e.target.value })}
-                  className="flex-1 py-1 text-xs"
-                  placeholder="自定义块名称"
-                />
-              ) : (
-                <span className="flex-1 truncate text-xs font-medium text-fg">
-                  {block.name}
-                </span>
-              )}
+                {block.kind === 'custom' ? (
+                  <Input
+                    type="text"
+                    value={block.name}
+                    onChange={(e) => updateBlock(block.id, { name: e.target.value })}
+                    className="min-w-0 flex-1 py-1 text-xs"
+                    placeholder="自定义块名称"
+                  />
+                ) : (
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-fg">
+                    {block.name}
+                  </span>
+                )}
 
-              {block.kind === 'builtin' ? (
-                <Badge tone="info">内置</Badge>
-              ) : (
-                <Badge tone="success">自定义</Badge>
-              )}
+                {block.kind === 'builtin' ? (
+                  <Badge tone="info">内置</Badge>
+                ) : (
+                  <Badge tone="success">自定义</Badge>
+                )}
 
-              {!(block.kind === 'builtin' && block.builtinKey === 'chat_history') && (
-                <select
-                  value={block.role}
-                  onChange={(e) =>
-                    updateBlock(block.id, {
-                      role: e.target.value as PromptBlock['role'],
-                    })
-                  }
-                  aria-label="消息角色"
-                  className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
-                >
-                  <option value="system">System</option>
-                  <option value="user">User</option>
-                  <option value="assistant">Assistant</option>
-                </select>
-              )}
-
-              {block.kind === 'custom' && (
-                <>
-                  <select
-                    value={block.position === 'at_depth' ? 'at_depth' : 'default'}
-                    onChange={(e) =>
-                      updateBlock(block.id, {
-                        position: e.target.value as 'default' | 'at_depth',
-                        depth: block.depth ?? 4,
-                      })
-                    }
-                    aria-label="注入位置"
-                    title="列表顺序：按当前列表位置注入；@D 深度：按倒数消息深度插进对话历史"
-                    className="rounded-lg border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <IconButton
+                    size="icon-sm"
+                    label="上移"
+                    disabled={index === 0}
+                    onClick={() => moveBlock(index, -1)}
                   >
-                    <option value="default">顺序</option>
-                    <option value="at_depth">@D</option>
-                  </select>
-                  {block.position === 'at_depth' && (
-                    <input
-                      type="number"
-                      min={0}
-                      max={99}
-                      value={block.depth ?? 4}
+                    <ArrowUp className="h-3.5 w-3.5" />
+                  </IconButton>
+
+                  <IconButton
+                    size="icon-sm"
+                    label="下移"
+                    disabled={index === blocks.length - 1}
+                    onClick={() => moveBlock(index, 1)}
+                  >
+                    <ArrowDown className="h-3.5 w-3.5" />
+                  </IconButton>
+                  {block.kind === 'custom' && (
+                    <IconButton
+                      size="icon-sm"
+                      label="删除块"
+                      onClick={() => removeBlock(block.id)}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </IconButton>
+                  )}
+                </div>
+              </div>
+
+              {/* 第二行：角色与 @D 深度控制，手机端不挤压块名称 */}
+              {!(block.kind === 'builtin' && block.builtinKey === 'chat_history') && (
+                <div className="flex flex-wrap items-center gap-1.5 pl-6">
+                  {!(block.kind === 'builtin' && block.builtinKey === 'chat_history') && (
+                    <select
+                      value={block.role}
                       onChange={(e) =>
                         updateBlock(block.id, {
-                          depth: Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)),
+                          role: e.target.value as PromptBlock['role'],
                         })
                       }
-                      aria-label="插入深度"
-                      title="倒数第 N 条消息之前（0 表示最新一条之后）"
-                      className="w-11 rounded-lg border border-line bg-surface px-1.5 py-0.5 text-center text-[11px] text-fg focus:outline-none focus:border-accent"
-                    />
+                      aria-label="消息角色"
+                      className="rounded-lg border border-line bg-surface px-2 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                    >
+                      <option value="system">System</option>
+                      <option value="user">User</option>
+                      <option value="assistant">Assistant</option>
+                    </select>
                   )}
-                </>
-              )}
 
-              <IconButton
-                size="icon-sm"
-                label="上移"
-                disabled={index === 0}
-                onClick={() => moveBlock(index, -1)}
-              >
-                <ArrowUp className="h-3.5 w-3.5" />
-              </IconButton>
-
-              <IconButton
-                size="icon-sm"
-                label="下移"
-                disabled={index === blocks.length - 1}
-                onClick={() => moveBlock(index, 1)}
-              >
-                <ArrowDown className="h-3.5 w-3.5" />
-              </IconButton>
-              {block.kind === 'custom' && (
-                <IconButton
-                  size="icon-sm"
-                  label="删除块"
-                  onClick={() => removeBlock(block.id)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </IconButton>
+                  {block.kind === 'custom' && (
+                    <>
+                      <select
+                        value={block.position === 'at_depth' ? 'at_depth' : 'default'}
+                        onChange={(e) =>
+                          updateBlock(block.id, {
+                            position: e.target.value as 'default' | 'at_depth',
+                            depth: block.depth ?? 4,
+                          })
+                        }
+                        aria-label="注入位置"
+                        title="列表顺序：按当前列表位置注入；@D 深度：按倒数消息深度插进对话历史"
+                        className="rounded-lg border border-line bg-surface px-2 py-0.5 text-[11px] text-fg-muted focus:outline-none focus:border-accent"
+                      >
+                        <option value="default">按列表顺序</option>
+                        <option value="at_depth">@D 插入深度</option>
+                      </select>
+                      {block.position === 'at_depth' && (
+                        <label className="inline-flex items-center gap-1 text-[11px] text-fg-subtle">
+                          <span>深度</span>
+                          <input
+                            type="number"
+                            min={0}
+                            max={99}
+                            value={block.depth ?? 4}
+                            onChange={(e) =>
+                              updateBlock(block.id, {
+                                depth: Math.max(0, Math.min(99, parseInt(e.target.value, 10) || 0)),
+                              })
+                            }
+                            aria-label="插入深度"
+                            title="倒数第 N 条消息之前（0 表示最新一条之后）"
+                            className="w-12 rounded-lg border border-line bg-surface px-1.5 py-0.5 text-center text-[11px] text-fg focus:outline-none focus:border-accent"
+                          />
+                        </label>
+                      )}
+                    </>
+                  )}
+                </div>
               )}
             </div>
 

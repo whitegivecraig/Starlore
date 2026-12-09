@@ -1,5 +1,5 @@
 import type { ApiConfig, ImageGenConfig, MessageImage } from '../types';
-import { requestChatCompletion } from './llmClient';
+import { requestTaskChatCompletion } from './sidecarClient';
 import { blobToDataUrl, compressDataUrl } from './imageTools';
 import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp';
 import { detectVendor } from './mediaProviders';
@@ -154,8 +154,9 @@ export function buildImagePrompt(params: {
 
 /** 让当前文本模型把草稿润色成更像样的生图提示词 */
 export async function polishImagePrompt(draft: string, apiConfig: ApiConfig): Promise<string> {
-  const out = await requestChatCompletion({
+  const out = await requestTaskChatCompletion({
     apiConfig,
+    task: 'mediaDirector',
     messages: [
       {
         role: 'system',

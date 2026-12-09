@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   Cloud,
   CornerDownLeft,
@@ -33,12 +33,13 @@ import {
   type NativeVaultInfo,
 } from '../../utils/localVault';
 import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault';
+import { lazyWithRetry } from '../../utils/lazyRetry';
 import { Alert, Badge, Button, SectionCard } from '../ui';
 
-const SyncModal = lazy(() =>
+const SyncModal = lazyWithRetry(() =>
   import('../SyncModal').then((m) => ({ default: m.SyncModal }))
 );
-const UpdateModal = lazy(() =>
+const UpdateModal = lazyWithRetry(() =>
   import('../UpdateModal').then((m) => ({ default: m.UpdateModal }))
 );
 

@@ -458,12 +458,14 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           void speak({ id: targetAssistantMsgId, text: cleanText, profile });
         }
       }
+      return true;
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') {
         // 用户主动中断，不用报错
       } else {
         setErrorMsg({ ...formatApiError(err, apiConfig), sessionId: activeSession.id });
       }
+      return false;
     } finally {
       if (!gotFirstToken) {
         // 一个 token 都没拿到：重生成回滚空 swipe；新消息删掉「...」占位气泡。
@@ -516,6 +518,53 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     const history = [...activeSession.messages, userMsg];
     await runGeneration(history, placeholderAssistant.id, false, trimmed, { responder });
     return true;
+  };
+
+  /** 剧场自主演戏（Theater Auto-Play）：不插入假用户气泡，由 AI 角色接力推进一轮 */
+  const stepTheaterTurn = async (directorGoal?: string): Promise<boolean> => {
+    if (isStreaming) return false;
+    if (!apiConfig.model.trim() && !demoMode) {
+      setErrorMsg({
+        title: '还没选模型',
+        hint: '先启动本地服务或配置云端 API，再开启自主演戏。',
+        sessionId: activeSession.id,
+      });
+      return false;
+    }
+
+    const lastAssistant = [...activeSession.messages]
+      .reverse()
+      .find((m) => m.role === 'assistant');
+    const lastSpeaker = lastAssistant?.speakerName || activeCharacter.name;
+    const goalHint = directorGoal?.trim()
+      ? `\n【导演本场目标/冲突提示】${directorGoal.trim()}`
+      : '';
+
+    const theaterPrompt =
+      `（剧场自主演戏轮次：上一轮发言或行动的是「${lastSpeaker}」。` +
+      `请顺着当前情境自然接续下一轮戏份；若有其他在场角色在场，优先让另一位角色接话或推动冲突与互动，不要重复上一轮的话。）${goalHint}`;
+
+    const useAuto = activeSessionCast.length > 0 || resolveSceneMode(activeSession) === 'multi';
+    const targetResponder = useAuto ? autoResponder : mainResponder;
+
+    const placeholderAssistant = appendMessage(activeSession.id, {
+      role: 'assistant',
+      content: '...',
+      ...(demoMode ? { isDemo: true } : {}),
+      speakerId:
+        targetResponder.kind === 'main' || targetResponder.kind === 'auto'
+          ? undefined
+          : targetResponder.id,
+      speakerName:
+        targetResponder.kind === 'main' || targetResponder.kind === 'auto'
+          ? undefined
+          : targetResponder.name,
+    });
+
+    return runGeneration(activeSession.messages, placeholderAssistant.id, false, '（剧场自主演戏）', {
+      responder: targetResponder,
+      extraUserTurn: theaterPrompt,
+    });
   };
 
   const regenerate = async (msgId: string) => {
@@ -637,6 +686,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     responder,
     // 动作
     send,
+    stepTheaterTurn,
     regenerate,
     continueWriting,
     retry,

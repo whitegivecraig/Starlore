@@ -19,12 +19,17 @@ export function normalizePlotPlan(raw?: Partial<PlotPlan> | null): PlotPlan {
     : [];
   const strictness =
     raw?.strictness === 'loose' || raw?.strictness === 'strict' ? raw.strictness : 'balanced';
+  const trpgPreset =
+    raw?.trpgPreset === 'dnd5e' || raw?.trpgPreset === 'coc7' || raw?.trpgPreset === 'custom'
+      ? raw.trpgPreset
+      : 'none';
   return {
     enabled: raw?.enabled === true,
     premise: typeof raw?.premise === 'string' ? raw.premise : '',
     rules: typeof raw?.rules === 'string' ? raw.rules : '',
     goals,
     strictness,
+    trpgPreset,
   };
 }
 

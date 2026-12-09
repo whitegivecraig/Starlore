@@ -43,13 +43,20 @@ export function branchSessionInState(
     swipes: m.swipes ? [...m.swipes] : undefined,
   }));
   const lastVars = [...clonedMessages].reverse().find((m) => m.variables)?.variables;
+  const branchMsg = target.messages[idx];
+  const branchPreview = (branchMsg?.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+  const now = Date.now();
   const newSess: ChatSession = {
     ...target,
     id: uid('sess'),
     title: `${target.title} (分支)`,
     messages: clonedMessages,
     ...(lastVars ? { variables: { ...lastVars } } : { variables: undefined }),
-    updatedAt: Date.now(),
+    parentSessionId: target.id,
+    branchPointMessageId: messageId,
+    branchPointPreview: branchPreview || undefined,
+    branchCreatedAt: now,
+    updatedAt: now,
   };
   // 分支继承断点之前的长期记忆，新分支不必从零开始积累
   const branchSummaries = prev.summaries

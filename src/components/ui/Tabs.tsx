@@ -33,7 +33,7 @@ export function Tabs<T extends string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'flex gap-1 overflow-x-auto border-b border-line px-2 pt-1.5 shrink-0',
+        'no-scrollbar grid grid-cols-4 border-b border-line px-1.5 pt-1 shrink-0 sm:flex sm:gap-1 sm:overflow-x-auto sm:px-2 sm:pt-1.5',
         'lg:w-44 lg:flex-col lg:gap-1 lg:overflow-visible lg:border-b-0 lg:border-r lg:p-3',
         className
       )}
@@ -48,7 +48,7 @@ export function Tabs<T extends string>({
             aria-selected={active}
             onClick={() => onChange(item.id)}
             className={cn(
-              'flex shrink-0 items-center gap-1.5 px-3 py-2 text-xs font-medium transition-colors cursor-pointer',
+              'flex min-w-0 shrink-0 items-center justify-center gap-1 px-1.5 py-2 text-[11px] font-medium transition-colors cursor-pointer sm:justify-start sm:gap-1.5 sm:px-3 sm:text-xs',
               'border-b-2 lg:border-b-0 lg:border-l-2 lg:rounded-lg',
               active
                 ? 'border-accent bg-accent-soft text-fg lg:pl-2.5'
@@ -56,7 +56,7 @@ export function Tabs<T extends string>({
             )}
           >
             {item.icon}
-            <span className="whitespace-nowrap">{item.label}</span>
+            <span className="truncate whitespace-nowrap">{item.label}</span>
             {item.badge && <span className="ml-auto text-[10px] text-fg-subtle">{item.badge}</span>}
           </button>
         );

@@ -1,5 +1,5 @@
-import React, { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown } from 'lucide-react';
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowDown, Clapperboard, Dices, Play, Square, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import {
   matchWorldbookEntries,
@@ -14,6 +14,7 @@ import { stripStreamingVariableTags } from '../utils/macroEngine';
 import { readCharacterAffection } from '../utils/affection';
 import { applyTextRules } from '../utils/regexRules';
 import { bgmPlayer } from '../utils/bgmPlayer';
+import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine';
 import { resolveEmotionAvatar } from '../utils/emotionSprite';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceClient';
 import { copyText } from '../utils/clipboard';
@@ -25,12 +26,17 @@ import { useAutoSummary } from '../hooks/useAutoSummary';
 import { useTheme } from '../hooks/useTheme';
 import { ImageLightbox } from './MessageImage';
 import { ImageJobDock } from './ImageJobDock';
+import { PanelErrorBoundary } from './ErrorBoundary';
+import { lazyWithRetry } from '../utils/lazyRetry';
 
-const ImageStudio = lazy(() =>
+const ImageStudio = lazyWithRetry(() =>
   import('./ImageStudio').then((m) => ({ default: m.ImageStudio }))
 );
-const StageDock = lazy(() =>
+const StageDock = lazyWithRetry(() =>
   import('./StageDock').then((m) => ({ default: m.StageDock }))
+);
+const StoryGraphModal = lazyWithRetry(() =>
+  import('./StoryGraphModal').then((m) => ({ default: m.StoryGraphModal }))
 );
 import { Button } from './ui';
 import { SceneStatusDrawer } from './SceneStatusDrawer';
@@ -89,6 +95,27 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [bgmOn, setBgmOn] = useState(false);
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
+  const [storyGraphOpen, setStoryGraphOpen] = useState(false);
+  const [theaterOpen, setTheaterOpen] = useState(false);
+  const [theaterState, setTheaterState] = useState<{ sessionId: string; remaining: number }>({
+    sessionId: '',
+    remaining: 0,
+  });
+  const theaterRemaining =
+    theaterState.sessionId === activeSession.id ? theaterState.remaining : 0;
+  const setTheaterRemaining = useCallback(
+    (updater: number | ((prev: number) => number)) => {
+      setTheaterState((prev) => {
+        const cur = prev.sessionId === activeSession.id ? prev.remaining : 0;
+        const next = typeof updater === 'function' ? updater(cur) : updater;
+        return { sessionId: activeSession.id, remaining: Math.max(0, next) };
+      });
+    },
+    [activeSession.id]
+  );
+  const [theaterTotal, setTheaterTotal] = useState(5);
+  const [theaterGoal, setTheaterGoal] = useState('');
+  const [theaterDelaySec, setTheaterDelaySec] = useState(2);
   /** 长对话分页：按存档记录展开条数，默认只渲染最近 50 条，避免长对话卡顿 */
   const [visibleLimits, setVisibleLimits] = useState<Record<string, number>>({});
   const visibleLimit = visibleLimits[activeSession.id] ?? 50;
@@ -206,10 +233,41 @@ export const ChatView: React.FC<ChatViewProps> = ({
       lastContent: lastMessageContent,
     });
 
-  // 切存档时把正在朗读的停掉，避免串场
+  // 切存档时把正在朗读停掉，避免串场
   useEffect(() => {
     stopSpeech();
   }, [activeSession.id, stopSpeech]);
+
+  // 剧场自主演戏调度循环：等本轮流式与朗读都结束后，停顿 N 秒触发下一轮
+  const stepTheaterRef = useRef(gen.stepTheaterTurn);
+  useEffect(() => {
+    stepTheaterRef.current = gen.stepTheaterTurn;
+  });
+  useEffect(() => {
+    if (theaterRemaining <= 0) return;
+    if (gen.isStreaming || speakingId || speechLoadingId) return;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        const ok = await stepTheaterRef.current(theaterGoal);
+        if (!ok) {
+          setTheaterRemaining(0);
+        } else {
+          setTheaterRemaining((r) => Math.max(0, r - 1));
+        }
+      })();
+    }, Math.max(0, theaterDelaySec) * 1000);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    theaterRemaining,
+    theaterGoal,
+    theaterDelaySec,
+    gen.isStreaming,
+    speakingId,
+    speechLoadingId,
+    setTheaterRemaining,
+  ]);
 
   // 边打字边预览会激活哪些世界书条目，不用等生成完才知道
   const liveEntries = useMemo(() => {
@@ -220,6 +278,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const handleSend = () => {
     const text = input.trim();
     if (!text || gen.isStreaming) return;
+    if (theaterRemaining > 0) setTheaterRemaining(0);
+    const roll = parseRollCommand(text);
+    if (roll) {
+      if (gen.missingModel) {
+        void gen.send(roll.summaryText, true);
+        return;
+      }
+      pinToBottom();
+      setInput('');
+      setDirectiveMode(false);
+      void gen.send(roll.summaryText, true);
+      return;
+    }
     if (gen.missingModel) {
       // 让生成逻辑去报「还没选模型」，输入框内容原样保留
       void gen.send(text, directiveMode);
@@ -409,6 +480,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
   };
 
+  const pendingChecks = useMemo(() => {
+    if (gen.isStreaming) return [];
+    const preset = activeSession.plot?.enabled ? activeSession.plot.trpgPreset : 'none';
+    if (!preset || preset === 'none') return [];
+    return parseCheckRequests(lastAssistantText);
+  }, [gen.isStreaming, activeSession.plot, lastAssistantText]);
+
+  const handleQuickCheck = (label: string, target: number, mode: 'dc' | 'coc') => {
+    if (gen.isStreaming) return;
+    const roll =
+      mode === 'coc'
+        ? rollDiceExpression(`coc ${target}`)
+        : rollDiceExpression('1d20');
+    if (!roll) return;
+    const resultLine =
+      mode === 'dc'
+        ? `${roll.summaryText}（检定「${label}」DC ${target} → ${roll.total >= target ? '成功' : '失败'}）`
+        : `${roll.summaryText}（检定「${label}」）`;
+    pinToBottom();
+    void gen.send(resultLine, true);
+  };
+
   return (
     <div className="relative flex h-dvh w-full flex-col bg-surface">
       <TopBar
@@ -447,6 +540,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onToggleTheme={toggleTheme}
         onOpenSessions={onOpenSessions}
         onOpenSettings={(tab) => onOpenSettings(tab)}
+        onOpenStoryGraph={() => setStoryGraphOpen(true)}
+        theaterActive={theaterRemaining > 0}
+        onToggleTheater={() => setTheaterOpen((v) => !v)}
         showMenuButton={showMenuButton}
       />
 
@@ -645,6 +741,107 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {liveEntries.length > 0 && <LiveWorldbookStrip titles={liveEntries} />}
 
+      {pendingChecks.length > 0 && (
+        <div className="mx-3 mb-2 flex flex-wrap items-center gap-1.5 rounded-xl border border-warn-line/60 bg-warn-soft/40 px-3 py-1.5 text-xs sm:mx-5">
+          <span className="inline-flex items-center gap-1 text-[11px] font-medium text-warn-fg">
+            <Dices className="h-3.5 w-3.5" />
+            待检定：
+          </span>
+          {pendingChecks.map((chk) => (
+            <Button
+              key={`${chk.mode}-${chk.label}-${chk.target}`}
+              size="xs"
+              onClick={() => handleQuickCheck(chk.label, chk.target, chk.mode)}
+              title={chk.mode === 'coc' ? `投 1d100（技能 ${chk.target}）` : `投 1d20 对比 DC ${chk.target}`}
+            >
+              <Dices className="h-3 w-3" />
+              {chk.label} ({chk.mode === 'coc' ? `技能 ${chk.target}` : `DC ${chk.target}`})
+            </Button>
+          ))}
+        </div>
+      )}
+
+      {(theaterOpen || theaterRemaining > 0) && (
+        <div className="mx-3 mb-2 flex flex-wrap items-center gap-2 rounded-xl border border-accent-line/60 bg-accent-soft/40 px-3 py-2 text-xs sm:mx-5">
+          <div className="flex items-center gap-1.5 font-medium text-fg">
+            <Clapperboard className="h-3.5 w-3.5 text-accent" />
+            <span>AI 自主演戏</span>
+            {theaterRemaining > 0 && (
+              <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[10px] text-accent">
+                剩余 {theaterRemaining} 轮
+              </span>
+            )}
+          </div>
+          <input
+            type="text"
+            value={theaterGoal}
+            onChange={(e) => setTheaterGoal(e.target.value)}
+            disabled={theaterRemaining > 0}
+            placeholder="可选：导演冲突/目标提示（如：两人围绕遗失的钥匙争执）"
+            className="min-w-[180px] flex-1 rounded-lg border border-line bg-surface/80 px-2.5 py-1 text-[11px] text-fg placeholder:text-fg-subtle focus:outline-none disabled:opacity-60"
+          />
+          <label className="flex items-center gap-1 text-[11px] text-fg-muted">
+            轮数
+            <select
+              value={theaterTotal}
+              onChange={(e) => setTheaterTotal(Number(e.target.value))}
+              disabled={theaterRemaining > 0}
+              className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg"
+            >
+              <option value={3}>3</option>
+              <option value={5}>5</option>
+              <option value={10}>10</option>
+            </select>
+          </label>
+          <label className="flex items-center gap-1 text-[11px] text-fg-muted">
+            间隔
+            <select
+              value={theaterDelaySec}
+              onChange={(e) => setTheaterDelaySec(Number(e.target.value))}
+              disabled={theaterRemaining > 0}
+              className="rounded border border-line bg-surface px-1.5 py-0.5 text-[11px] text-fg"
+            >
+              <option value={1}>1s</option>
+              <option value={2}>2s</option>
+              <option value={4}>4s</option>
+            </select>
+          </label>
+          {theaterRemaining > 0 ? (
+            <Button
+              size="xs"
+              variant="danger"
+              onClick={() => {
+                setTheaterRemaining(0);
+                gen.stop();
+              }}
+            >
+              <Square className="h-3 w-3" />
+              喊卡停止
+            </Button>
+          ) : (
+            <Button
+              size="xs"
+              variant="primary"
+              disabled={gen.isStreaming}
+              onClick={() => setTheaterRemaining(theaterTotal)}
+            >
+              <Play className="h-3 w-3" />
+              开拍
+            </Button>
+          )}
+          {theaterRemaining === 0 && (
+            <button
+              type="button"
+              onClick={() => setTheaterOpen(false)}
+              className="ml-auto rounded p-1 text-fg-muted hover:bg-hover cursor-pointer"
+              aria-label="收起自主演戏面板"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+
       <Composer
         value={input}
         onChange={setInput}
@@ -704,6 +901,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onClose={() => setSceneStatusOpen(false)}
         onOpenSettings={(tab) => onOpenSettings(tab)}
       />
+
+      {storyGraphOpen && (
+        <PanelErrorBoundary>
+          <Suspense fallback={null}>
+            <StoryGraphModal
+              open
+              onClose={() => setStoryGraphOpen(false)}
+              onJumpToMessage={(messageId) => {
+                const el = document.querySelector(`[data-msg-id="${messageId}"]`);
+                el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
     </div>
   );
 };

@@ -7,7 +7,7 @@ import type {
   SessionSummary,
   Worldbook,
 } from '../types';
-import { requestChatCompletion } from './llmClient.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
 import { stripNpcMarkers } from './npcCast.ts';
 import { stripPlotProgress } from './plotPlan.ts';
 import { stripSpeakerMarker } from './speakerMarker.ts';
@@ -183,8 +183,9 @@ export async function summarizeSession({
     .filter(Boolean)
     .join('\n');
 
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'summary',
     messages: [
       { role: 'system', content: SYSTEM_PROMPT },
       { role: 'user', content: userContent },

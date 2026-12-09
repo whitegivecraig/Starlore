@@ -1,5 +1,6 @@
 import type { ApiConfig, Character, VoiceProfile, Worldbook } from '../types';
-import { isLocalBaseUrl, requestChatCompletion } from './llmClient';
+import { isLocalBaseUrl } from './llmClient';
+import { requestTaskChatCompletion } from './sidecarClient';
 import { buildImagePrompt, sceneTextForImage } from './mediaClient';
 
 /**
@@ -123,8 +124,9 @@ export async function inferVoiceProfile(
     .join('\n');
 
   try {
-    const raw = await requestChatCompletion({
+    const raw = await requestTaskChatCompletion({
       apiConfig,
+      task: 'mediaDirector',
       temperature: 0.4,
       maxTokens: 400,
       messages: [
@@ -291,8 +293,9 @@ export async function directSceneImage(req: SceneRequest): Promise<SceneDirectio
   const prev = sceneTextForImage(req.previousText || '', 220);
 
   try {
-    const raw = await requestChatCompletion({
+    const raw = await requestTaskChatCompletion({
       apiConfig,
+      task: 'mediaDirector',
       temperature: 0.8,
       maxTokens: 500,
       messages: [
@@ -378,8 +381,9 @@ export async function directPortrait(req: {
     .join('\n');
 
   try {
-    const raw = await requestChatCompletion({
+    const raw = await requestTaskChatCompletion({
       apiConfig,
+      task: 'mediaDirector',
       temperature: 0.7,
       maxTokens: 400,
       messages: [

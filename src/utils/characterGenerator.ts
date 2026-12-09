@@ -1,5 +1,5 @@
 import type { ApiConfig, Character, OpenAIMessage } from '../types';
-import { requestChatCompletion } from './llmClient';
+import { requestTaskChatCompletion } from './sidecarClient';
 
 /**
  * 用一句自然语言描述生成一个立体角色。
@@ -137,8 +137,9 @@ export async function generateCharacterFromDescription(
     { role: 'user', content: `角色的初步描述：\n${description.trim()}` },
   ];
 
-  const raw = await requestChatCompletion({
+  const raw = await requestTaskChatCompletion({
     apiConfig,
+    task: 'characterGen',
     messages,
     signal,
     maxTokens: 1600,
