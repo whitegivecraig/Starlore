@@ -14,13 +14,8 @@ import type {
   Worldbook,
 } from '../types';
 import type { BalanceResult } from '../utils/balanceClient';
-import {
-  buildSyncBundle,
-  mergePersistedState,
-  parseSyncInput,
-  type SyncBundle,
-  type SyncImportOptions,
-} from '../utils/syncBundle';
+// 只取类型：运行时实现已改为按需 import，避免 syncBundle 进首屏主包
+import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle';
 import {
   hasLocalOverflowed,
   loadIdbSnapshot,
@@ -760,25 +755,31 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  // syncBundle 只在同步/备份时用，按需加载以免拖进首屏主包
   const exportSyncBundle = useCallback(
-    (includeImages = true): SyncBundle => buildSyncBundle(latestState.current, includeImages),
+    async (includeImages = true): Promise<SyncBundle> => {
+      const { buildSyncBundle } = await import('../utils/syncBundle');
+      return buildSyncBundle(latestState.current, includeImages);
+    },
     []
   );
 
-  const exportAllData = useCallback(
-    () => JSON.stringify(buildSyncBundle(latestState.current, true), null, 2),
-    []
-  );
+  const exportAllData = useCallback(async () => {
+    const { buildSyncBundle } = await import('../utils/syncBundle');
+    return JSON.stringify(buildSyncBundle(latestState.current, true), null, 2);
+  }, []);
 
   const applySyncBundle = useCallback(
-    (bundle: SyncBundle, options: SyncImportOptions = { mode: 'overwrite' }) => {
+    async (bundle: SyncBundle, options: SyncImportOptions = { mode: 'overwrite' }) => {
+      const { mergePersistedState } = await import('../utils/syncBundle');
       commitState((prev) => mergePersistedState(prev, bundle.state, options));
     },
     [commitState]
   );
 
   const importAllData = useCallback(
-    (jsonStr: string, options: SyncImportOptions = { mode: 'overwrite' }) => {
+    async (jsonStr: string, options: SyncImportOptions = { mode: 'overwrite' }) => {
+      const { mergePersistedState, parseSyncInput } = await import('../utils/syncBundle');
       const parsed = parseSyncInput(jsonStr);
       if (!parsed.ok) {
         return { ok: false, error: parsed.error };

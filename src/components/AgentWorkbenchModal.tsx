@@ -1,0 +1,614 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Check,
+  Loader2,
+  RotateCcw,
+  Send,
+  Sparkles,
+  TriangleAlert,
+  Wand2,
+} from 'lucide-react';
+import { useAppStore } from '../store/useAppStore';
+import { Alert, Badge, Button, IconButton, Input, Modal } from './ui';
+import {
+  applyActions,
+  captureSnapshot,
+  createBrowserUiPrefs,
+  createMemoryUiPrefs,
+  describeAction,
+  filterActionsByExistingRefs,
+  planOffline,
+  revertSnapshot,
+  withResolvedWorldbookTarget,
+  type AgentAction,
+  type AgentPlan,
+  type FieldChange,
+  type ManualHit,
+  type NavigationIntent,
+  type SettingsTabId,
+  type ToggleViewId,
+  type WorkbenchSnapshot,
+  type WorkbenchState,
+} from '../utils/agentWorkbench.ts';
+import { planOnline } from '../utils/agentPlanner.ts';
+import { resolvedWorldbookId } from '../utils/sessionMemory.ts';
+import { searchManual, type ManualSearchResult } from '../data/manualKnowledge.ts';
+
+interface AgentWorkbenchModalProps {
+  open: boolean;
+  onClose: () => void;
+  onOpenSettings: (tab: SettingsTabId) => void;
+  onToggleView: (view: ToggleViewId) => void;
+}
+
+interface Turn {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  engine?: 'online' | 'offline';
+  /** 引擎降级说明：在线失败退回离线时告诉用户为什么 */
+  note?: string;
+  plan?: AgentPlan;
+  manual: ManualSearchResult[];
+  /** 用户勾选要应用的 Action 下标 */
+  selected: number[];
+  /** 引用存在性校验丢掉的 Action 及原因 */
+  dropped: string[];
+  applied?: boolean;
+  undone?: boolean;
+  changes?: FieldChange[];
+  navigations?: NavigationIntent[];
+}
+
+/** 快捷指令胶囊：覆盖最高频的四类需求 */
+const QUICK_PROMPTS = [
+  '推荐一组小说创作参数',
+  '开启 CoC 跑团模式',
+  '为什么世界书没触发？',
+  '把主题换成浅色',
+  '把回车改成换行',
+];
+
+const formatValue = (value: unknown): string => {
+  if (value === undefined) return '（未设置）';
+  if (value === null) return '（空）';
+  if (typeof value === 'boolean') return value ? '开启' : '关闭';
+  if (typeof value === 'string') return value === '' ? '（空）' : value;
+  if (typeof value === 'number') return String(value);
+  return JSON.stringify(value);
+};
+
+const uid = () => `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
+  open,
+  onClose,
+  onOpenSettings,
+  onToggleView,
+}) => {
+  const {
+    apiConfig,
+    mediaConfig,
+    textRules,
+    worldbooks,
+    personas,
+    characters,
+    activeSession,
+    updateApiConfig,
+    updateMediaConfig,
+    setTextRules,
+    upsertWorldbook,
+    updateSessionMeta,
+  } = useAppStore();
+
+  const [turns, setTurns] = useState<Turn[]>([]);
+  const [input, setInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  /** 最近一次应用的快照：只保留一份，撤销针对最近一次变更 */
+  const [undo, setUndo] = useState<{ turnId: string; snapshot: WorkbenchSnapshot } | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  const uiPort = useMemo(() => createBrowserUiPrefs(), []);
+
+  const workbenchState: WorkbenchState = useMemo(
+    () => ({
+      apiConfig,
+      mediaConfig,
+      textRules,
+      worldbooks,
+      session: activeSession,
+    }),
+    [apiConfig, mediaConfig, textRules, worldbooks, activeSession]
+  );
+
+  const onlineReady = apiConfig.baseUrl.trim().length > 0;
+
+  useEffect(() => {
+    if (!open) return;
+    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
+  }, [turns, open]);
+
+  /**
+   * 把纯逻辑算出的新状态写回 store；UI 偏好已由端口在 applyActions 里写完。
+   *
+   * 只写真正变了的切片：`applyActions` 对未改动的切片保持同一引用，
+   * 而 `updateSessionMeta` 会推进 `updatedAt`——无条件写会让「只改主题」也把存档顶到列表最前。
+   */
+  const commit = useCallback(
+    (next: WorkbenchState) => {
+      if (next.apiConfig !== apiConfig) updateApiConfig(next.apiConfig);
+      if (next.mediaConfig !== mediaConfig) {
+        updateMediaConfig({ image: next.mediaConfig.image, voice: next.mediaConfig.voice });
+      }
+      if (next.textRules !== textRules) setTextRules(next.textRules);
+      for (const wb of next.worldbooks) {
+        // 引用变了才写，避免整本世界书无谓落盘
+        if (worldbooks.find((w) => w.id === wb.id) !== wb) upsertWorldbook(wb);
+      }
+      if (next.session !== activeSession) {
+        updateSessionMeta(next.session.id, {
+          sceneMode: next.session.sceneMode,
+          trackAffection: next.session.trackAffection,
+          personaId: next.session.personaId,
+          // 缺席表示「继承主角的世界书」；写成 undefined 语义等价（消费方按真值判断），
+          // 反而是撤销时必须把键删掉才能恢复继承态，所以这里照实传。
+          worldbookId: next.session.worldbookId,
+          plot: next.session.plot,
+        });
+      }
+    },
+    [
+      apiConfig,
+      mediaConfig,
+      textRules,
+      activeSession,
+      updateApiConfig,
+      updateMediaConfig,
+      setTextRules,
+      upsertWorldbook,
+      updateSessionMeta,
+      worldbooks,
+    ]
+  );
+
+  const submit = useCallback(
+    async (raw: string) => {
+      const text = raw.trim();
+      if (!text || loading) return;
+      setInput('');
+      setLoading(true);
+
+      const userTurn: Turn = {
+        id: uid(),
+        role: 'user',
+        text,
+        manual: [],
+        selected: [],
+        dropped: [],
+      };
+      setTurns((prev) => [...prev, userTurn]);
+
+      // 任何一步抛错都必须复位 loading：否则输入框永久禁用、界面卡在「正在规划…」
+      try {
+        const manual = searchManual(text, 4);
+        let plan: AgentPlan;
+        let note = '';
+
+        if (onlineReady) {
+          try {
+            plan = await planOnline({
+              input: text,
+              apiConfig,
+              ctx: {
+                state: workbenchState,
+                ui: { theme: uiPort.readTheme(), enterKeyMode: uiPort.readEnterKeyMode() },
+                manualHits: manual as ManualHit[],
+              },
+            });
+          } catch (err) {
+            plan = planOffline(text, { searchManual: () => manual });
+            note = `在线引擎调用失败，已退回离线规则：${
+              err instanceof Error ? err.message : '未知错误'
+            }`;
+          }
+        } else {
+          plan = planOffline(text, { searchManual: () => manual });
+          note = '未配置接口地址，当前为离线规则模式（只能识别明确的指令）。';
+        }
+
+        const { kept, dropped } = filterActionsByExistingRefs(
+          withResolvedWorldbookTarget(
+            plan.actions,
+            resolvedWorldbookId(activeSession, characters)
+          ),
+          {
+            personaIds: personas.map((p) => p.id),
+            worldbookIds: worldbooks.map((w) => w.id),
+          }
+        );
+        const finalPlan: AgentPlan = { ...plan, actions: kept };
+
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: uid(),
+            role: 'assistant',
+            text: finalPlan.reply,
+            engine: finalPlan.engine,
+            note,
+            plan: finalPlan,
+            manual,
+            // 默认全选，用户可以逐条取消
+            selected: finalPlan.actions.map((_, i) => i),
+            dropped: [
+              ...dropped.map((d) => d.reason),
+              ...finalPlan.rejected.map((r) => r.reason),
+            ],
+          },
+        ]);
+      } catch (err) {
+        setTurns((prev) => [
+          ...prev,
+          {
+            id: uid(),
+            role: 'assistant',
+            text: '规划时出错了，请重试或换个说法。',
+            engine: 'offline',
+            note: err instanceof Error ? err.message : '未知错误',
+            manual: [],
+            selected: [],
+            dropped: [],
+          },
+        ]);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [loading, onlineReady, apiConfig, workbenchState, uiPort, personas, worldbooks, characters, activeSession]
+  );
+
+  const toggleAction = useCallback((turnId: string, index: number) => {
+    setTurns((prev) =>
+      prev.map((t) => {
+        if (t.id !== turnId || t.applied) return t;
+        const has = t.selected.includes(index);
+        return {
+          ...t,
+          selected: has ? t.selected.filter((i) => i !== index) : [...t.selected, index].sort(),
+        };
+      })
+    );
+  }, []);
+
+  const apply = useCallback(
+    (turn: Turn) => {
+      if (!turn.plan || turn.applied) return;
+      const actions = turn.selected
+        .map((i) => turn.plan!.actions[i])
+        .filter((a): a is AgentAction => Boolean(a));
+      if (actions.length === 0) return;
+
+      const snapshot = captureSnapshot(workbenchState, uiPort);
+      const result = applyActions(workbenchState, actions, uiPort);
+      commit(result.state);
+      setUndo({ turnId: turn.id, snapshot });
+
+      for (const nav of result.navigations) {
+        if (nav.kind === 'settings_tab') onOpenSettings(nav.target as SettingsTabId);
+        else onToggleView(nav.target as ToggleViewId);
+      }
+
+      setTurns((prev) =>
+        prev.map((t) =>
+          t.id === turn.id
+            ? { ...t, applied: true, changes: result.changes, navigations: result.navigations }
+            : t
+        )
+      );
+      if (result.navigations.length > 0) onClose();
+    },
+    [workbenchState, uiPort, commit, onOpenSettings, onToggleView, onClose]
+  );
+
+  const doUndo = useCallback(() => {
+    if (!undo) return;
+    commit(revertSnapshot(undo.snapshot, uiPort));
+    setTurns((prev) => prev.map((t) => (t.id === undo.turnId ? { ...t, undone: true } : t)));
+    setUndo(null);
+  }, [undo, commit, uiPort]);
+
+  const reset = useCallback(() => {
+    setTurns([]);
+    setUndo(null);
+    setInput('');
+  }, []);
+
+  /** 待确认的那一轮：只对最近一条未应用的助手消息算预览 */
+  const pending = useMemo(
+    () =>
+      [...turns]
+        .reverse()
+        .find((t) => t.role === 'assistant' && t.plan && !t.applied && t.plan.actions.length > 0),
+    [turns]
+  );
+
+  const preview = useMemo(() => {
+    if (!pending?.plan) return null;
+    const actions = pending.selected
+      .map((i) => pending.plan!.actions[i])
+      .filter((a): a is AgentAction => Boolean(a));
+    if (actions.length === 0) return null;
+    // 预览不能真写 localStorage：用一个内存端口跑同一套纯逻辑
+    const dryPort = createMemoryUiPrefs({
+      theme: uiPort.readTheme(),
+      enterKeyMode: uiPort.readEnterKeyMode(),
+    });
+    return applyActions(workbenchState, actions, dryPort);
+  }, [pending, workbenchState, uiPort]);
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="AI 管家 · 内置手册"
+      subtitle={
+        onlineReady
+          ? '一句话改设置：先预览、确认后应用，应用后可一键撤销。'
+          : '未配置接口地址：当前为离线规则模式，仍可查手册与改常用设置。'
+      }
+      icon={<Sparkles className="h-4 w-4 text-accent" />}
+      maxWidthClass="max-w-2xl"
+      z={60}
+      closeLabel="关闭 AI 管家"
+      bodyClassName="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4"
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          <Button size="xs" variant="ghost" onClick={reset} disabled={turns.length === 0}>
+            清空对话
+          </Button>
+          <div className="flex items-center gap-2">
+            {undo && (
+              <Button
+                size="sm"
+                variant="warn"
+                icon={<RotateCcw className="h-3.5 w-3.5" />}
+                onClick={doUndo}
+              >
+                撤销上一次变更
+              </Button>
+            )}
+            <Button size="sm" variant="secondary" onClick={onClose}>
+              关闭
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      {/* 快捷指令胶囊 */}
+      <div className="flex shrink-0 flex-wrap gap-1.5">
+        {QUICK_PROMPTS.map((p) => (
+          <button
+            key={p}
+            type="button"
+            disabled={loading}
+            onClick={() => void submit(p)}
+            className="cursor-pointer rounded-full border border-line bg-raised px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-accent disabled:opacity-45"
+          >
+            {p}
+          </button>
+        ))}
+      </div>
+
+      {/* 对话区 */}
+      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+        {turns.length === 0 && (
+          <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center">
+            <Wand2 className="mx-auto h-5 w-5 text-fg-subtle" />
+            <p className="mt-2 text-xs text-fg-muted">想调什么？直接说。</p>
+            <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
+              比如「把回复调得更有想象力一点，开启自动朗读，把回车改成换行」。
+              <br />
+              也可以问「为什么世界书没触发？」，我会查内置手册回答。
+            </p>
+          </div>
+        )}
+
+        {turns.map((turn) => (
+          <div key={turn.id} className="space-y-2">
+            {turn.role === 'user' ? (
+              <div className="flex justify-end">
+                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent px-3 py-2 text-xs leading-relaxed text-accent-fg">
+                  {turn.text}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <div className="flex items-center gap-1.5">
+                  <Badge tone={turn.engine === 'online' ? 'info' : 'neutral'}>
+                    {turn.engine === 'online' ? '在线引擎' : '离线规则'}
+                  </Badge>
+                  {turn.applied && !turn.undone && <Badge tone="success">已应用</Badge>}
+                  {turn.undone && <Badge tone="warn">已撤销</Badge>}
+                </div>
+
+                {turn.text && (
+                  <div className="rounded-2xl rounded-bl-sm border border-line bg-raised px-3 py-2 text-xs leading-relaxed text-fg">
+                    {turn.text}
+                  </div>
+                )}
+
+                {turn.note && (
+                  <Alert tone="warn" icon={<TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />}>
+                    {turn.note}
+                  </Alert>
+                )}
+
+                {turn.dropped.length > 0 && (
+                  <Alert tone="danger" title="以下变更被拦下，未生效">
+                    <ul className="mt-0.5 list-disc space-y-0.5 pl-4">
+                      {turn.dropped.map((reason, i) => (
+                        <li key={i}>{reason}</li>
+                      ))}
+                    </ul>
+                  </Alert>
+                )}
+
+                {/* 变更预览卡：逐条勾选 */}
+                {turn.plan && turn.plan.actions.length > 0 && !turn.applied && (
+                  <div className="rounded-xl border border-accent-line bg-accent-soft/40 p-2.5">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-medium text-fg">变更预览</span>
+                      <span className="text-[11px] text-fg-subtle">
+                        已选 {turn.selected.length} / {turn.plan.actions.length} 项
+                      </span>
+                    </div>
+                    <ul className="space-y-1.5">
+                      {turn.plan.actions.map((action, i) => {
+                        const desc = describeAction(action);
+                        const checked = turn.selected.includes(i);
+                        return (
+                          <li key={i}>
+                            <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-line bg-surface px-2 py-1.5">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleAction(turn.id, i)}
+                                className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[var(--accent)]"
+                              />
+                              <span className="min-w-0">
+                                <span className="block text-[11px] font-medium text-fg">
+                                  {desc.label}
+                                </span>
+                                <span className="block break-words text-[11px] text-fg-subtle">
+                                  {desc.detail}
+                                </span>
+                              </span>
+                            </label>
+                          </li>
+                        );
+                      })}
+                    </ul>
+
+                    {turn.id === pending?.id && preview && preview.changes.length > 0 && (
+                      <div className="mt-2 space-y-1 rounded-lg border border-line bg-surface px-2 py-1.5">
+                        <span className="block text-[10px] text-fg-subtle">原值 → 新值</span>
+                        {preview.changes.map((c) => (
+                          <div
+                            key={c.path}
+                            className="flex flex-wrap items-baseline gap-1 text-[11px] leading-relaxed"
+                          >
+                            <span className="text-fg-muted">{c.label}</span>
+                            <span className="text-fg-subtle line-through">{formatValue(c.from)}</span>
+                            <span className="text-fg-subtle">→</span>
+                            <span className="font-medium text-accent">{formatValue(c.to)}</span>
+                            {c.localOnly && <Badge tone="warn">仅本地服务生效</Badge>}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    <div className="mt-2 flex justify-end gap-2">
+                      <Button
+                        size="xs"
+                        variant="primary"
+                        icon={<Check className="h-3.5 w-3.5" />}
+                        disabled={turn.selected.length === 0}
+                        onClick={() => apply(turn)}
+                      >
+                        应用所选
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
+                {/* 已应用的结果 */}
+                {turn.applied && turn.changes && turn.changes.length > 0 && (
+                  <div className="rounded-xl border border-success-line bg-success-soft/40 px-2.5 py-2">
+                    <span className="block text-[10px] text-fg-subtle">已生效</span>
+                    {turn.changes.map((c) => (
+                      <div key={c.path} className="text-[11px] leading-relaxed text-fg">
+                        {c.label}：{formatValue(c.from)} → {formatValue(c.to)}
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* 手册引用来源 */}
+                {turn.manual.length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="flex items-center gap-1 text-[10px] text-fg-subtle">
+                      <BookOpen className="h-3 w-3" />
+                      手册依据
+                    </span>
+                    {turn.manual.map((m) => (
+                      <details
+                        key={m.id}
+                        className="rounded-lg border border-line bg-surface px-2 py-1.5"
+                      >
+                        <summary className="flex cursor-pointer items-center justify-between gap-2 text-[11px] text-fg">
+                          <span className="min-w-0 truncate">{m.title}</span>
+                          <span className="flex shrink-0 items-center gap-1">
+                            <Badge tone="neutral">{m.category}</Badge>
+                            {m.tab && (
+                              <IconButton
+                                size="icon-sm"
+                                label={`打开设置：${m.title}`}
+                                onClick={() => onOpenSettings(m.tab!)}
+                              >
+                                <Send className="h-3 w-3" />
+                              </IconButton>
+                            )}
+                          </span>
+                        </summary>
+                        <p className="mt-1 whitespace-pre-wrap text-[11px] leading-relaxed text-fg-muted">
+                          {m.content}
+                        </p>
+                      </details>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        ))}
+
+        {loading && (
+          <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            正在规划…
+          </div>
+        )}
+      </div>
+
+      {/* 输入框 */}
+      <form
+        className="flex shrink-0 items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void submit(input);
+        }}
+      >
+        <Input
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          placeholder="一句话说要改什么，或问手册…"
+          disabled={loading}
+          aria-label="向 AI 管家提要求"
+        />
+        <Button
+          type="submit"
+          size="md"
+          variant="primary"
+          loading={loading}
+          disabled={input.trim().length === 0}
+          icon={<Send className="h-3.5 w-3.5" />}
+        >
+          发送
+        </Button>
+      </form>
+    </Modal>
+  );
+};
+
+export default AgentWorkbenchModal;

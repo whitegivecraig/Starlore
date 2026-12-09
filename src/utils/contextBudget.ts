@@ -77,25 +77,34 @@ export function applyWorldbookGlobalLoreBudget(
   return { section, used: section.length };
 }
 
+export interface BudgetedEntries {
+  /** 真正注入提示词的条目 */
+  kept: WorldbookEntry[];
+  /** 因预算被裁掉的条目：上下文透视器要把它们明确列出来，而不是静默消失 */
+  dropped: WorldbookEntry[];
+}
+
 export function selectBudgetedWorldbookEntries(
   activeEntries: WorldbookEntry[],
   wbBudget: number,
   initialUsed: number,
   hasLoreSection: boolean,
   renderText: (s: string) => string
-): WorldbookEntry[] {
+): BudgetedEntries {
   let wbUsed = initialUsed;
-  const budgetedEntries: WorldbookEntry[] = [];
+  const kept: WorldbookEntry[] = [];
+  const dropped: WorldbookEntry[] = [];
   for (const e of activeEntries) {
     const contentLen = renderText(e.content.trim()).length + e.title.length + 12;
-    const hasAny = budgetedEntries.length > 0 || hasLoreSection;
+    const hasAny = kept.length > 0 || hasLoreSection;
     if (hasAny && Number.isFinite(wbBudget) && wbUsed + contentLen > wbBudget) {
+      dropped.push(e);
       continue;
     }
-    budgetedEntries.push(e);
+    kept.push(e);
     wbUsed += contentLen;
   }
-  return budgetedEntries;
+  return { kept, dropped };
 }
 
 export function trimHistoryByCharBudget(params: {
@@ -198,9 +207,9 @@ export function selectBudgetedWorldbookEntriesByTokens(
   initialUsedTokens: number,
   hasLoreSection: boolean,
   renderText: (s: string) => string
-): WorldbookEntry[] {
+): BudgetedEntries {
   if (!Number.isFinite(wbTokenBudget)) {
-    return activeEntries;
+    return { kept: activeEntries, dropped: [] };
   }
 
   const candidates = activeEntries.map((entry, idx) => {
@@ -216,16 +225,21 @@ export function selectBudgetedWorldbookEntriesByTokens(
 
   let used = initialUsedTokens;
   const pickedIndices = new Set<number>();
+  const droppedIndices = new Set<number>();
   for (const item of candidates) {
     const hasAny = pickedIndices.size > 0 || hasLoreSection;
     if (hasAny && used + item.cost > wbTokenBudget) {
+      droppedIndices.add(item.idx);
       continue;
     }
     pickedIndices.add(item.idx);
     used += item.cost;
   }
 
-  return activeEntries.filter((_, idx) => pickedIndices.has(idx));
+  return {
+    kept: activeEntries.filter((_, idx) => pickedIndices.has(idx)),
+    dropped: activeEntries.filter((_, idx) => droppedIndices.has(idx)),
+  };
 }
 
 /**

@@ -172,10 +172,14 @@ export interface AppStoreContextValue extends PersistedState {
   }) => void;
   setBalance: (balance: BalanceResult | null) => void;
 
-  exportAllData: () => string;
-  exportSyncBundle: (includeImages?: boolean) => SyncBundle;
-  importAllData: (jsonStr: string, options?: SyncImportOptions) => { ok: boolean; error?: string };
-  applySyncBundle: (bundle: SyncBundle, options?: SyncImportOptions) => void;
+  // 以下四个都按需加载 syncBundle（400 行、只在同步/备份时用），因此是异步的
+  exportAllData: () => Promise<string>;
+  exportSyncBundle: (includeImages?: boolean) => Promise<SyncBundle>;
+  importAllData: (
+    jsonStr: string,
+    options?: SyncImportOptions
+  ) => Promise<{ ok: boolean; error?: string }>;
+  applySyncBundle: (bundle: SyncBundle, options?: SyncImportOptions) => Promise<void>;
   /** 本地存储写入失败（多为配额已满）时的提示文案 */
   storageError: string | null;
 }

@@ -1,0 +1,530 @@
+import type { SettingsTabId } from '../utils/agentWorkbench.ts';
+import { buildWeightedQueryTokens, scoreBm25, tokenize } from '../utils/bm25.ts';
+
+/**
+ * 内置使用手册知识库。
+ *
+ * 切片来源：`SettingsModal.tsx` 的 `SETTING_SEARCH_INDEX`（15 条设置项）+ `docs/` 三篇机制文档
+ * + 实测确认的常见坑。检索复用 `bm25.ts` 的中文 BM25，每次只召回 Top 3~5 条控制 Token。
+ *
+ * 纯数据 + 纯函数，无 DOM 依赖，可在 `node --test` 里直接跑。
+ */
+
+export type ManualCategory =
+  | '角色与世界'
+  | '接口与模型'
+  | '剧情与记忆'
+  | '媒体与语音'
+  | '界面与同步'
+  | '排错';
+
+export interface ManualSlice {
+  id: string;
+  title: string;
+  category: ManualCategory;
+  /** 检索用关键词，空格分隔；命中权重高于正文 */
+  keywords: string;
+  /** 给人看、也给模型读的正文 */
+  content: string;
+  /** 可跳转的设置页 */
+  tab?: SettingsTabId;
+  /** 设置页内的锚点，用于精确滚动定位 */
+  anchor?: string;
+}
+
+export const MANUAL_SLICES: ManualSlice[] = [
+  // ───────────── 角色与世界 ─────────────
+  {
+    id: 'import-char',
+    title: '导入酒馆角色卡（PNG / JSON）',
+    category: '角色与世界',
+    keywords: '导入 角色卡 png json sillytavern chub tavern 酒馆 v2 v3',
+    content:
+      '在「登场角色」顶部工具栏点导入，支持 SillyTavern 的 PNG 角色卡（头像藏在图片 tEXt 块里）与 JSON 卡。' +
+      'V2 / V3 规范都认，V3 的 assets 多资产与群聊专属开场白暂未完整支持。' +
+      '导入后角色会进「登场角色」列表，可再手动编辑设定。',
+    tab: 'characters',
+    anchor: 'char-toolbar',
+  },
+  {
+    id: 'ai-char',
+    title: 'AI 一句话生成角色卡',
+    category: '角色与世界',
+    keywords: 'ai 生成 建卡 一句话 新建 角色 捏人',
+    content:
+      '「登场角色」工具栏里可以让模型根据一句话描述生成整张角色卡（定位、性格、说话风格、场景、开场白）。' +
+      '需要先在「接口与模型」配好可用的文本模型；未配置时按钮会提示先连接接口。',
+    tab: 'characters',
+    anchor: 'char-toolbar',
+  },
+  {
+    id: 'personas',
+    title: '切换 / 新建我的面具',
+    category: '角色与世界',
+    keywords: '面具 persona 身份 我 用户 扮演',
+    content:
+      '「我的面具」是用户（你）在剧情里的身份，可建多个并随时切换。' +
+      '多人同场模式下，不同面具的发言都会进上下文并按发言人加前缀；单线模式只保留当前面具的发言。',
+    tab: 'personas',
+  },
+  {
+    id: 'import-wb',
+    title: '导入 / 新建世界书',
+    category: '角色与世界',
+    keywords: '导入 世界书 worldbook lorebook 设定 词条 新建',
+    content:
+      '「世界书」承载世界观总纲与按需触发的设定条目。可导入 SillyTavern 风格的世界书 JSON，也可手动新建。' +
+      '每个存档可以绑定一本世界书；存档未绑定时会自动继承主角角色卡自带的世界书。',
+    tab: 'worldbooks',
+    anchor: 'wb-toolbar',
+  },
+  {
+    id: 'worldbook-trigger',
+    title: '世界书触发机制（正则 / 扫描深度 / 概率 / 递归 / @D）',
+    category: '角色与世界',
+    keywords: '世界书 触发 关键词 正则 regex 扫描深度 概率 递归 注入顺序 order 深度插入 @D',
+    content:
+      '条目命中逻辑在 worldbookMatch.ts：常驻激活（alwaysActive）之外的条目靠关键词命中。' +
+      '关键词可写成 /吧台|柜台/i 形式的正则，或打开条目上的「正则」开关；正则写错会自动退回子串匹配，不会让整条设定失效。' +
+      '扫描深度只看最近 N 条消息（0 = 扫全部历史）。order 小的先注入。' +
+      '概率 0~100 用「最后一条消息 id + 条目 id」做稳定哈希，同一条消息反复重生成结果不变。' +
+      '命中条目的内容可以再触发别的条目，最多递归两层。' +
+      '@D 深度插入可把条目按深度插进对话历史的指定位置。',
+    tab: 'worldbooks',
+  },
+  {
+    id: 'macro',
+    title: '宏引擎与轻量变量（MVU）',
+    category: '角色与世界',
+    keywords: '宏 macro 变量 mvu setvar getvar roll random 替换 占位符',
+    content:
+      '提示词与正文支持 {{char}}、{{user}}、{{time}}、{{date}}、{{weekday}}、{{random:a,b,c}}、{{pick:...}}、' +
+      '{{roll:1d20}} / {{roll:2d6+3}}、{{lastMessage}}、{{lastUserMessage}}、{{lastCharMessage}}、' +
+      '{{getvar::key}}、{{setvar::key::val}}、{{addvar::key::num}}、{{incvar::key}}、{{decvar::key}} 与 {{// 注释}}。' +
+      '回复侧会自动识别正文里的 {{setvar::...}} 与 <UpdateVariable>...</UpdateVariable>（支持 _.set / _.add / k = v），' +
+      '剥离标签后随消息存档，重生成、删消息与分支回滚都能正确还原变量。',
+  },
+
+  // ───────────── 接口与模型 ─────────────
+  {
+    id: 'api-conn',
+    title: 'API Key / 接口地址 / 模型选择',
+    category: '接口与模型',
+    keywords: 'api key baseurl url 模型 model 测试 连接 本地 ollama lm studio claude gemini 接口地址',
+    content:
+      '「接口与模型 → 接口连接」填 Base URL 与 API Key，点「拉取模型列表」可自动识别模型名（留空时优先挑 qwen 系）。' +
+      '云端接口需支持 CORS；本地推理（LM Studio / Ollama）见「本地推理接入与调优」条目。' +
+      '出于安全，AI 管家工作台不允许读写 API Key、接口地址与模型名，只能由你手动填。',
+    tab: 'api',
+    anchor: 'api-connection',
+  },
+  {
+    id: 'api-ctx',
+    title: '上下文长度 / 温度 / 世界书字数预算',
+    category: '接口与模型',
+    keywords: '上下文 context window 温度 temperature max_tokens 字数 预算 worldbookbudget maxpromptchars 回复长度',
+    content:
+      '常用生成参数：温度 0~1.5（默认 0.75，越高越发散）；回复长度 maxTokens 128~8192（默认 1536）；' +
+      '上下文窗口 contextWindow 4~100 条（默认 20，超出的更早消息会被裁掉并交给 RAG 捞回）。' +
+      '单次提示词字数上限 maxPromptChars 0~200000（0 = 不限，默认 24000）；' +
+      '世界书字数预算 worldbookBudget 0~50000（0 = 不限，默认 3600）。' +
+      '预算调小后，超额的设定条目会被静默裁掉——用「本轮上下文透视」能看到具体被裁了哪几条。',
+    tab: 'api',
+    anchor: 'api-generation',
+  },
+  {
+    id: 'api-adv',
+    title: '高级采样 / 代理 / 后台自动总结',
+    category: '接口与模型',
+    keywords: '高级 采样 top_p min_p 重复惩罚 代理 cors 余额 自动总结 自动优化 思考 disableThinking',
+    content:
+      '高级采样：topP 0.5~1（默认 0.9）、minP 0~0.2（默认 0.05）、重复惩罚 1~1.3（默认 1.05）。' +
+      '注意 minP、重复惩罚与「关闭思考」这三项只对本地服务发送，云端接口不会收到这些字段。' +
+      '同页还有跨域代理地址、余额查询地址，以及后台自动总结与自动优化角色卡的开关和阈值。',
+    tab: 'api',
+    anchor: 'api-advanced',
+  },
+  {
+    id: 'local-only-params',
+    title: '排错：改了 minP / 重复惩罚 / 关闭思考 但云端接口没反应',
+    category: '排错',
+    keywords: 'minp 重复惩罚 repetition_penalty 关闭思考 disableThinking 云端 无效 没反应 不生效 本地',
+    content:
+      'minP、重复惩罚（repetition_penalty）与「关闭思考」（disableThinking）这三项只对本地服务' +
+      '（LM Studio / Ollama 等 llama.cpp 系）发送，避免云端接口收到不兼容字段而报错。' +
+      '如果你在用云端接口，改它们对结果没有任何影响——这不是 bug。' +
+      '云端想调发散度请用温度与 topP。',
+    tab: 'api',
+    anchor: 'api-advanced',
+  },
+  {
+    id: 'local-inference',
+    title: '本地推理接入与调优（LM Studio / Ollama）',
+    category: '接口与模型',
+    keywords: '本地 推理 lm studio ollama llama.cpp vulkan rocm 显卡 跨域 cors 速度 慢 首字延迟',
+    content:
+      'LM Studio 启动 Local Server（默认 http://127.0.0.1:1234/v1）并勾选 Enable CORS；' +
+      'Ollama 需设环境变量 OLLAMA_ORIGINS=* 后重启。' +
+      'AMD 显卡务必用 Vulkan 后端而不是 ROCm：实测 RX 7800 XT 上 ROCm 会让 prefill 回退 CPU，' +
+      '速度降到 0.4 tok/s、首字延迟 18 秒；换 Vulkan 后 prefill 回到 78 tok/s、首字延迟接近 0。' +
+      '建议同时开启 Flash Attention、并发设为 1、全层卸载。' +
+      '思考型模型默认带 reasoning_effort: "none" 关掉思考；若正文为空可把回复长度上限调大到 1200 以上。',
+    tab: 'api',
+    anchor: 'api-connection',
+  },
+  {
+    id: 'cors-proxy',
+    title: '排错：接口报跨域 / CORS 被拦截',
+    category: '排错',
+    keywords: '跨域 cors 被拦截 代理 proxy 报错 failed to fetch 网络错误 workers',
+    content:
+      '纯前端直连时上游未开 CORS 会被浏览器拦截。两种解法：' +
+      '本地开发或预览模式下 vite.config.ts 已内置 /__llm_proxy 零配置代理中间件，自动生效；' +
+      '生产环境可部署仓库里的 workers/llm-proxy.js（Cloudflare Workers，零依赖），' +
+      '再把 Base URL 填成 https://<你的worker>.workers.dev/v1。' +
+      'Worker 只做转发：补跨域头、透传 Authorization、原样回传 SSE 流式响应，不缓存也不落盘。',
+    tab: 'api',
+    anchor: 'api-connection',
+  },
+  {
+    id: 'preset',
+    title: '场景预设模板（默认 / 跑团 DM / 极简）',
+    category: '接口与模型',
+    keywords: '预设 preset 模板 跑团 dm 深度 编排 破限 提示词 顺序',
+    content:
+      '「预设编排」决定各段提示词的组装顺序与角色（system / user / assistant），内置默认、跑团 DM、极简三套模板。' +
+      '可以拖动排序、单独禁用某一段，或插入自定义块；自定义块支持按深度插进对话历史。' +
+      '改预设会直接影响每一轮请求的提示词结构，调完建议用「本轮上下文透视」确认实际注入结果。',
+    tab: 'preset',
+  },
+
+  // ───────────── 剧情与记忆 ─────────────
+  {
+    id: 'plot',
+    title: '剧情玩法与阶段目标（DM）',
+    category: '剧情与记忆',
+    keywords: '剧情 大纲 目标 玩法 dm 跑团 阶段 打卡 严格度',
+    content:
+      '「剧情玩法」可以给当前存档规定大致剧情与阶段目标，并选择严格度（宽松 / 均衡 / 严格）。' +
+      '启用后模型会按阶段推进剧情，正文里的【剧情进度：序号】会自动给对应阶段打卡。' +
+      '同一页还能开启跑团规则预设（见「跑团规则预设」条目）。',
+    tab: 'plot',
+  },
+  {
+    id: 'trpg',
+    title: '跑团规则预设（无 / D&D 5e / CoC 7 版 / 通用骰子）',
+    category: '剧情与记忆',
+    keywords: '跑团 trpg 规则 骰子 dnd d20 龙与地下城 coc 克苏鲁 7版 通用骰子 custom 检定',
+    content:
+      '「剧情玩法」里的跑团预设有四个选项：不启用、D&D 5e、CoC 7 版、通用骰子（custom）。' +
+      '启用后模型会按对应规则做检定与投骰，并在正文里给出判定过程。' +
+      '想回到纯叙事，把预设改成「不启用」即可。',
+    tab: 'plot',
+  },
+  {
+    id: 'scene-mode',
+    title: '场景模式：多人同场 / 单线隔离',
+    category: '剧情与记忆',
+    keywords: '场景模式 多人 同场 multi 单人 独白 单线 solo 隔离 面具 发言',
+    content:
+      '多人同场（multi）：场景里所有面具的发言都进上下文，按发言人加前缀区分。' +
+      '单线隔离（solo）：只保留当前面具的发言，其他面具的旧发言只显示、不参与上下文。' +
+      '切换后被隔离的发言条数可以在「本轮上下文透视」里看到。',
+    tab: 'plot',
+  },
+  {
+    id: 'memory',
+    title: '手动总结与 RAG 历史检索',
+    category: '剧情与记忆',
+    keywords: '记忆 总结 摘要 rag embedding 向量 检索 召回 topk',
+    content:
+      '「剧情记忆」可以手动触发总结、查看与编辑当前存档的长期摘要，并配置 RAG。' +
+      'RAG 召回条数可选 1 / 2 / 3 / 5 / 8（默认 3），也可整体关闭。' +
+      '桌面端会走 Tauri 原生 SQLite FTS5 检索，Web 端退化为纯前端 BM25。',
+    tab: 'memory',
+  },
+  {
+    id: 'long-memory',
+    title: '五段式长期摘要',
+    category: '剧情与记忆',
+    keywords: '长期记忆 摘要 五段式 自动总结 人设锚点 关系现状 关键事件 悬念 世界变化 共享记忆',
+    content:
+      '每攒够一定条数的新消息（可在「接口与模型 → 高级」调 8~120，默认 30），' +
+      '在空闲且未打字、未生成时自动把「旧摘要 + 新剧情」合并成五段式摘要：' +
+      '人设锚点 / 关系现状 / 关键事件 / 未解决悬念 / 世界变化。' +
+      '同一本世界书开启「共享记忆」后，各存档的最新摘要会互相注入提示词；剧情分支继承断点前的摘要。',
+    tab: 'memory',
+  },
+  {
+    id: 'rag',
+    title: '本地 RAG：被裁掉的历史怎么捞回来',
+    category: '剧情与记忆',
+    keywords: 'rag 检索 裁剪 上下文窗口 超出 早期消息 bm25 fts5 向量 捞回',
+    content:
+      '当对话超出上下文窗口时，被裁掉的早期消息不会直接消失：系统会用 BM25 + 中英文双字切分' +
+      '（桌面端另有 SQLite FTS5 与 Embedding 缓存）从中捞回最相关的几条，重新注入提示词。' +
+      '所以很久以前提过的细节、物品、约定不会因为窗口滑动而彻底丢失。' +
+      '召回条数在「剧情记忆」里调；完全不需要可以关掉。',
+    tab: 'memory',
+  },
+  {
+    id: 'auto-register',
+    title: '剧情自动登记：新登场 / 新地点 / 剧情进度',
+    category: '剧情与记忆',
+    keywords: '自动登记 新登场 新地点 剧情进度 角色卡 自动建卡 地点 世界书条目',
+    content:
+      '模型正文里的三类标记会被自动识别并落库：' +
+      '【新登场：姓名|定位|性格|口吻】自动建角色卡并挂进本场在场人物（已有的角色或面具不会重复登记）；' +
+      '【新地点：名称|描述|氛围或线索】自动写入世界书条目；' +
+      '【剧情进度：序号】给对应剧情阶段自动打卡。',
+    tab: 'plot',
+  },
+
+  // ───────────── 媒体与语音 ─────────────
+  {
+    id: 'media',
+    title: '生图接口与语音朗读（TTS / STT）',
+    category: '媒体与语音',
+    keywords: '生图 画画 语音 tts stt 音色 朗读 语速 供应商 openai 智谱 硅基流动',
+    content:
+      '「生图与语音」里配置生图、朗读、语音识别三个接口；Base URL 与 Key 留空时默认复用文本模型接口。' +
+      '朗读供应商可选浏览器内置或 OpenAI 兼容接口，语速 0.5~1.8（默认 1）。' +
+      '可开启「自动朗读」让每条回复念出来，也可让模型按角色卡推断音色与语速。' +
+      '生图可选默认尺寸（方形 1024×1024 / 竖构图 832×1216 / 横构图 1216×832 / 小图 512×512）' +
+      '与入库最长边（512 / 768 / 1024，默认 768，越小越省空间）。' +
+      '统一画风前缀会拼在每条提示词最前面，保证整场画风一致，写英文对 SDXL 系更稳。',
+    tab: 'media',
+  },
+  {
+    id: 'media-director',
+    title: '谁来写生图提示词（媒体导演）',
+    category: '媒体与语音',
+    keywords: '媒体导演 提示词 分镜 景别 特写 近景 中景 全景 空镜 音色 缓存 autoPrompt',
+    content:
+      '开启「让模型先读卡做分镜」后，媒体导演会先把角色卡与当前剧情发给文本模型，' +
+      '自动判断景别构图（特写 / 近景 / 中景 / 全景 / 空镜）或推断音色质感、语速与演绎提示；' +
+      '结果按「角色卡指纹 + 正文」缓存，模型未连接时自动退回关键词规则。' +
+      '注意这个开关不是「自动生图」，它只决定提示词由谁写。',
+    tab: 'media',
+  },
+  {
+    id: 'text',
+    title: '正文正则替换 / 显示清洗',
+    category: '媒体与语音',
+    keywords: '正则 清洗 替换 显示 规则 正文 隐藏 标签',
+    content:
+      '「正文显示」里的规则用于在显示前清洗模型正文，比如隐藏思考标签、替换固定说法。' +
+      '每条规则包含名称、查找内容、替换内容、是否按正则处理、标志位与启用开关；' +
+      '正则写错会在保存时被拦下并给出原因，不会让整条规则失效。',
+    tab: 'text',
+  },
+  {
+    id: 'extensions',
+    title: '侧栏沙盒扩展面板（行囊 / 状态栏 / 插件）',
+    category: '媒体与语音',
+    keywords: '扩展 插件 沙盒 侧栏 背包 行囊 状态栏 extension iframe',
+    content:
+      '「扩展面板」管理侧栏沙盒扩展，常见的有行囊、状态栏等。' +
+      '扩展跑在沙盒 iframe 里，通过 stageBridge 与主程序通信，不会直接读写主程序状态。',
+    tab: 'extensions',
+  },
+
+  // ───────────── 界面与同步 ─────────────
+  {
+    id: 'enter-key',
+    title: '回车键（Enter）发送 / 换行设置',
+    category: '界面与同步',
+    keywords: 'enter 回车 换行 发送 快捷键 输入 键盘',
+    content:
+      '「同步与关于」里可以切换回车键行为：发送（Enter 直接发，Shift+Enter 换行）或换行（Enter 换行，Shift+Enter 发送）。' +
+      '写长段落时建议改成换行，避免误触发送。',
+    tab: 'sync',
+    anchor: 'enter-key',
+  },
+  {
+    id: 'theme',
+    title: '深色 / 浅色主题',
+    category: '界面与同步',
+    keywords: '主题 深色 浅色 暗色 亮色 夜间 白天 theme dark light 外观',
+    content:
+      '顶栏右侧的太阳 / 月亮按钮可切换深色与浅色主题，选择会被记住。' +
+      '也可以直接跟 AI 管家说「把主题换成浅色」。',
+  },
+  {
+    id: 'sync',
+    title: '多端加密同步 / 导入导出全量备份',
+    category: '界面与同步',
+    keywords: '同步 加密 备份 导出 导入 二维码 局域网 短码 手机 电脑 迁移',
+    content:
+      '「同步与关于」提供三种跨设备方式：零配置局域网同步（本地运行 dev / preview 时内置密文中转，默认 24 小时过期）；' +
+      '云端加密短码（整包 gzip 后做 ChaCha20-Poly1305 端到端加密，密钥只写在同步码里，中转端解不开，默认保留 7 天）；' +
+      '离线压缩码（完全不经过任何服务器，适合纯文字迁移）。' +
+      '导入时可选全量覆盖或智能合并（同存档冲突时保留较新一份，另一份存为同步副本），' +
+      '并可勾选保留本机的接口与生图/语音设置。',
+    tab: 'sync',
+  },
+  {
+    id: 'agent-workbench',
+    title: 'AI 管家工作台：一句话改设置',
+    category: '界面与同步',
+    keywords: 'ai 管家 工作台 手册 一句话 改设置 撤销 预览 ctrl k cmd k 快捷键 助手',
+    content:
+      '点顶栏的「AI 管家 / 手册」按钮，或按 Ctrl+K（macOS 为 Cmd+K）唤起工作台。' +
+      '可以直接用自然语言提要求，比如「把回复调得更有想象力一点，开启自动朗读」。' +
+      '工作台会先给出变更预览（字段：原值 → 新值），确认后才应用，应用后可以一键撤销。' +
+      '它同时能查内置手册回答使用与排错问题，并给出引用来源。' +
+      '出于安全，工作台不允许读写 API Key、接口地址与模型名。',
+  },
+  {
+    id: 'context-inspector',
+    title: '本轮上下文透视',
+    category: '界面与同步',
+    keywords: '上下文 透视 检视 token 占比 命中 裁剪 预算 调试 排查',
+    content:
+      '聊天区顶部的「本轮上下文透视」会展示这一轮实际注入提示词的各部分占比' +
+      '（系统指令 / 角色设定 / 世界书 / RAG 召回 / 长期摘要 / 对话历史），' +
+      '并明确列出命中的世界书条目与因预算被裁掉的条目。' +
+      '调世界书预算或排查「设定没生效」时先看这里。',
+  },
+
+  // ───────────── 排错 ─────────────
+  {
+    id: 'worldbook-not-triggered',
+    title: '排错：世界书条目没触发',
+    category: '排错',
+    keywords: '世界书 没触发 不生效 关键词 命中 失效 设定 没反应 排查',
+    content:
+      '按顺序排查：① 条目是否启用；② 关键词是否真的出现在最近的消息里——' +
+      '如果条目设了扫描深度，只看最近 N 条消息，开场提过的地名不会一直常驻；' +
+      '③ 概率是否被设成了 0 或很低——概率用「最后一条消息 id + 条目 id」做稳定哈希，' +
+      '同一条消息反复重生成结果不变，换一条消息才重新判定；' +
+      '④ 关键词写成正则时是否匹配失败——正则写错会自动退回子串匹配，但语义可能和你想的不一样；' +
+      '⑤ 是否被预算裁掉了——打开「本轮上下文透视」看被裁条目列表。',
+    tab: 'worldbooks',
+  },
+  {
+    id: 'worldbook-budget-cut',
+    title: '排错：设定被预算裁掉',
+    category: '排错',
+    keywords: '预算 裁掉 截断 超限 世界书预算 字数 token 丢 设定 少了',
+    content:
+      '世界书预算（默认 3600 字）用完后，超额的条目会被静默跳过。' +
+      '总纲最多占用预算的 60%（至少 800 字），剩下的留给按需触发的条目。' +
+      '解决方式：调大「世界书字数预算」、把不重要的条目禁用或精简正文、' +
+      '或用 order 把重要条目排到前面。' +
+      '打开「本轮上下文透视」能看到具体哪几条被裁。',
+    tab: 'api',
+    anchor: 'api-generation',
+  },
+  {
+    id: 'reply-truncated',
+    title: '排错：回复被截断 / 正文为空',
+    category: '排错',
+    keywords: '截断 断了 没说完 正文为空 空白 思考 推理 max_tokens 回复长度 不足',
+    content:
+      '回复被截断通常是回复长度上限（默认 1536）不够，调大即可。' +
+      '如果用的是思考型模型，推理过程会先消耗回复长度，正文可能为空——' +
+      '把上限调到 1200 以上，或在「高级」里打开「关闭思考」。' +
+      '本地服务还可以在「本地推理接入与调优」里参考更多调优项。',
+    tab: 'api',
+    anchor: 'api-generation',
+  },
+];
+
+/** 手册检索结果：兼容 agentWorkbench 的 `ManualHit`，额外带分类与跳转信息 */
+export interface ManualSearchResult {
+  id: string;
+  title: string;
+  content: string;
+  category: ManualCategory;
+  score: number;
+  tab?: SettingsTabId;
+  anchor?: string;
+}
+
+interface IndexedSlice {
+  slice: ManualSlice;
+  tokens: string[];
+}
+
+let cachedIndex: IndexedSlice[] | null = null;
+
+/**
+ * 字段加权：标题重复 3 次、关键词重复 2 次、正文 1 次。
+ * 重复 token 等价于提高该字段的词频，让标题命中稳定排在正文命中之前。
+ */
+function indexSlice(slice: ManualSlice): IndexedSlice {
+  const tokens = [
+    ...tokenize(slice.title),
+    ...tokenize(slice.title),
+    ...tokenize(slice.title),
+    ...tokenize(slice.keywords),
+    ...tokenize(slice.keywords),
+    ...tokenize(slice.category),
+    ...tokenize(slice.content),
+  ];
+  return { slice, tokens };
+}
+
+function getIndex(): IndexedSlice[] {
+  if (!cachedIndex) {
+    cachedIndex = MANUAL_SLICES.map(indexSlice);
+  }
+  return cachedIndex;
+}
+
+/**
+ * 疑问词与客套词：手册检索里它们几乎没有区分度（「怎么」在少数切片里出现，IDF 反而很高），
+ * 会把真正该召回的条目挤下去。这里只降权不删除，保证全是疑问词的查询仍有结果。
+ */
+const QUESTION_TOKENS = new Set([
+  '怎么', '什么', '为什', '什么', '如何', '请问', '能否', '可以', '帮我', '一下',
+  '哪里', '在哪', '哪个', '哪些', '是否', '怎么', '么是', '是什', '怎么办',
+  '为什么', '怎样', '能不', '不能', '有没', '没有', '吗', '呢', '吧', '啊',
+]);
+
+/**
+ * 检索手册：返回得分最高的 Top-K 条（默认 4，控制在 3~5 的 Token 预算内）。
+ * 查询为空或没有任何词命中时返回空数组，不硬凑结果。
+ */
+export function searchManual(query: string, topK = 4): ManualSearchResult[] {
+  const text = query.trim();
+  if (!text || topK <= 0) return [];
+
+  const queryWeights = buildWeightedQueryTokens(text);
+  if (queryWeights.size === 0) return [];
+  for (const token of queryWeights.keys()) {
+    if (QUESTION_TOKENS.has(token)) queryWeights.set(token, 0.15);
+  }
+
+  const index = getIndex();
+  const scores = scoreBm25(index, queryWeights);
+
+  const hits: ManualSearchResult[] = [];
+  index.forEach((item, i) => {
+    const score = scores[i];
+    if (score <= 0) return;
+    hits.push({
+      id: item.slice.id,
+      title: item.slice.title,
+      content: item.slice.content,
+      category: item.slice.category,
+      score,
+      tab: item.slice.tab,
+      anchor: item.slice.anchor,
+    });
+  });
+
+  hits.sort((a, b) => b.score - a.score);
+  return hits.slice(0, topK);
+}
+
+/** 按 id 取单条手册，用于界面展示引用来源 */
+export function getManualSlice(id: string): ManualSlice | undefined {
+  return MANUAL_SLICES.find((s) => s.id === id);
+}
+
+/** 全部手册分类，供界面分组浏览 */
+export function listManualCategories(): ManualCategory[] {
+  return ['角色与世界', '接口与模型', '剧情与记忆', '媒体与语音', '界面与同步', '排错'];
+}

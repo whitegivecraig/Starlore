@@ -101,7 +101,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setErrorMsg(null);
     setDoneMsg(null);
     try {
-      const bundle = exportSyncBundle(includeImages);
+      const bundle = await exportSyncBundle(includeImages);
       const res = await uploadSyncBundle(bundle, relayUrl);
       setExportedCode(res.code);
       setExportedSize(res.sizeBytes);
@@ -118,7 +118,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setErrorMsg(null);
     setDoneMsg(null);
     try {
-      const bundle = exportSyncBundle(includeImages);
+      const bundle = await exportSyncBundle(includeImages);
       const code = await encodeOfflineSyncCode(bundle);
       setExportedCode(code);
       setExportedSize(code.length);
@@ -178,9 +178,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     };
   }, [open, initialMode, initialCode, relayUrl]);
 
-  const handleConfirmImport = () => {
+  const handleConfirmImport = async () => {
     if (!previewBundle) return;
-    applySyncBundle(previewBundle, {
+    await applySyncBundle(previewBundle, {
       mode: importMode,
       keepLocalConfig: importMode === 'merge' ? keepLocalConfig : false,
     });

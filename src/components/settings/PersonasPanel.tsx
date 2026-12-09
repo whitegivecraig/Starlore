@@ -15,7 +15,7 @@ import { useAppStore } from '../../store/useAppStore';
 import { uid } from '../../utils/id';
 import { parseImportFile } from '../../utils/importAssets';
 import { buildImagePrompt } from '../../utils/mediaClient';
-import { type SceneDirection } from '../../utils/mediaDirector';
+import type { SceneDirection } from '../../utils/mediaDirector';
 import {
   directPersonaPortrait,
   generatePersonaFromDescription,

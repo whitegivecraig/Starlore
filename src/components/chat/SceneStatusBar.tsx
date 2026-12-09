@@ -26,6 +26,8 @@ interface SceneStatusBarProps {
   onOpenArchive: () => void;
   onToggleSceneMode: () => void;
   onOpenCharacters: () => void;
+  /** 打开「本轮上下文透视」 */
+  onOpenInspector?: () => void;
 }
 
 export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
@@ -49,6 +51,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   onOpenArchive,
   onToggleSceneMode,
   onOpenCharacters,
+  onOpenInspector,
 }) => {
   return (
     <div className="flex shrink-0 items-center justify-between gap-2 border-b border-ink/8 bg-surface/80 px-3 py-1.5 text-xs backdrop-blur-sm">
@@ -108,6 +111,16 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
           >
             摘要/RAG +{omittedCount}
           </span>
+        )}
+        {onOpenInspector && (
+          <button
+            type="button"
+            onClick={onOpenInspector}
+            title="查看本轮实际注入提示词的各段占比、命中的世界书条目与被预算裁掉的条目"
+            className="shrink-0 rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition hover:border-accent/50 hover:text-fg cursor-pointer"
+          >
+            透视
+          </button>
         )}
         {stageEnabled && onToggleStage && (
           <button

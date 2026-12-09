@@ -8,13 +8,10 @@ import { SessionsPanel } from './components/SessionsDrawer';
 import { Button, IconButton } from './components/ui';
 import { AppErrorBoundary } from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyRetry';
-import {
-  checkForAppUpdate,
-  markUpdateSeen,
-  shouldAutoShowUpdate,
-  type UpdateInfo,
-} from './utils/appUpdater';
+// 更新检查在启动 2 秒后才跑，实现按需加载（只留类型在主包）
+import type { UpdateInfo } from './utils/appUpdater';
 import type { SettingsTab } from './components/chat/types';
+import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
 
 const SettingsModal = lazyWithRetry(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
@@ -24,6 +21,11 @@ const SyncModal = lazyWithRetry(() =>
 );
 const UpdateModal = lazyWithRetry(() =>
   import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+);
+const AgentWorkbenchModal = lazyWithRetry(() =>
+  import('./components/AgentWorkbenchModal').then((m) => ({
+    default: m.AgentWorkbenchModal,
+  }))
 );
 
 /** 删除消息/存档后的撤销条：6 秒内可反悔，避免误触丢剧情 */
@@ -57,17 +59,34 @@ export function App() {
     return params.get('sync')?.trim() || null;
   });
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
+  const [workbenchOpen, setWorkbenchOpen] = useState(false);
+
+  // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== 'k') return;
+      e.preventDefault();
+      setWorkbenchOpen((v) => !v);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
-      void checkForAppUpdate().then((info) => {
+      void (async () => {
+        const { checkForAppUpdate, markUpdateSeen, shouldAutoShowUpdate } = await import(
+          './utils/appUpdater'
+        );
+        const info = await checkForAppUpdate();
         if (!alive || !info?.hasUpdate) return;
         if (!shouldAutoShowUpdate(info.latestVersion)) return;
         // 首次检测到新版本即记录，关闭后不再重复弹出
         markUpdateSeen(info.latestVersion);
         setUpdateInfo(info);
-      });
+      })();
     }, 2000);
     return () => {
       alive = false;
@@ -103,6 +122,7 @@ export function App() {
           <ChatView
             onOpenSessions={() => setSessionsOpen(true)}
             onOpenSettings={handleOpenSettings}
+            onOpenWorkbench={() => setWorkbenchOpen(true)}
             paused={settingsOpen || sessionsOpen}
           />
         </div>
@@ -133,6 +153,21 @@ export function App() {
         {updateInfo && (
           <Suspense fallback={null}>
             <UpdateModal info={updateInfo} onClose={() => setUpdateInfo(null)} />
+          </Suspense>
+        )}
+        {workbenchOpen && (
+          <Suspense fallback={null}>
+            <AgentWorkbenchModal
+              open={workbenchOpen}
+              onClose={() => setWorkbenchOpen(false)}
+              onOpenSettings={(tab) => {
+                setWorkbenchOpen(false);
+                handleOpenSettings(tab as SettingsTab);
+              }}
+              onToggleView={(view) => {
+                window.dispatchEvent(new CustomEvent<string>(TOGGLE_VIEW_EVENT, { detail: view }));
+              }}
+            />
           </Suspense>
         )}
         <UndoToast />

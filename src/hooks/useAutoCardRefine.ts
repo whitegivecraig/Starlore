@@ -6,9 +6,8 @@ import {
   isRelevantToCharacter,
   pendingRefineStats,
 } from '../utils/cardRefineState';
-import { refineCharacterCard } from '../utils/cardRefiner';
-import { refinePersonaNotes } from '../utils/personaAi';
 import { isRealDialogue } from '../utils/cardRefineState';
+import { refinePersonaNotes } from '../utils/personaAi';
 import { generateCharacterCard } from '../utils/npcCast';
 import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock';
 
@@ -148,6 +147,8 @@ export function useAutoCardRefine({
         const controller = new AbortController();
         controllerRef.current = controller;
         try {
+          // 卡片优化只在后台空闲时跑，按需加载
+          const { refineCharacterCard } = await import('../utils/cardRefiner');
           const { patch, usedDialogue } = await refineCharacterCard({
             character,
             apiConfig: s.apiConfig,

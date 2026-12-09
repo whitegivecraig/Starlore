@@ -357,24 +357,5 @@ export function normalizeBalanceError(err: unknown): BalanceQueryError {
   return new BalanceQueryError(err instanceof Error ? err.message : '查询余额失败');
 }
 
-export function currencySymbol(currency?: string): string {
-  if (!currency) return '';
-  const c = currency.toUpperCase();
-  if (c === 'CNY' || c === 'RMB') return '¥';
-  if (c === 'USD') return '$';
-  return `${currency} `;
-}
-
-export function formatBalanceTime(ts: number): string {
-  const d = new Date(ts);
-  const now = Date.now();
-  const diff = now - ts;
-  if (diff < 60_000) return '刚刚';
-  if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`;
-  return d.toLocaleString([], {
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-}
+// 展示格式化已抽到 balanceFormat.ts，这里只做转发，保持既有导入路径可用
+export { currencySymbol, formatBalanceTime } from './balanceFormat.ts';

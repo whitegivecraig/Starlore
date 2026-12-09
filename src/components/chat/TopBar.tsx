@@ -8,6 +8,7 @@ import {
   Music,
   Route,
   Settings,
+  Sparkles,
   Sun,
   User,
   Volume2,
@@ -43,6 +44,8 @@ interface TopBarProps {
   onOpenStoryGraph?: () => void;
   theaterActive?: boolean;
   onToggleTheater?: () => void;
+  /** 打开 AI 管家 / 内置手册工作台（Ctrl/Cmd + K） */
+  onOpenWorkbench?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
 }
@@ -69,6 +72,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenStoryGraph,
   theaterActive = false,
   onToggleTheater,
+  onOpenWorkbench,
   showMenuButton = true,
 }) => (
   <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
@@ -188,6 +192,11 @@ export const TopBar: React.FC<TopBarProps> = ({
           <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-warn" />
         )}
       </IconButton>
+      {onOpenWorkbench && (
+        <IconButton label="AI 管家 / 内置手册（Ctrl + K）" onClick={onOpenWorkbench}>
+          <Sparkles className="h-4 w-4" />
+        </IconButton>
+      )}
     </div>
   </header>
 );

@@ -14,12 +14,8 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore';
 import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/exportMarkdown';
-import {
-  exportSessionBundleJson,
-  parseImportFile,
-  type ParsedImport,
-  type StoryDraft,
-} from '../utils/importAssets';
+// 只在导入导出时才用到：773 行的解析器不该进首屏主包，改成点击时再按需加载
+import type { ParsedImport, StoryDraft } from '../utils/importAssets';
 import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory';
 import { AvatarInline } from './Avatar';
 import { Alert, Button, Drawer, EmptyState, Field, IconButton, Input, Select } from './ui';
@@ -125,7 +121,8 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
   };
 
   /** 导出完整存档包 JSON（含角色、配角、世界书、面具、长期摘要与变量） */
-  const handleExportBundle = () => {
+  const handleExportBundle = async () => {
+    const { exportSessionBundleJson } = await import('../utils/importAssets');
     const json = exportSessionBundleJson({
       session: activeSession,
       characters,
@@ -144,6 +141,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     setImportError(null);
     setImporting(true);
     try {
+      const { parseImportFile } = await import('../utils/importAssets');
       const parsed = await parseImportFile(file);
       const hasAssets =
         parsed.stories.length > 0 ||

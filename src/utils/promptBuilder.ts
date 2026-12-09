@@ -10,6 +10,7 @@ import type {
 import {
   applyWorldbookGlobalLoreBudget,
   applyWorldbookGlobalLoreTokenBudget,
+  DEFAULT_MAX_PROMPT_CHARS,
   estimateTokens,
   pickActiveCast,
   resolvePromptInputTokenBudget,
@@ -88,7 +89,63 @@ export interface BuiltPromptResult {
   estimatedTokens: number;
   /** 预算模式 */
   budgetMode: 'chars' | 'tokens';
+  /** 上下文透视器的数据源：各段占比、命中与被裁条目 */
+  breakdown: ContextBreakdown;
 }
+
+/** 提示词里某一段实际注入的体量 */
+export interface PromptSectionStat {
+  key: string;
+  label: string;
+  chars: number;
+  tokens: number;
+  /** @D 深度插入：这一段被插进了对话历史中间，而不是按顺序排在系统段 */
+  atDepth?: boolean;
+}
+
+/** 上下文透视：让创作者看得见「这一轮到底塞了什么、什么被砍了」 */
+export interface ContextBreakdown {
+  sections: PromptSectionStat[];
+  history: {
+    chars: number;
+    tokens: number;
+    kept: number;
+    omitted: number;
+    /** 预算上限：字符模式是字数，Token 模式是 token；Infinity 表示不限 */
+    limit: number;
+  };
+  worldbook: {
+    /** 本轮实际占用（字符或 token，与 budgetMode 一致） */
+    used: number;
+    budget: number;
+    matched: number;
+    /** 因预算被裁掉的条目标题 */
+    droppedTitles: string[];
+  };
+  rag: {
+    /** 设置里是否开着 RAG */
+    configured: boolean;
+    /** 本轮是否真的跑了检索（只有存在被裁历史时才会跑） */
+    enabled: boolean;
+    hits: number;
+  };
+  total: { chars: number; tokens: number };
+}
+
+const SECTION_LABELS: Record<BuiltinPromptKey, string> = {
+  system_directive: '系统指令',
+  char_system_prompt: '角色卡附加指令',
+  language_guard: '输出语言约束',
+  memory: '长期记忆与 RAG',
+  plot: '剧情大纲',
+  char_profile: '角色档案',
+  world_lore: '世界观总纲',
+  world_entries: '生效设定条目',
+  cast: '在场配角',
+  persona: '我的面具',
+  scene_rules: '场景规则',
+  chat_history: '对话历史',
+};
 
 export function buildPromptMessages(params: {
   character: Character;
@@ -130,6 +187,11 @@ export function buildPromptMessages(params: {
   const charName = character.name;
   const userName = persona.name;
   const matchedEntries: string[] = [];
+  /** 因预算被裁掉的条目标题：透视器要明确告诉用户少了哪几条 */
+  const droppedEntryTitles: string[] = [];
+  let worldbookMatchedCount = 0;
+  /** 实际注入的世界书条目，末尾统计占用时要用 */
+  let budgetedEntriesForStats: NonNullable<typeof worldbook>['entries'] = [];
 
   const validMessages = history.filter(
     (m) => m.role === 'user' || m.role === 'assistant'
@@ -252,7 +314,7 @@ export function buildPromptMessages(params: {
       seed: validMessages[validMessages.length - 1]?.id ?? '',
     }).entries;
 
-    const budgetedEntries = useTokenBudget
+    const budgeted = useTokenBudget
       ? selectBudgetedWorldbookEntriesByTokens(
           activeEntries,
           wbBudget,
@@ -267,6 +329,10 @@ export function buildPromptMessages(params: {
           worldLoreSection.length > 0,
           rp
         );
+    const budgetedEntries = budgeted.kept;
+    budgetedEntriesForStats = budgetedEntries;
+    worldbookMatchedCount = activeEntries.length;
+    droppedEntryTitles.push(...budgeted.dropped.map((e) => e.title));
     matchedEntries.push(...budgetedEntries.map((e) => e.title));
 
     const defaultEntries = budgetedEntries.filter((e) => e.position !== 'at_depth');
@@ -378,6 +444,9 @@ export function buildPromptMessages(params: {
     sections.char_system_prompt.push(`【角色卡附加指令】\n${rp(character.systemPrompt.trim())}`);
   }
 
+  let ragHitCount = 0;
+  let ragEnabled = false;
+
   const memoryParts = [params.localMemory?.trim(), params.worldMemory?.trim()].filter(Boolean);
   if (memoryParts.length > 0) {
     sections.memory.push(
@@ -389,6 +458,8 @@ export function buildPromptMessages(params: {
     const ragHits =
       params.precomputedRagHits ??
       retrieveRelevantHistory(omittedHistory, trimmedHistory, apiConfig.ragTopK ?? 3);
+    ragEnabled = true;
+    ragHitCount = ragHits.length;
     if (ragHits.length > 0) {
       sections.memory.push(
         `【相关历史记忆检索（RAG）】\n` +
@@ -501,6 +572,72 @@ export function buildPromptMessages(params: {
     0
   );
 
+  // ── 上下文透视：按预设编排顺序逐段统计实际注入体量 ──
+  const sectionStats: PromptSectionStat[] = [];
+  for (const block of presetBlocks) {
+    if (!block.enabled) continue;
+    if (block.kind === 'builtin' && block.builtinKey === 'chat_history') continue;
+    const isAtDepth = block.kind === 'custom' && block.position === 'at_depth';
+    const content =
+      block.kind === 'builtin' && block.builtinKey
+        ? sections[block.builtinKey].join('\n\n').trim()
+        : rp((block.content ?? '').trim()).trim();
+    if (!content) continue;
+    sectionStats.push({
+      key: block.kind === 'builtin' && block.builtinKey ? block.builtinKey : `custom:${block.id}`,
+      label:
+        block.kind === 'builtin' && block.builtinKey
+          ? SECTION_LABELS[block.builtinKey]
+          : `自定义块：${block.name}`,
+      chars: content.length,
+      tokens: estimateTokens(content),
+      atDepth: isAtDepth || undefined,
+    });
+  }
+
+  const historyChars = finalHistory.reduce((sum, m) => sum + m.content.length, 0);
+  const historyTokens = finalHistory.reduce((sum, m) => sum + estimateTokens(m.content) + 6, 0);
+  const historyLimit = useTokenBudget
+    ? resolvePromptInputTokenBudget(apiConfig.maxPromptTokens)
+    : apiConfig.maxPromptChars === 0
+      ? Number.POSITIVE_INFINITY
+      : Math.max(6000, apiConfig.maxPromptChars ?? DEFAULT_MAX_PROMPT_CHARS);
+
+  const worldbookUsed =
+    wbUsed +
+    (useTokenBudget
+      ? budgetedEntriesForStats.reduce(
+          (sum, e) => sum + estimateTokens(rp(e.content.trim())) + estimateTokens(e.title) + 6,
+          0
+        )
+      : budgetedEntriesForStats.reduce(
+          (sum, e) => sum + rp(e.content.trim()).length + e.title.length + 12,
+          0
+        ));
+
+  const breakdown: ContextBreakdown = {
+    sections: sectionStats,
+    history: {
+      chars: historyChars,
+      tokens: historyTokens,
+      kept: finalHistory.length,
+      omitted: omittedCount,
+      limit: historyLimit,
+    },
+    worldbook: {
+      used: worldbookUsed,
+      budget: wbBudget,
+      matched: worldbookMatchedCount,
+      droppedTitles: droppedEntryTitles,
+    },
+    rag: {
+      configured: apiConfig.enableRag !== false,
+      enabled: ragEnabled,
+      hits: ragHitCount,
+    },
+    total: { chars: estimatedChars, tokens: estimatedTokens },
+  };
+
   return {
     messages,
     matchedEntries,
@@ -511,5 +648,6 @@ export function buildPromptMessages(params: {
     estimatedChars,
     estimatedTokens,
     budgetMode: useTokenBudget ? 'tokens' : 'chars',
+    breakdown,
   };
 }

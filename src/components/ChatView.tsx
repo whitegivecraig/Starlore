@@ -17,7 +17,7 @@ import { bgmPlayer } from '../utils/bgmPlayer';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine';
 import { resolveEmotionAvatar } from '../utils/emotionSprite';
 import { resolveCurrentLocationStatus } from '../utils/locationCard';
-import { currencySymbol, formatBalanceTime } from '../utils/balanceClient';
+import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat';
 import { copyText } from '../utils/clipboard';
 import { useSpeech } from '../hooks/useSpeech';
 import { useVoiceDirector } from '../hooks/useVoiceDirector';
@@ -39,8 +39,22 @@ const StageDock = lazyWithRetry(() =>
 const StoryGraphModal = lazyWithRetry(() =>
   import('./StoryGraphModal').then((m) => ({ default: m.StoryGraphModal }))
 );
+const ContextInspectorModal = lazyWithRetry(() =>
+  import('./ContextInspectorModal').then((m) => ({ default: m.ContextInspectorModal }))
+);
+// 跑团条：只有出现待判定检定或打开骰盘时才渲染
+const TrpgBar = lazyWithRetry(() =>
+  import('./chat/TrpgBar').then((m) => ({ default: m.TrpgBar }))
+);
+// 剧场导演条：只在挂机剧场打开时才渲染
+const TheaterBar = lazyWithRetry(() =>
+  import('./chat/TheaterBar').then((m) => ({ default: m.TheaterBar }))
+);
+// 场景档案抽屉带着沙盒扩展面板（SandboxFrame + extensionRegistry），只在点开时才需要
+const SceneStatusDrawer = lazyWithRetry(() =>
+  import('./SceneStatusDrawer').then((m) => ({ default: m.SceneStatusDrawer }))
+);
 import { Button } from './ui';
-import { SceneStatusDrawer } from './SceneStatusDrawer';
 import { TopBar } from './chat/TopBar';
 import { SceneStatusBar } from './chat/SceneStatusBar';
 import {
@@ -50,8 +64,6 @@ import {
 } from './chat/Banners';
 import { MessageItem, type BubbleVariant } from './chat/MessageItem';
 import { Composer } from './chat/Composer';
-import { TheaterBar } from './chat/TheaterBar';
-import { TrpgBar } from './chat/TrpgBar';
 import { LocationCard } from './chat/LocationCard';
 import { useChatGeneration } from './chat/useChatGeneration';
 import { useChatImageJobs } from './chat/useChatImageJobs';
@@ -59,10 +71,13 @@ import { useChatScroll } from './chat/useChatScroll';
 import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay';
 import type { SettingsTab } from './chat/types';
 import type { ChatMessage, Character, MessageImage } from '../types';
+import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
 
 interface ChatViewProps {
   onOpenSessions: () => void;
   onOpenSettings: (tab?: SettingsTab) => void;
+  /** 打开 AI 管家 / 内置手册工作台 */
+  onOpenWorkbench?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
   /** 设置/会话抽屉等弹层打开时暂停自动优化角色卡 */
@@ -72,6 +87,7 @@ interface ChatViewProps {
 export const ChatView: React.FC<ChatViewProps> = ({
   onOpenSessions,
   onOpenSettings,
+  onOpenWorkbench,
   showMenuButton = true,
   paused = false,
 }) => {
@@ -101,6 +117,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
   const [diceTrayOpen, setDiceTrayOpen] = useState(false);
   const [locationCardOpen, setLocationCardOpen] = useState<boolean>(() => {
     try {
@@ -265,6 +282,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     speechLoadingId,
     stepTheaterTurn: gen.stepTheaterTurn,
   });
+
+  // AI 管家在 App 层发起视图开关，这里接住并落到本地状态上
+  useEffect(() => {
+    const onToggleView = (e: Event) => {
+      const view = (e as CustomEvent<string>).detail;
+      if (view === 'storyGraph') setStoryGraphOpen(true);
+      else if (view === 'theater') theater.setOpen((v) => !v);
+    };
+    window.addEventListener(TOGGLE_VIEW_EVENT, onToggleView);
+    return () => window.removeEventListener(TOGGLE_VIEW_EVENT, onToggleView);
+  }, [theater]);
 
   // 边打字边预览会激活哪些世界书条目，不用等生成完才知道
   const liveEntries = useMemo(() => {
@@ -551,6 +579,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenStoryGraph={() => setStoryGraphOpen(true)}
         theaterActive={theater.remaining !== 0}
         onToggleTheater={() => theater.setOpen((v) => !v)}
+        onOpenWorkbench={onOpenWorkbench}
         showMenuButton={showMenuButton}
       />
 
@@ -579,6 +608,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           })
         }
         onOpenCharacters={() => onOpenSettings('characters')}
+        onOpenInspector={() => setInspectorOpen(true)}
       />
 
       {stageOpen && stageCharacter.stageModel?.type !== 'none' && (
@@ -785,41 +815,53 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {liveEntries.length > 0 && <LiveWorldbookStrip titles={liveEntries} />}
 
-      <TrpgBar
-        pendingChecks={pendingChecks}
-        diceTrayOpen={diceTrayOpen}
-        isStreaming={gen.isStreaming}
-        onQuickCheck={handleQuickCheck}
-        onSendRollSummary={(summaryText) => {
-          theater.stopIfRunning();
-          pinToBottom();
-          void gen.send(summaryText, true);
-        }}
-        onCloseTray={() => setDiceTrayOpen(false)}
-      />
+      {(pendingChecks.length > 0 || diceTrayOpen) && (
+        <PanelErrorBoundary>
+          <Suspense fallback={null}>
+            <TrpgBar
+              pendingChecks={pendingChecks}
+              diceTrayOpen={diceTrayOpen}
+              isStreaming={gen.isStreaming}
+              onQuickCheck={handleQuickCheck}
+              onSendRollSummary={(summaryText) => {
+                theater.stopIfRunning();
+                pinToBottom();
+                void gen.send(summaryText, true);
+              }}
+              onCloseTray={() => setDiceTrayOpen(false)}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
 
-      <TheaterBar
-        open={theater.open}
-        remaining={theater.remaining}
-        goal={theater.goal}
-        total={theater.total}
-        delaySec={theater.delaySec}
-        speakerId={theater.speakerId}
-        autoRead={mediaConfig.voice.autoRead}
-        isStreaming={gen.isStreaming}
-        mainCharacter={activeCharacter}
-        cast={activeSessionCast}
-        onChangeGoal={theater.setGoal}
-        onChangeTotal={theater.setTotal}
-        onChangeDelaySec={theater.setDelaySec}
-        onChangeSpeakerId={theater.setSpeakerId}
-        onStart={theater.start}
-        onStop={() => {
-          theater.stop();
-          gen.stop();
-        }}
-        onClose={() => theater.setOpen(false)}
-      />
+      {(theater.open || theater.remaining !== 0) && (
+        <PanelErrorBoundary>
+          <Suspense fallback={null}>
+            <TheaterBar
+              open={theater.open}
+              remaining={theater.remaining}
+              goal={theater.goal}
+              total={theater.total}
+              delaySec={theater.delaySec}
+              speakerId={theater.speakerId}
+              autoRead={mediaConfig.voice.autoRead}
+              isStreaming={gen.isStreaming}
+              mainCharacter={activeCharacter}
+              cast={activeSessionCast}
+              onChangeGoal={theater.setGoal}
+              onChangeTotal={theater.setTotal}
+              onChangeDelaySec={theater.setDelaySec}
+              onChangeSpeakerId={theater.setSpeakerId}
+              onStart={theater.start}
+              onStop={() => {
+                theater.stop();
+                gen.stop();
+              }}
+              onClose={() => theater.setOpen(false)}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
 
       <Composer
         value={input}
@@ -876,12 +918,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {lightbox && <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />}
 
-      <SceneStatusDrawer
-        open={sceneStatusOpen}
-        matchedEntries={liveEntries}
-        onClose={() => setSceneStatusOpen(false)}
-        onOpenSettings={(tab) => onOpenSettings(tab)}
-      />
+      {sceneStatusOpen && (
+        <PanelErrorBoundary>
+          <Suspense fallback={null}>
+            <SceneStatusDrawer
+              open={sceneStatusOpen}
+              matchedEntries={liveEntries}
+              onClose={() => setSceneStatusOpen(false)}
+              onOpenSettings={(tab) => onOpenSettings(tab)}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
 
       {storyGraphOpen && (
         <PanelErrorBoundary>
@@ -892,6 +940,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
               onJumpToMessage={(messageId) => {
                 const el = document.querySelector(`[data-msg-id="${messageId}"]`);
                 el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              }}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
+      )}
+
+      {inspectorOpen && (
+        <PanelErrorBoundary>
+          <Suspense fallback={null}>
+            <ContextInspectorModal
+              open
+              onClose={() => setInspectorOpen(false)}
+              onOpenSettings={(tab) => {
+                setInspectorOpen(false);
+                onOpenSettings(tab);
               }}
             />
           </Suspense>

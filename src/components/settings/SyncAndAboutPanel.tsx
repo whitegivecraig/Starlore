@@ -146,9 +146,9 @@ export const SyncAndAboutPanel: React.FC = () => {
     }
   };
 
-  const confirmImportBackup = () => {
+  const confirmImportBackup = async () => {
     if (!pendingBackup) return;
-    const res = importAllData(pendingBackup.json);
+    const res = await importAllData(pendingBackup.json);
     setPendingBackup(null);
     setStatusMsg(res.ok ? '数据导入成功！' : `导入失败：${res.error}`);
   };
@@ -336,9 +336,9 @@ export const SyncAndAboutPanel: React.FC = () => {
                     size="sm"
                     icon={<Upload className="h-3.5 w-3.5" />}
                     onClick={() =>
-                      void restoreFromBackupDirectory().then((res) => {
+                      void restoreFromBackupDirectory().then(async (res) => {
                         if (res.ok && res.json) {
-                          const imported = importAllData(res.json);
+                          const imported = await importAllData(res.json);
                           if (imported.ok) {
                             if (res.folderName) setLinkedDir(res.folderName);
                             setStatusMsg(`已从「${res.folderName}」恢复全部存档并重新绑定自动备份！`);

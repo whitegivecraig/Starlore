@@ -126,17 +126,19 @@ test('contextBudget (experimental token mode): knapsack prioritizes pinned & con
     },
   ];
 
-  const picked = selectBudgetedWorldbookEntriesByTokens(
+  const { kept, dropped } = selectBudgetedWorldbookEntriesByTokens(
     entries,
     120,
     0,
     false,
     (s) => s
   );
-  const ids = picked.map((e) => e.id);
+  const ids = kept.map((e) => e.id);
   assert.equal(ids.includes('pinned-always'), true);
   assert.equal(ids.includes('high-concise'), true);
   assert.equal(ids.includes('low-huge'), false);
+  // 被预算裁掉的条目必须如实吐出来，透视器靠它告诉用户少了哪几条
+  assert.deepEqual(dropped.map((e) => e.id), ['low-huge']);
 });
 
 test('contextBudget (experimental token mode): trimHistoryByTokenBudget keeps at least 2 messages', () => {
