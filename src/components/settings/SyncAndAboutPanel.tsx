@@ -1,6 +1,7 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   Cloud,
+  CornerDownLeft,
   Database,
   Download,
   FolderCheck,
@@ -12,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import type { SyncModalMode } from '../SyncModal';
+import { useEnterBehavior } from '../../hooks/useEnterBehavior';
 import { useAppStore } from '../../store/useAppStore';
 import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater';
 import {
@@ -67,6 +69,7 @@ export const SyncAndAboutPanel: React.FC = () => {
   const [linkedDir, setLinkedDir] = useState<string | null>(null);
   const [lastBackupTs, setLastBackupTs] = useState<number>(() => getLastBackupTs());
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const { enterKeyMode, setEnterKeyMode } = useEnterBehavior();
 
   const inTauri = isTauriVaultAvailable();
   const canPickDir = !inTauri && supportsDirectoryBackup();
@@ -376,6 +379,47 @@ export const SyncAndAboutPanel: React.FC = () => {
         </div>
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
       </SectionCard>
+
+      <div data-setting-anchor="enter-key">
+        <SectionCard
+          title="输入与快捷键"
+          icon={<CornerDownLeft className="h-3.5 w-3.5 text-accent" />}
+          aside={<Badge tone="neutral">{enterKeyMode === 'send' ? 'Enter 发送' : 'Enter 换行'}</Badge>}
+          bodyClassName="space-y-2.5"
+        >
+          <p className="text-xs leading-relaxed text-fg-muted">
+            设置聊天输入框按下回车键（Enter）时的默认行为，仅保存在当前设备。
+          </p>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setEnterKeyMode('send')}
+              aria-pressed={enterKeyMode === 'send'}
+              className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                enterKeyMode === 'send'
+                  ? 'border-accent-line bg-accent-soft text-fg'
+                  : 'border-line bg-inset text-fg-muted hover:text-fg'
+              }`}
+            >
+              <div className="text-xs font-medium">Enter 发送消息</div>
+              <div className="mt-0.5 text-[11px] text-fg-subtle">Shift + Enter 换行</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setEnterKeyMode('newline')}
+              aria-pressed={enterKeyMode === 'newline'}
+              className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                enterKeyMode === 'newline'
+                  ? 'border-accent-line bg-accent-soft text-fg'
+                  : 'border-line bg-inset text-fg-muted hover:text-fg'
+              }`}
+            >
+              <div className="text-xs font-medium">Enter 插入换行</div>
+              <div className="mt-0.5 text-[11px] text-fg-subtle">Ctrl / Cmd + Enter 或点按钮发送</div>
+            </button>
+          </div>
+        </SectionCard>
+      </div>
 
       <SectionCard
         title="版本与更新"

@@ -119,6 +119,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'text', label: '正文正则替换 / 显示清洗', path: '正文显示', tab: 'text', keywords: '正则 清洗 替换 显示 规则' },
   { id: 'extensions', label: '侧栏沙盒扩展面板（行囊 / 状态栏 / 插件）', path: '扩展面板', tab: 'extensions', keywords: '扩展 插件 沙盒 侧栏 背包 状态栏 extension' },
   { id: 'sync', label: '多端加密同步 / 导入导出全量备份', path: '同步与关于', tab: 'sync', keywords: '同步 加密 备份 导出 导入 二维码 局域网' },
+  { id: 'enter-key', label: '回车键（Enter）发送 / 换行设置', path: '同步与关于', tab: 'sync', anchor: 'enter-key', keywords: 'enter 回车 换行 发送 快捷键 输入' },
 ];
 
 /**

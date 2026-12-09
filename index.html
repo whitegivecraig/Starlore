@@ -23,6 +23,87 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // 安卓老系统 WebView 兜底检测：Tailwind v4 需要 Chrome 99+（@layer）与 111+（color-mix / oklch）
+      (function () {
+        try {
+          var ua = navigator.userAgent || '';
+          if (!/Android/i.test(ua)) return;
+          var m = /Chrome\/(\d+)/i.exec(ua);
+          if (!m) return;
+          var ver = parseInt(m[1], 10);
+          if (!ver || ver >= 111) return;
+          if (window.sessionStorage && window.sessionStorage.getItem('starlore.ignoreWebViewWarning') === '1') {
+            return;
+          }
+
+          var root = document.getElementById('root');
+          if (root) root.style.display = 'none';
+
+          var wrap = document.createElement('div');
+          wrap.id = 'webview-fallback';
+          wrap.style.cssText =
+            'position:fixed;inset:0;z-index:99999;overflow-y:auto;background:#07080d;color:#e9ebf4;' +
+            'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;' +
+            'padding:24px 18px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;';
+
+          var severelyOutdated = ver < 99;
+          var card = document.createElement('div');
+          card.style.cssText =
+            'width:100%;max-width:460px;background:#0e1018;border:1px solid rgba(255,255,255,0.12);' +
+            'border-radius:16px;padding:22px 20px;box-sizing:border-box;line-height:1.65;font-size:14px;';
+
+          card.innerHTML =
+            '<div style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;' +
+            'background:rgba(251,191,36,0.14);color:#fde3a1;border:1px solid rgba(251,191,36,0.3);margin-bottom:12px;">' +
+            '系统组件版本过低（Chrome/' + ver + '）</div>' +
+            '<h1 style="margin:0 0 10px;font-size:18px;font-weight:700;color:#ffffff;">请先更新 Android System WebView</h1>' +
+            '<p style="margin:0 0 12px;color:#a3abbf;">' +
+            '检测到当前设备的系统 WebView 内核版本为 <strong style="color:#ffffff;">' + ver + '</strong>' +
+            '（建议 <strong style="color:#ffffff;">111+</strong>，最低需 99+）。安卓 11 及以下老系统的出厂内置 WebView 版本较低，' +
+            (severelyOutdated
+              ? '会导致界面样式完全失效、白屏或无法正常交互。'
+              : '可能导致部分界面色彩、弹窗高度或半透明效果异常。') +
+            '</p>' +
+            '<div style="background:#161926;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#d6d9e6;">' +
+            '<div style="font-weight:600;color:#ffffff;margin-bottom:6px;">更新方法（安卓 11 支持独立升级）：</div>' +
+            '<ol style="margin:0;padding-left:18px;">' +
+            '<li style="margin-bottom:4px;">打开手机自带 <strong>应用商店</strong> 或 <strong>Google Play</strong>，搜索 <strong>Android System WebView</strong> 并更新到最新版本；</li>' +
+            '<li style="margin-bottom:4px;">部分国产系统可在 <strong>设置 → 应用管理 → 显示系统应用</strong> 中找到「Android System WebView」或「Chrome」进行更新，或在开发者选项中切换更高版本的「WebView 实现」；</li>' +
+            '<li>更新完成后，彻底关闭并重新打开「星语剧场」即可。</li>' +
+            '</ol></div>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+            '<button id="wv-reload-btn" type="button" style="flex:1;min-width:120px;padding:10px 14px;border:none;border-radius:10px;' +
+            'background:#7b6cf6;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;">重新检测</button>' +
+            '<button id="wv-ignore-btn" type="button" style="flex:1;min-width:120px;padding:10px 14px;border:1px solid rgba(255,255,255,0.16);' +
+            'border-radius:10px;background:transparent;color:#a3abbf;font-size:14px;cursor:pointer;">仍要尝试进入</button>' +
+            '</div>' +
+            (severelyOutdated
+              ? '<p style="margin:10px 0 0;font-size:12px;color:#6e7689;">提示：当前内核低于 99，强行进入大概率无法正常显示。</p>'
+              : '');
+
+          wrap.appendChild(card);
+          document.body.appendChild(wrap);
+
+          var reloadBtn = document.getElementById('wv-reload-btn');
+          if (reloadBtn) {
+            reloadBtn.onclick = function () {
+              window.location.reload();
+            };
+          }
+          var ignoreBtn = document.getElementById('wv-ignore-btn');
+          if (ignoreBtn) {
+            ignoreBtn.onclick = function () {
+              try {
+                if (window.sessionStorage) window.sessionStorage.setItem('starlore.ignoreWebViewWarning', '1');
+              } catch (e) {}
+              if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+              if (root) root.style.display = '';
+            };
+          }
+        } catch (e) {}
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

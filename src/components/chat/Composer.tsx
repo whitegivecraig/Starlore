@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import type { Character, UserPersona } from '../../types';
+import { useEnterBehavior } from '../../hooks/useEnterBehavior';
 import { AvatarInline } from '../Avatar';
 import { Alert, Button, IconButton } from '../ui';
 import { cn } from '../ui/cn';
@@ -142,6 +143,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
   const [replyMenuOpen, setReplyMenuOpen] = useState(false);
+  const { enterKeyMode } = useEnterBehavior();
 
   // 文本框随内容长高，最多 160px；清空时自动收回一行
   useLayoutEffect(() => {
@@ -152,11 +154,18 @@ export const Composer: React.FC<ComposerProps> = ({
   }, [value]);
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.key !== 'Enter' || e.shiftKey) return;
+    if (e.key !== 'Enter') return;
     // 中文/日文输入法正在拼写时，回车是「确认候选词」，不能当发送
     if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-    e.preventDefault();
-    onSend();
+    if (enterKeyMode === 'send') {
+      if (e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      onSend();
+    } else if (e.ctrlKey || e.metaKey) {
+      // 换行模式下，支持 Ctrl/Cmd + Enter 快捷发送
+      e.preventDefault();
+      onSend();
+    }
   };
 
   const replyOptions = [
@@ -377,7 +386,11 @@ export const Composer: React.FC<ComposerProps> = ({
                 variant="primary"
                 onClick={onSend}
                 disabled={!canSend}
-                title="发送（Enter）"
+                title={
+                  enterKeyMode === 'send'
+                    ? '发送（Enter 发送，Shift+Enter 换行）'
+                    : '发送（Ctrl/Cmd+Enter 发送，Enter 换行）'
+                }
                 aria-label="发送"
                 className="h-8 w-8 p-0"
               >
