@@ -10,6 +10,8 @@ import { cn } from './ui/cn.ts';
 interface StageDockProps {
   character: Character;
   lastAssistantText: string;
+  /** 好感系统同步过来的当前心情（优先于正文正则推断，避免与状态栏矛盾） */
+  mood?: string;
   isSpeaking: boolean;
   onClose: () => void;
   onEditStage?: () => void;
@@ -18,16 +20,21 @@ interface StageDockProps {
 export const StageDock: React.FC<StageDockProps> = ({
   character,
   lastAssistantText,
+  mood,
   isSpeaking,
   onClose,
   onEditStage,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const emotion = useMemo(() => detectEmotion(lastAssistantText), [lastAssistantText]);
+  const emotion = useMemo(
+    () => detectEmotion(lastAssistantText, mood),
+    [lastAssistantText, mood]
+  );
   const meta = useMemo(() => mapEmotionToStageParams(emotion), [emotion]);
+  const displayMood = mood?.trim() || meta.label;
   const avatar = useMemo(
-    () => resolveEmotionAvatar(character, lastAssistantText),
-    [character, lastAssistantText]
+    () => resolveEmotionAvatar(character, lastAssistantText, mood),
+    [character, lastAssistantText, mood]
   );
 
   const emotionCount = useMemo(
@@ -69,12 +76,12 @@ export const StageDock: React.FC<StageDockProps> = ({
   }, [useSandboxModel, meta.emotion, meta.expression, isSpeaking]);
 
   return (
-    <div className="mx-3 mt-2 overflow-hidden rounded-2xl border border-line bg-raised/90 shadow-sm backdrop-blur sm:mx-5">
-      <div className="flex items-center justify-between border-b border-line/70 px-3 py-1.5 text-xs">
-        <div className="flex items-center gap-2">
-          <span className="font-medium text-fg">{character.name} · 角色舞台</span>
+    <div className="shrink-0 overflow-hidden border-b border-line bg-raised/90 backdrop-blur">
+      <div className="flex items-center justify-between border-b border-line/70 px-3 py-1.5 text-xs sm:px-5">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="truncate font-medium text-fg">{character.name} · 角色舞台</span>
           <Badge tone={emotion === 'angry' ? 'danger' : emotion === 'happy' ? 'success' : 'info'}>
-            {meta.label}
+            {displayMood}
           </Badge>
           {isSpeaking && (
             <span className="inline-flex items-center gap-1 text-[11px] text-accent animate-pulse">
@@ -138,7 +145,7 @@ export const StageDock: React.FC<StageDockProps> = ({
           </div>
           <div className="min-w-0 flex-1 space-y-1 text-xs">
             <p className="font-medium text-fg">
-              当前情绪：{meta.label}
+              当前情绪：{displayMood}
               <span className="ml-2 text-[11px] font-normal text-fg-subtle">
                 {emotionCount > 0 ? `已配 ${emotionCount}/6 情绪立绘` : '未配差分立绘（沿用主头像）'}
               </span>

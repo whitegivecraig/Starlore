@@ -542,7 +542,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface">
       <TopBar
         character={activeCharacter}
-        avatarOverride={resolveEmotionAvatar(activeCharacter, lastAssistantText)}
+        avatarOverride={resolveEmotionAvatar(activeCharacter, lastAssistantText, mainAffection.mood)}
         sessionTitle={activeSession.title}
         personaName={activePersona.name}
         worldbookName={activeWorldbook?.name}
@@ -616,6 +616,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <StageDock
             character={stageCharacter}
             lastAssistantText={lastAssistantText}
+            mood={mainAffection.mood}
             isSpeaking={speakingId !== null}
             onClose={() => setStageOpen(false)}
             onEditStage={() => onOpenSettings('characters')}

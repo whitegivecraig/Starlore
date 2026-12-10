@@ -19,6 +19,12 @@ export const useTheme = () => {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
+    const meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) {
+      meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#141724');
+    }
+    const bridge = (window as { StarloreAndroid?: { setTheme?: (t: string) => void } }).StarloreAndroid;
+    bridge?.setTheme?.(theme);
   }, [theme]);
 
   const setTheme = useCallback((next: Theme) => {

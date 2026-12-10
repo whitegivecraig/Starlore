@@ -214,7 +214,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
 
   return (
-    <header className="z-10 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
+    <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {showMenuButton && (
           <IconButton

@@ -193,7 +193,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
     : [...compactItems, stageItem, locationItem].filter((x): x is SecondaryItem => x !== null);
 
   return (
-    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/85 px-3 py-1 backdrop-blur-sm">
+    <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/85 px-3 py-1 backdrop-blur-sm">
       <button
         type="button"
         onClick={onOpenArchive}

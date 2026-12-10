@@ -32,6 +32,7 @@ class MainActivity : TauriActivity() {
     enableEdgeToEdge()
     super.onCreate(savedInstanceState)
     applyImmersiveInsets()
+    applySystemBarTheme(isLight = false)
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
         val now = System.currentTimeMillis()
@@ -57,16 +58,6 @@ class MainActivity : TauriActivity() {
     super.onDestroy()
   }
 
-  override fun onWindowFocusChanged(hasFocus: Boolean) {
-    super.onWindowFocusChanged(hasFocus)
-    if (hasFocus) {
-      val controller = WindowCompat.getInsetsController(window, window.decorView)
-      controller.systemBarsBehavior =
-        WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-      controller.hide(WindowInsetsCompat.Type.statusBars())
-    }
-  }
-
   @SuppressLint("SetJavaScriptEnabled")
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
@@ -81,21 +72,31 @@ class MainActivity : TauriActivity() {
   }
 
   private fun applyImmersiveInsets() {
-    val controller = WindowCompat.getInsetsController(window, window.decorView)
-    controller.systemBarsBehavior =
-      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-    controller.hide(WindowInsetsCompat.Type.statusBars())
-
     val content = findViewById<View>(android.R.id.content)
     ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
       val bars = insets.getInsets(
-        WindowInsetsCompat.Type.navigationBars() or
+        WindowInsetsCompat.Type.systemBars() or
           WindowInsetsCompat.Type.displayCutout() or
           WindowInsetsCompat.Type.ime()
       )
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
       insets
     }
+  }
+
+  @Suppress("DEPRECATION")
+  private fun applySystemBarTheme(isLight: Boolean) {
+    val topBg = if (isLight) 0xFFFFFFFF.toInt() else 0xFF141724.toInt()
+    val navBg = if (isLight) 0xFFF1EFE9.toInt() else 0xFF0E1018.toInt()
+    val rootBg = if (isLight) 0xFFF1EFE9.toInt() else 0xFF07080D.toInt()
+
+    window.decorView.setBackgroundColor(rootBg)
+    window.statusBarColor = topBg
+    window.navigationBarColor = navBg
+
+    val controller = WindowCompat.getInsetsController(window, window.decorView)
+    controller.isAppearanceLightStatusBars = isLight
+    controller.isAppearanceLightNavigationBars = isLight
   }
 
   private fun openInBrowser(url: String) {
@@ -185,6 +186,14 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun openUrl(url: String) {
       openInBrowser(url)
+    }
+
+    @JavascriptInterface
+    fun setTheme(theme: String) {
+      val isLight = theme == "light"
+      runOnUiThread {
+        applySystemBarTheme(isLight)
+      }
     }
   }
 }
