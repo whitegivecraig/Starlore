@@ -1,8 +1,10 @@
 /** Agent 工作台 · 共享类型与常量（纯声明与底层工具，无副作用） */
 import type {
   ApiConfig,
+  Character,
   ChatSession,
   MediaConfig,
+  UserPersona,
   Worldbook,
 } from '../../types/index.ts';
 import type { TextRule } from '../regexRules.ts';
@@ -121,20 +123,32 @@ export interface UpdateUiPrefsAction {
 
 export interface CreateTextRuleAction {
   type: 'create_text_rule';
-  rule: { name?: string; find: string; replace?: string; isRegex?: boolean; flags?: string };
+  /** 单条规则（旧写法，保持兼容） */
+  rule?: { name?: string; find: string; replace?: string; isRegex?: boolean; flags?: string };
+  /** 批量新建：一次加一组规则，避免模型为每条规则单独开一个 Action */
+  rules?: Array<{ name?: string; find: string; replace?: string; isRegex?: boolean; flags?: string }>;
 }
 
 export interface CreateWorldbookEntryAction {
   type: 'create_worldbook_entry';
   /** 目标世界书；留空则用当前存档解析出的那本 */
   worldbookId?: string;
-  entry: {
+  /** 单条词条（旧写法，保持兼容） */
+  entry?: {
     title: string;
     keywords?: string[];
     content: string;
     alwaysActive?: boolean;
     enabled?: boolean;
   };
+  /** 批量词条：搭世界观时一次写入多条 */
+  entries?: Array<{
+    title: string;
+    keywords?: string[];
+    content: string;
+    alwaysActive?: boolean;
+    enabled?: boolean;
+  }>;
 }
 
 export interface OpenSettingsTabAction {
@@ -147,6 +161,76 @@ export interface ToggleViewAction {
   view: ToggleViewId;
 }
 
+/**
+ * 创作型动作：模型直接产出完整对象，而不是只改标量字段。
+ * 内容由模型自由生成，但结构、数量与长度仍受校验层约束。
+ */
+export interface CreatePromptPresetAction {
+  type: 'create_prompt_preset';
+  /** 底座：current 以当前预设为基础（默认），其余以内置模板为基础 */
+  base?: 'current' | 'default' | 'trpg_dm' | 'lite_fast';
+  /** 这套预设的展示名，只用于变更预览，不落库 */
+  name?: string;
+  blocks: Array<{
+    name: string;
+    role: 'system' | 'user' | 'assistant';
+    content: string;
+    enabled?: boolean;
+    position?: 'default' | 'at_depth';
+    depth?: number;
+  }>;
+}
+
+export interface ApplyPromptTemplateAction {
+  type: 'apply_prompt_template';
+  template: 'default' | 'trpg_dm' | 'lite_fast';
+}
+
+export interface CreateCharacterAction {
+  type: 'create_character';
+  character: {
+    name: string;
+    avatar?: string;
+    tagline?: string;
+    personality: string;
+    scenario?: string;
+    speakingStyle?: string;
+    firstMessage?: string;
+    exampleDialogue?: string;
+    appearance?: string;
+    worldbookId?: string;
+    /** 创建后是否直接加入当前存档的在場人物 */
+    addToScene?: boolean;
+  };
+}
+
+export interface CreatePersonaAction {
+  type: 'create_persona';
+  persona: {
+    name: string;
+    avatar?: string;
+    description: string;
+  };
+}
+
+export interface CreateWorldbookAction {
+  type: 'create_worldbook';
+  worldbook: {
+    name: string;
+    description?: string;
+    globalLore?: string;
+    entries?: Array<{
+      title: string;
+      keywords?: string[];
+      content: string;
+      alwaysActive?: boolean;
+      enabled?: boolean;
+    }>;
+  };
+  /** 创建后是否绑定到当前存档 */
+  bindToSession?: boolean;
+}
+
 export type AgentAction =
   | UpdateApiConfigAction
   | UpdateMediaConfigAction
@@ -154,6 +238,11 @@ export type AgentAction =
   | UpdateUiPrefsAction
   | CreateTextRuleAction
   | CreateWorldbookEntryAction
+  | CreatePromptPresetAction
+  | ApplyPromptTemplateAction
+  | CreateCharacterAction
+  | CreatePersonaAction
+  | CreateWorldbookAction
   | OpenSettingsTabAction
   | ToggleViewAction;
 
@@ -220,6 +309,9 @@ export interface WorkbenchState {
   textRules: TextRule[];
   worldbooks: Worldbook[];
   session: ChatSession;
+  /** 只读：用于判断重名、以及「刚建的角色是否已存在」，不参与字段写入 */
+  characters: Character[];
+  personas: UserPersona[];
 }
 
 /** UI 偏好端口：把 localStorage / DOM 副作用挡在纯逻辑之外 */
@@ -244,10 +336,18 @@ export interface NavigationIntent {
   target: string;
 }
 
+/** 本次要新建的对象：走独立通道，因为它们的语义是「新增」而不是「字段变更」 */
+export interface CreatedEntities {
+  characters: Character[];
+  personas: UserPersona[];
+  worldbooks: Worldbook[];
+}
+
 export interface ApplyResult {
   state: WorkbenchState;
   changes: FieldChange[];
   navigations: NavigationIntent[];
+  created: CreatedEntities;
 }
 
 export interface WorkbenchSnapshot {
@@ -256,6 +356,8 @@ export interface WorkbenchSnapshot {
   textRules: TextRule[];
   worldbooks: Worldbook[];
   session: ChatSession;
+  characters: Character[];
+  personas: UserPersona[];
   /**
    * session.worldbookId 这个键当时是否存在。
    * 缺失表示「继承主角的世界书」，与显式空串「不绑定」是两回事，撤销时必须原样还原。

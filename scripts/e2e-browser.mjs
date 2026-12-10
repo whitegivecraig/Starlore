@@ -8,7 +8,7 @@
  *   3. 导入世界书 JSON（真实 <input type="file"> 文件上传）
  *   4. AI 管家一句话离线改配置（切换浅色主题 + 开启自动朗读）并预览应用
  *   5. 刷新页面验证持久化（主题、新建存档、导入的世界书均留存）
- *   6. 打开上下文透视台验证「花费估算与省流诊断」渲染无报错
+ *   6. 打开上下文透视台验证「花费估算与省流诊断」，并打开本场档案验证好感度记录渲染无报错
  *   7. 接口配置档：另存多档 → 切换互不污染 → 刷新后仍在
  *
  * 用法：
@@ -370,6 +370,20 @@ try {
     `return document.documentElement.dataset.theme === 'light';`,
     'light theme applied'
   );
+  // 离线时对「创作一套预设」这类需求要明说需要模型，不能假装能生成
+  await cdp.eval(`(() => {
+    const inp = document.querySelector('input[aria-label="向 AI 管家提要求"]');
+    if (!inp) return;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(inp, '做一套悬疑写作预设');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    inp.form?.requestSubmit();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('需要模型生成内容');`,
+    'offline creation guidance'
+  );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
   console.log('[e2e] 4/7 AI 管家离线解析并应用浅色主题成功');
 
@@ -404,7 +418,17 @@ try {
     'context inspector cost diagnostics'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭上下文透视"]')?.click()`);
-  console.log('[e2e] 6/7 上下文透视与花费诊断台渲染通过');
+
+  // 6b. 本场档案：好感度变化记录区块（当前剧情未触发 AI 更新，应显示空状态）
+  await cdp.eval(`document.querySelector('button[title="查看本场剧场档案与好感度"]')?.click()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('好感度变化记录') && document.body.innerText.includes('暂无好感度变化');`,
+    'affection history archive'
+  );
+  await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await sleep(120);
+  console.log('[e2e] 6/7 上下文透视、花费诊断与好感度记录渲染通过');
 
   // 7. 接口配置档：另存一档 → 改模型 → 切回验证各档互不污染 → 刷新持久化
   await cdp.eval(`(() => {

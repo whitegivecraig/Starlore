@@ -23,6 +23,7 @@ import {
   withResolvedWorldbookTarget,
   type AgentAction,
   type AgentPlan,
+  type CreatedEntities,
   type FieldChange,
   type ManualHit,
   type NavigationIntent,
@@ -61,13 +62,13 @@ interface Turn {
   navigations?: NavigationIntent[];
 }
 
-/** 快捷指令胶囊：覆盖最高频的四类需求 */
+/** 快捷指令胶囊：改设置与直接创作各覆盖几条最高频的 */
 const QUICK_PROMPTS = [
-  '推荐一组小说创作参数',
+  '做一套悬疑写作预设',
+  '写一张冷硬侦探角色卡',
+  '搭一个雾港世界观',
   '开启 CoC 跑团模式',
-  '为什么世界书没触发？',
   '把主题换成浅色',
-  '把回车改成换行',
 ];
 
 const formatValue = (value: unknown): string => {
@@ -80,6 +81,38 @@ const formatValue = (value: unknown): string => {
 };
 
 const uid = () => `wb-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+/** 应用后可以带用户去哪看结果：只认创作类动作，设置类改动原页面就能看到 */
+const RESULT_TAB_RULES: Array<{
+  match: (action: AgentAction) => boolean;
+  id: SettingsTabId;
+  label: string;
+}> = [
+  { match: (a) => a.type === 'create_character', id: 'characters', label: '登场角色' },
+  { match: (a) => a.type === 'create_persona', id: 'personas', label: '面具' },
+  {
+    match: (a) => a.type === 'create_worldbook' || a.type === 'create_worldbook_entry',
+    id: 'worldbooks',
+    label: '世界书',
+  },
+  {
+    match: (a) => a.type === 'create_prompt_preset' || a.type === 'apply_prompt_template',
+    id: 'preset',
+    label: '预设编排',
+  },
+  { match: (a) => a.type === 'create_text_rule', id: 'text', label: '正文规则' },
+];
+
+function resultTabs(turn: Turn): Array<{ id: SettingsTabId; label: string }> {
+  const actions = turn.plan?.actions ?? [];
+  const tabs: Array<{ id: SettingsTabId; label: string }> = [];
+  for (const rule of RESULT_TAB_RULES) {
+    if (actions.some(rule.match) && !tabs.some((t) => t.id === rule.id)) {
+      tabs.push({ id: rule.id, label: rule.label });
+    }
+  }
+  return tabs.slice(0, 3);
+}
 
 export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   open,
@@ -99,6 +132,11 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
     updateMediaConfig,
     setTextRules,
     upsertWorldbook,
+    upsertCharacter,
+    upsertPersona,
+    deleteCharacter,
+    deletePersona,
+    deleteWorldbook,
     updateSessionMeta,
   } = useAppStore();
 
@@ -106,7 +144,11 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   /** 最近一次应用的快照：只保留一份，撤销针对最近一次变更 */
-  const [undo, setUndo] = useState<{ turnId: string; snapshot: WorkbenchSnapshot } | null>(null);
+  const [undo, setUndo] = useState<{
+    turnId: string;
+    snapshot: WorkbenchSnapshot;
+    created: CreatedEntities;
+  } | null>(null);
   const liveManualHits = useMemo(
     () => (input.trim().length >= 2 ? searchManual(input, 3) : []),
     [input]
@@ -122,8 +164,10 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
       textRules,
       worldbooks,
       session: activeSession,
+      characters,
+      personas,
     }),
-    [apiConfig, mediaConfig, textRules, worldbooks, activeSession]
+    [apiConfig, mediaConfig, textRules, worldbooks, activeSession, characters, personas]
   );
 
   const onlineReady = apiConfig.baseUrl.trim().length > 0;
@@ -138,9 +182,18 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
    *
    * 只写真正变了的切片：`applyActions` 对未改动的切片保持同一引用，
    * 而 `updateSessionMeta` 会推进 `updatedAt`——无条件写会让「只改主题」也把存档顶到列表最前。
+   *
+   * 新建对象必须先落库再改会话：create_worldbook 会顺手把存档绑到新书，
+   * 顺序反了会短暂把存档指到一本还不存在的世界书。
    */
   const commit = useCallback(
-    (next: WorkbenchState) => {
+    (next: WorkbenchState, created?: CreatedEntities) => {
+      if (created) {
+        // 新建角色不是「编辑主角卡」，不要顺手重置主角的自动优化水位
+        for (const char of created.characters) upsertCharacter(char);
+        for (const persona of created.personas) upsertPersona(persona);
+        for (const wb of created.worldbooks) upsertWorldbook(wb);
+      }
       if (next.apiConfig !== apiConfig) updateApiConfig(next.apiConfig);
       if (next.mediaConfig !== mediaConfig) {
         updateMediaConfig({ image: next.mediaConfig.image, voice: next.mediaConfig.voice });
@@ -159,6 +212,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           // 反而是撤销时必须把键删掉才能恢复继承态，所以这里照实传。
           worldbookId: next.session.worldbookId,
           plot: next.session.plot,
+          castIds: next.session.castIds,
         });
       }
     },
@@ -171,6 +225,8 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
       updateMediaConfig,
       setTextRules,
       upsertWorldbook,
+      upsertCharacter,
+      upsertPersona,
       updateSessionMeta,
       worldbooks,
     ]
@@ -295,8 +351,8 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
 
       const snapshot = captureSnapshot(workbenchState, uiPort);
       const result = applyActions(workbenchState, actions, uiPort);
-      commit(result.state);
-      setUndo({ turnId: turn.id, snapshot });
+      commit(result.state, result.created);
+      setUndo({ turnId: turn.id, snapshot, created: result.created });
 
       for (const nav of result.navigations) {
         if (nav.kind === 'settings_tab') onOpenSettings(nav.target as SettingsTabId);
@@ -317,10 +373,15 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
 
   const doUndo = useCallback(() => {
     if (!undo) return;
+    // 先删掉本次新建的对象，再回滚快照：快照里没有这些 id，
+    // 只回滚状态会让「新建的角色/世界书」留在列表里，变成撤不掉的孤儿。
+    for (const char of undo.created.characters) deleteCharacter(char.id);
+    for (const persona of undo.created.personas) deletePersona(persona.id);
+    for (const wb of undo.created.worldbooks) deleteWorldbook(wb.id);
     commit(revertSnapshot(undo.snapshot, uiPort));
     setTurns((prev) => prev.map((t) => (t.id === undo.turnId ? { ...t, undone: true } : t)));
     setUndo(null);
-  }, [undo, commit, uiPort]);
+  }, [undo, commit, uiPort, deleteCharacter, deletePersona, deleteWorldbook]);
 
   const reset = useCallback(() => {
     setTurns([]);
@@ -358,8 +419,8 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
       title="AI 管家 · 内置手册"
       subtitle={
         onlineReady
-          ? '一句话改设置：先预览、确认后应用，应用后可一键撤销。'
-          : '未配置接口地址：当前为离线规则模式，仍可查手册与改常用设置。'
+          ? '改设置或直接创作（预设 / 角色卡 / 世界书）：先预览、确认后应用，可一键撤销。'
+          : '未配置接口地址：当前为离线规则模式，只能查手册与改常用设置，创作需先接模型。'
       }
       icon={<Sparkles className="h-4 w-4 text-accent" />}
       maxWidthClass="max-w-2xl"
@@ -412,9 +473,11 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         {turns.length === 0 && (
           <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center">
             <Wand2 className="mx-auto h-5 w-5 text-fg-subtle" />
-            <p className="mt-2 text-xs text-fg-muted">想调什么？直接说。</p>
+            <p className="mt-2 text-xs text-fg-muted">想调什么、想做什么？直接说。</p>
             <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
-              比如「把回复调得更有想象力一点，开启自动朗读，把回车改成换行」。
+              改设置：「把回复调得更有想象力一点，开启自动朗读」。
+              <br />
+              做内容：「做一套悬疑写作预设」「写一张冷硬侦探角色卡」「搭一个雾港世界观」。
               <br />
               也可以问「为什么世界书没触发？」，我会查内置手册回答。
             </p>
@@ -538,6 +601,25 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
                         {c.label}：{formatValue(c.from)} → {formatValue(c.to)}
                       </div>
                     ))}
+                    {/* 新建的东西在设置页里，给一个直达入口，省得用户自己找 */}
+                    {!turn.undone && (
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {resultTabs(turn).map((tab) => (
+                          <Button
+                            key={tab.id}
+                            size="xs"
+                            variant="ghost"
+                            onClick={() => {
+                              // 工作台 z-index 高于设置页，先关掉再跳，否则设置会被压在下面
+                              onOpenSettings(tab.id);
+                              onClose();
+                            }}
+                          >
+                            查看{tab.label}
+                          </Button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 )}
 

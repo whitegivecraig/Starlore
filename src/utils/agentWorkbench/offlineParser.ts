@@ -26,6 +26,11 @@ const SOLO_RE = /单人|独白|单线|\bsolo\b/i;
 const MULTI_RE = /多人|同场|\bmulti\b/i;
 const MORE_IMAGINATIVE_RE = /更有(想象力|创意|发散)|脑洞.{0,4}(大|开)|创意.{0,4}(高|拉满)/;
 const MORE_RIGOROUS_RE = /更(严谨|保守|稳定|收敛)|别那么(跳|发散)/;
+/**
+ * 创作类诉求：预设、角色卡、面具、世界书。
+ * 离线引擎没有生成能力，必须明说“需要在线引擎”，否则用户会以为功能缺失。
+ */
+const CREATION_INTENT_RE = /(做|写|生成|配|搭|建|来|整|搞)(一)?(套|张|个|本|组).{0,8}(预设|模板|角色|人设|卡|面具|世界观|世界书|词条|规则)/;
 
 const TAB_KEYWORDS: Array<{ tab: SettingsTabId; re: RegExp }> = [
   { tab: 'characters', re: /登场角色|角色卡|角色面板|建卡|立绘/ },
@@ -154,9 +159,13 @@ export function planOffline(input: string, ctx: PlanContext = {}): AgentPlan {
     push({ type: 'update_session_settings', patch: { sceneMode: 'multi' } });
   }
 
-  // 相对调整需要读当前值，交给在线引擎；离线只做绝对意图
+  // 相对调整与创作类需求都要模型生成内容，离线只做绝对意图
   if (MORE_IMAGINATIVE_RE.test(normalized) || MORE_RIGOROUS_RE.test(normalized)) {
     plan.reply = '「更发散 / 更严谨」这类相对调整需要读取当前参数，请配置接口后由在线引擎处理。';
+  } else if (CREATION_INTENT_RE.test(normalized)) {
+    plan.reply =
+      '创作整套预设、角色卡或世界书需要模型生成内容，请先在「接口与模型」配好文本模型。' +
+      '离线模式只能改设置、查手册。';
   }
 
   if (/故事图|剧情图|关系图/.test(normalized)) {

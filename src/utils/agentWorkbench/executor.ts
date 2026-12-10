@@ -1,8 +1,16 @@
 /** Agent 工作台 · 执行层：应用变更、拍摄快照与撤销，UI 偏好经端口注入 */
-import type { ChatSession, WorldbookEntry } from '../../types/index.ts';
+import type {
+  Character,
+  ChatSession,
+  UserPersona,
+  Worldbook,
+  WorldbookEntry,
+} from '../../types/index.ts';
+import type { PromptBlock } from '../promptPreset.ts';
 import type {
   AgentAction, WorkbenchState, UiPrefsPort, ThemeValue, EnterKeyValue,
   FieldSpec, FieldChange, NavigationIntent, WorkbenchSnapshot, ApplyResult,
+  CreatedEntities,
 } from './types.ts';
 import { isPlainObject } from './types.ts';
 import {
@@ -11,6 +19,7 @@ import {
 import { ENTER_KEY_SYNC_EVENT } from '../workbenchEvents.ts';
 import { uid } from '../id.ts';
 import { makeRule } from '../regexRules.ts';
+import { buildPresetFromTemplate, normalizePromptBlocks, BUILTIN_PRESET_TEMPLATES } from '../promptPreset.ts';
 
 export const UI_PREF_STORAGE_KEYS = {
   theme: 'starlore.theme',
@@ -84,6 +93,8 @@ export function captureSnapshot(state: WorkbenchState, ui: UiPrefsPort): Workben
     textRules: state.textRules,
     worldbooks: state.worldbooks,
     session: state.session,
+    characters: state.characters,
+    personas: state.personas,
     worldbookIdKeyPresent: Object.prototype.hasOwnProperty.call(state.session, 'worldbookId'),
     ui: { theme: ui.readTheme(), enterKeyMode: ui.readEnterKeyMode() },
   };
@@ -140,10 +151,41 @@ export function describeAction(action: AgentAction): { label: string; detail: st
       return { label: '当前存档设置', detail: Object.keys(action.patch).join('、') };
     case 'update_ui_prefs':
       return { label: '界面偏好', detail: Object.keys(action.patch).join('、') };
-    case 'create_text_rule':
-      return { label: '新建正文规则', detail: action.rule.name ?? action.rule.find };
-    case 'create_worldbook_entry':
-      return { label: '新建世界书词条', detail: action.entry.title };
+    case 'create_text_rule': {
+      const names = action.rules?.map((r) => r.name ?? r.find) ?? (action.rule ? [action.rule.name ?? action.rule.find] : []);
+      return {
+        label: names.length > 1 ? `新建 ${names.length} 条正文规则` : '新建正文规则',
+        detail: names.join('、') || '（未命名）',
+      };
+    }
+    case 'create_worldbook_entry': {
+      const titles = action.entries?.map((e) => e.title) ?? (action.entry ? [action.entry.title] : []);
+      return {
+        label: titles.length > 1 ? `新建 ${titles.length} 条世界书词条` : '新建世界书词条',
+        detail: titles.join('、') || '（未命名）',
+      };
+    }
+    case 'create_prompt_preset':
+      return {
+        label: '新建提示词预设',
+        detail: `${action.name ? `「${action.name}」· ` : ''}${action.blocks.length} 个提示块`,
+      };
+    case 'apply_prompt_template': {
+      const tpl = BUILTIN_PRESET_TEMPLATES.find((t) => t.id === action.template);
+      return { label: '切换预设模板', detail: tpl?.name ?? action.template };
+    }
+    case 'create_character':
+      return {
+        label: '新建角色卡',
+        detail: `${action.character.name}${action.character.addToScene ? '（加入本场人物）' : ''}`,
+      };
+    case 'create_persona':
+      return { label: '新建面具', detail: action.persona.name };
+    case 'create_worldbook':
+      return {
+        label: '新建世界书',
+        detail: `${action.worldbook.name}${action.worldbook.entries?.length ? ` · ${action.worldbook.entries.length} 条词条` : ''}`,
+      };
     case 'open_settings_tab':
       return { label: '打开设置页', detail: action.tab };
     case 'toggle_view':
@@ -166,12 +208,24 @@ export function applyActions(
     textRules: state.textRules,
     worldbooks: state.worldbooks,
     session: state.session,
+    characters: state.characters,
+    personas: state.personas,
   };
   const changes: FieldChange[] = [];
   const navigations: NavigationIntent[] = [];
+  const created: CreatedEntities = { characters: [], personas: [], worldbooks: [] };
 
   const record = (path: string, spec: FieldSpec, from: unknown, to: unknown) => {
     changes.push({ path, label: spec.label, from, to, localOnly: spec.localOnly });
+  };
+
+  /** 写提示词预设：保留内置块由 normalizePromptBlocks 补齐，避免自定义块把核心能力挤掉 */
+  const writePromptPreset = (blocks: PromptBlock[], label: string) => {
+    const normalized = normalizePromptBlocks(blocks);
+    const fromCustom = (next.apiConfig.promptPreset ?? []).filter((b) => b.kind === 'custom').length;
+    const toCustom = normalized.filter((b) => b.kind === 'custom').length;
+    next = { ...next, apiConfig: { ...next.apiConfig, promptPreset: normalized } };
+    changes.push({ path: 'promptPreset', label, from: fromCustom, to: toCustom });
   };
 
   for (const action of actions) {
@@ -229,46 +283,162 @@ export function applyActions(
       }
       case 'create_text_rule': {
         // RMW：store 只有整体替换入口，所以这里必须读全量再写全量
-        const rule = makeRule(action.rule);
-        next = { ...next, textRules: [...next.textRules, rule] };
+        const drafts = action.rules ?? (action.rule ? [action.rule] : []);
+        if (drafts.length === 0) break;
+        const rules = drafts.map((draft) => makeRule(draft));
+        const from = next.textRules.length;
+        next = { ...next, textRules: [...next.textRules, ...rules] };
         changes.push({
           path: 'textRules',
-          label: '正文规则',
-          from: next.textRules.length - 1,
-          to: next.textRules.length,
+          label: drafts.length > 1 ? `正文规则（新增 ${drafts.length} 条）` : '正文规则',
+          from,
+          to: from + rules.length,
         });
         break;
       }
       case 'create_worldbook_entry': {
         const targetId = action.worldbookId ?? next.session.worldbookId ?? '';
         const index = next.worldbooks.findIndex((w) => w.id === targetId);
+        const drafts = action.entries ?? (action.entry ? [action.entry] : []);
+        if (drafts.length === 0) break;
         if (index < 0) {
           changes.push({
             path: 'worldbooks',
             label: '世界书',
             from: '未找到',
-            to: `目标世界书不存在：${targetId || '(未绑定)'}`,
+            to: targetId
+              ? `目标世界书不存在：${targetId}`
+              : '当前存档未绑定世界书，请先新建一本或指定 worldbookId',
           });
           break;
         }
-        const entry: WorldbookEntry = {
+        const newEntries: WorldbookEntry[] = drafts.map((draft) => ({
           id: uid('wbe'),
-          title: action.entry.title,
-          keywords: action.entry.keywords ?? [],
-          alwaysActive: action.entry.alwaysActive ?? false,
-          content: action.entry.content,
-          enabled: action.entry.enabled ?? true,
-        };
+          title: draft.title,
+          keywords: draft.keywords ?? [],
+          alwaysActive: draft.alwaysActive ?? false,
+          content: draft.content,
+          enabled: draft.enabled ?? true,
+        }));
         const worldbooks = next.worldbooks.slice();
         const target = worldbooks[index];
-        worldbooks[index] = { ...target, entries: [...target.entries, entry] };
+        worldbooks[index] = { ...target, entries: [...target.entries, ...newEntries] };
         next = { ...next, worldbooks };
         changes.push({
           path: `worldbooks[${target.name}].entries`,
-          label: '世界书词条',
+          label: drafts.length > 1 ? `世界书词条（新增 ${drafts.length} 条）` : '世界书词条',
           from: target.entries.length,
-          to: target.entries.length + 1,
+          to: target.entries.length + newEntries.length,
         });
+        break;
+      }
+      case 'create_prompt_preset': {
+        const base =
+          action.base === undefined || action.base === 'current'
+            ? next.apiConfig.promptPreset ?? []
+            : buildPresetFromTemplate(action.base);
+        const custom: PromptBlock[] = action.blocks.map((b) => ({
+          id: uid('blk'),
+          name: b.name,
+          kind: 'custom',
+          role: b.role,
+          enabled: b.enabled !== false,
+          content: b.content,
+          ...(b.position === 'at_depth' ? { position: 'at_depth' as const, depth: b.depth ?? 4 } : {}),
+        }));
+        writePromptPreset(
+          [...base, ...custom],
+          action.name ? `提示词预设「${action.name}」` : '提示词预设'
+        );
+        break;
+      }
+      case 'apply_prompt_template': {
+        writePromptPreset(buildPresetFromTemplate(action.template), '提示词预设模板');
+        break;
+      }
+      case 'create_character': {
+        const c = action.character;
+        const char: Character = {
+          id: uid('char'),
+          name: c.name,
+          avatar: c.avatar || '🎭',
+          tagline: c.tagline ?? '',
+          personality: c.personality,
+          scenario: c.scenario ?? '',
+          speakingStyle: c.speakingStyle ?? '',
+          firstMessage: c.firstMessage ?? '',
+          exampleDialogue: c.exampleDialogue ?? '',
+          ...(c.appearance ? { appearance: c.appearance } : {}),
+          ...(c.worldbookId ? { worldbookId: c.worldbookId } : {}),
+          createdAt: Date.now(),
+          origin: 'manual',
+        };
+        created.characters.push(char);
+        changes.push({
+          path: `characters[${char.name}]`,
+          label: char.name,
+          from: '（新建）',
+          to: char.tagline || '角色卡',
+        });
+        // 加入在场人物：主角位置不动，只往配角名单里加，且去重
+        if (c.addToScene !== false && next.session.characterId !== char.id) {
+          const castIds = next.session.castIds ?? [];
+          if (!castIds.includes(char.id)) {
+            next = { ...next, session: { ...next.session, castIds: [...castIds, char.id] } };
+          }
+        }
+        break;
+      }
+      case 'create_persona': {
+        const p = action.persona;
+        const persona: UserPersona = {
+          id: uid('persona'),
+          name: p.name,
+          avatar: p.avatar || '🙂',
+          description: p.description,
+        };
+        created.personas.push(persona);
+        changes.push({
+          path: `personas[${persona.name}]`,
+          label: persona.name,
+          from: '（新建）',
+          to: '面具',
+        });
+        break;
+      }
+      case 'create_worldbook': {
+        const wb = action.worldbook;
+        const entries: WorldbookEntry[] = (wb.entries ?? []).map((e) => ({
+          id: uid('wbe'),
+          title: e.title,
+          keywords: e.keywords ?? [],
+          alwaysActive: e.alwaysActive ?? false,
+          content: e.content,
+          enabled: e.enabled ?? true,
+        }));
+        const worldbook: Worldbook = {
+          id: uid('wb'),
+          name: wb.name,
+          description: wb.description ?? '',
+          globalLore: wb.globalLore ?? '',
+          entries,
+        };
+        created.worldbooks.push(worldbook);
+        changes.push({
+          path: `worldbooks[${worldbook.name}]`,
+          label: worldbook.name,
+          from: '（新建）',
+          to: entries.length > 0 ? `${entries.length} 条词条` : '空世界书',
+        });
+        if (action.bindToSession !== false) {
+          next = { ...next, session: { ...next.session, worldbookId: worldbook.id } };
+          changes.push({
+            path: 'session.worldbookId',
+            label: '当前存档绑定世界书',
+            from: next.session.worldbookId ?? '（未绑定）',
+            to: worldbook.name,
+          });
+        }
         break;
       }
       case 'open_settings_tab':
@@ -280,7 +450,7 @@ export function applyActions(
     }
   }
 
-  return { state: next, changes, navigations };
+  return { state: next, changes, navigations, created };
 }
 
 /**
@@ -304,5 +474,7 @@ export function revertSnapshot(snapshot: WorkbenchSnapshot, ui: UiPrefsPort): Wo
     textRules: snapshot.textRules,
     worldbooks: snapshot.worldbooks,
     session,
+    characters: snapshot.characters,
+    personas: snapshot.personas,
   };
 }

@@ -1,10 +1,24 @@
-import React from 'react';
-import { BookOpen, Heart, Puzzle, Route, Sparkles, Sliders } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { BookOpen, Copy, Heart, History, Puzzle, Route, Sliders, Sparkles } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { readCharacterAffection, readCustomVariables } from '../utils/affection.ts';
+import {
+  buildAffectionHistory,
+  formatAffectionHistory,
+  summarizeAffectionHistory,
+} from '../utils/affectionHistory.ts';
+import { copyText } from '../utils/clipboard.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { SandboxFrame } from './SandboxFrame.tsx';
-import { Badge, Button, Drawer, EmptyState, SectionCard, Switch } from './ui/index.ts';
+import {
+  Badge,
+  Button,
+  Drawer,
+  EmptyState,
+  SectionCard,
+  Select,
+  Switch,
+} from './ui/index.ts';
 import type { SettingsTab } from './chat/types.ts';
 
 interface SceneStatusDrawerProps {
@@ -33,9 +47,35 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
   const sideExtensions = extensions.filter((e) => e.enabled && e.mount === 'side-panel');
 
   const trackingEnabled = activeSession.trackAffection !== false;
-  const people = [activeCharacter, ...activeSessionCast];
+  const people = useMemo(
+    () => [activeCharacter, ...activeSessionCast],
+    [activeCharacter, activeSessionCast]
+  );
   const customVars = readCustomVariables(activeSession.variables);
   const plot = activeSession.plot?.enabled ? activeSession.plot : null;
+
+  const [historyFilter, setHistoryFilter] = useState('all');
+  const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [copyFeedback, setCopyFeedback] = useState<string | null>(null);
+
+  const affectionHistory = useMemo(
+    () => buildAffectionHistory(activeSession.messages ?? [], people),
+    [activeSession.messages, people]
+  );
+  const affectionSummaries = useMemo(
+    () => summarizeAffectionHistory(affectionHistory),
+    [affectionHistory]
+  );
+  const filteredHistory = useMemo(
+    () =>
+      historyFilter === 'all'
+        ? affectionHistory
+        : affectionHistory.filter((e) => e.characterName === historyFilter),
+    [affectionHistory, historyFilter]
+  );
+  // 时间线按最新在前展示；默认只显示最近 6 条
+  const recentFirst = useMemo(() => [...filteredHistory].reverse(), [filteredHistory]);
+  const shownHistory = historyExpanded ? recentFirst : recentFirst.slice(0, 6);
 
   return (
     <Drawer
@@ -126,6 +166,131 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
               </div>
             );
           })}
+        </SectionCard>
+
+        {/* ── 好感度变化记录 ─────────────────────────────── */}
+        <SectionCard
+          title="好感度变化记录"
+          icon={<History className="h-3.5 w-3.5 text-accent" />}
+          aside={
+            affectionHistory.length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <Select
+                  aria-label="筛选好感度记录人物"
+                  value={historyFilter}
+                  onChange={(e) => setHistoryFilter(e.target.value)}
+                  className="h-6 w-24 px-1.5 py-0 text-[10px]"
+                >
+                  <option value="all">全部人物</option>
+                  {people.map((person) => (
+                    <option key={person.id} value={person.name}>
+                      {person.name}
+                    </option>
+                  ))}
+                </Select>
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={<Copy className="h-3 w-3" />}
+                  onClick={() => {
+                    void copyText(formatAffectionHistory(filteredHistory)).then((ok) => {
+                      setCopyFeedback(ok ? '已复制' : '复制失败');
+                    });
+                  }}
+                >
+                  {copyFeedback ?? '复制'}
+                </Button>
+              </div>
+            ) : null
+          }
+          bodyClassName="space-y-2"
+        >
+          {affectionHistory.length === 0 ? (
+            <EmptyState
+              icon={<History className="h-4 w-4" />}
+              title="暂无好感度变化"
+              hint="剧情推进时 AI 更新好感或心情后，这里会按消息逐条记录；重生成、删消息或分支回滚会自动同步。"
+            />
+          ) : (
+            <>
+              {affectionSummaries.length > 0 && (
+                <div className="flex flex-wrap gap-1.5">
+                  {affectionSummaries.map((summary) => {
+                    const sign = summary.net > 0 ? '+' : '';
+                    return (
+                      <Badge key={summary.name} tone="neutral">
+                        {summary.name} 净 {sign}
+                        {summary.net} · {summary.positiveChanges}↑ / {summary.negativeChanges}↓
+                      </Badge>
+                    );
+                  })}
+                </div>
+              )}
+
+              {shownHistory.length === 0 ? (
+                <p className="text-[11px] text-fg-subtle">这位角色还没有好感度变化。</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {shownHistory.map((entry) => {
+                    const tone =
+                      entry.delta > 0 ? 'success' : entry.delta < 0 ? 'danger' : 'neutral';
+                    const sign = entry.delta > 0 ? '+' : '';
+                    return (
+                      <div
+                        key={entry.id}
+                        className="rounded-xl border border-line bg-inset/60 p-2.5"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="truncate text-xs font-medium text-fg">
+                              {entry.characterName}
+                            </span>
+                            <Badge tone={entry.tier.tone}>{entry.tier.label}</Badge>
+                          </div>
+                          <Badge tone={tone}>
+                            {sign}
+                            {entry.delta}
+                          </Badge>
+                        </div>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-fg-muted tabular-nums">
+                          <span>
+                            {entry.from} → {entry.to}
+                          </span>
+                          {entry.fromMood !== entry.mood && (
+                            <span>
+                              心情 {entry.fromMood} → {entry.mood}
+                            </span>
+                          )}
+                          <span>
+                            {new Date(entry.timestamp).toLocaleString('zh-CN', {
+                              month: '2-digit',
+                              day: '2-digit',
+                              hour: '2-digit',
+                              minute: '2-digit',
+                              hour12: false,
+                            })}
+                          </span>
+                        </div>
+                        <p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-fg-subtle">
+                          {entry.excerpt}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {recentFirst.length > 6 && (
+                <button
+                  type="button"
+                  onClick={() => setHistoryExpanded((prev) => !prev)}
+                  className="text-[11px] text-accent hover:underline cursor-pointer"
+                >
+                  {historyExpanded ? '收起' : `展开全部 ${recentFirst.length} 条`}
+                </button>
+              )}
+            </>
+          )}
         </SectionCard>
 
         {/* ── 自定义 MVU 状态变量 ─────────────────────────── */}

@@ -86,6 +86,45 @@ export const UI_PREF_SPECS: Record<string, FieldSpec> = {
   enterKeyMode: { kind: 'enum', label: '回车键行为', values: ['send', 'newline'], fallback: 'send' },
 };
 
+/**
+ * 创作型动作的规模上限。
+ *
+ * 这些数字是「一次模型回复能稳定产出、又不至于把上下文撑爆」的实测边界：
+ * 超过就截断而不是整条拒绝——用户要的是「一套像样的预设」，不是少一条就前功尽弃。
+ */
+export const CREATION_LIMITS = {
+  /** 单次最多新增的提示词块 */
+  presetBlocks: 6,
+  presetBlockNameChars: 20,
+  presetBlockContentChars: 1200,
+  /** 提示词预设的展示名 */
+  presetNameChars: 30,
+  characterNameChars: 24,
+  characterFieldChars: 2000,
+  characterAvatarChars: 4,
+  personaNameChars: 24,
+  worldbookNameChars: 30,
+  worldbookEntries: 12,
+  worldbookEntryTitleChars: 40,
+  worldbookEntryContentChars: 1200,
+  worldbookEntryKeywords: 8,
+  textRules: 12,
+  textRuleNameChars: 30,
+  textRulePatternChars: 400,
+} as const;
+
+/** 给在线引擎看的创作规则摘要：与校验层共用同一组常量，改一处不会两边跑偏 */
+export function listCreationRules(): string[] {
+  return [
+    `- create_prompt_preset：一次最多 ${CREATION_LIMITS.presetBlocks} 个提示块，每块正文 ≤ ${CREATION_LIMITS.presetBlockContentChars} 字，名称 ≤ ${CREATION_LIMITS.presetBlockNameChars} 字。`,
+    `- create_character：一次一个角色，姓名 ≤ ${CREATION_LIMITS.characterNameChars} 字，任一大段设定 ≤ ${CREATION_LIMITS.characterFieldChars} 字。`,
+    `- create_persona：一次一个面具，姓名 ≤ ${CREATION_LIMITS.personaNameChars} 字，设定 ≤ ${CREATION_LIMITS.characterFieldChars} 字。`,
+    `- create_worldbook：一次一本，书名 ≤ ${CREATION_LIMITS.worldbookNameChars} 字，最多带 ${CREATION_LIMITS.worldbookEntries} 条词条，每条正文 ≤ ${CREATION_LIMITS.worldbookEntryContentChars} 字。`,
+    `- create_worldbook_entry：可传 entries 数组批量加词条，单次最多 ${CREATION_LIMITS.worldbookEntries} 条。`,
+    `- create_text_rule：可传 rules 数组批量加规则，单次最多 ${CREATION_LIMITS.textRules} 条。`,
+  ];
+}
+
 function summarize(
   scope: FieldSpecSummary['scope'],
   specs: Record<string, FieldSpec>
