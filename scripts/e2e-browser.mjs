@@ -467,8 +467,14 @@ try {
     `return document.querySelector('input[placeholder^="留空会自动识别"]')?.value === 'e2e-second-model';`,
     'switch forward restores second profile model'
   );
-  // 状态落盘有 600ms 防抖，等写完再刷新
-  await sleep(900);
+  // 状态落盘有 600ms 防抖：显式触发 beforeunload 走 app 的立即 flush，避免 CI 上慢机器漏写
+  await cdp.eval(`window.dispatchEvent(new Event('beforeunload'))`);
+  await sleep(300);
+  const profileDiag = await cdp.eval(`JSON.stringify({
+    options: document.querySelector('select[aria-label="切换接口配置档"]')?.options.length ?? 0,
+    raw: (() => { try { const s = JSON.parse(localStorage.getItem('starlore_rp_state_v1') || 'null'); return s?.apiConfig?.profiles?.length ?? -1; } catch { return -2; } })(),
+  })`);
+  console.log(`[e2e] profile flush diag: ${profileDiag}`);
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
