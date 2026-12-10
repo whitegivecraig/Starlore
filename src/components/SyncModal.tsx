@@ -14,16 +14,20 @@ import {
 import { useAppStore } from '../store/useAppStore.ts';
 import {
   encodeOfflineSyncCode,
+  isSyncDeltaPayload,
+  saveSyncBaseline,
   summarizeSyncBundle,
   type SyncBundle,
   type SyncImportMode,
+  type SyncPayload,
 } from '../utils/syncBundle.ts';
 import {
   pingRelay,
   probeLanRelay,
   resolveSyncInput,
-  uploadSyncBundle,
+  uploadSyncPayload,
 } from '../utils/syncClient.ts';
+import { summarizeSyncDelta } from '../utils/syncDelta.ts';
 import { copyText } from '../utils/clipboard.ts';
 import { buildSyncShareUrl } from '../utils/syncUrl.ts';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui/index.ts';
@@ -49,22 +53,32 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   initialCode = '',
   onClose,
 }) => {
-  const { apiConfig, updateApiConfig, exportSyncBundle, applySyncBundle } = useAppStore();
+  const {
+    apiConfig,
+    updateApiConfig,
+    exportSyncBundle,
+    prepareSyncPayload,
+    applySyncBundle,
+    applySyncDeltaToStore,
+  } = useAppStore();
 
   const [mode, setMode] = useState<SyncModalMode>(initialMode);
   const [relayUrl, setRelayUrl] = useState(apiConfig.syncRelayUrl || '');
   const [includeImages, setIncludeImages] = useState(true);
+  const [forceFull, setForceFull] = useState(false);
 
   // 导出状态
   const [exporting, setExporting] = useState(false);
   const [exportedCode, setExportedCode] = useState('');
   const [exportedSize, setExportedSize] = useState<number | null>(null);
   const [copiedType, setCopiedType] = useState<'code' | 'link' | null>(null);
+  const [exportedKind, setExportedKind] = useState<'delta' | 'bundle' | null>(null);
+  const [exportedChanged, setExportedChanged] = useState(0);
 
   // 导入状态
   const [importInput, setImportInput] = useState(initialCode);
   const [resolving, setResolving] = useState(false);
-  const [previewBundle, setPreviewBundle] = useState<SyncBundle | null>(null);
+  const [previewPayload, setPreviewPayload] = useState<SyncPayload | null>(null);
   const [importMode, setImportMode] = useState<SyncImportMode>('overwrite');
   const [keepLocalConfig, setKeepLocalConfig] = useState(false);
 
@@ -102,11 +116,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setErrorMsg(null);
     setDoneMsg(null);
     try {
-      const bundle = await exportSyncBundle(includeImages);
-      const res = await uploadSyncBundle(bundle, relayUrl);
+      const prepared = await prepareSyncPayload({ relayUrl, includeImages, forceFull });
+      const res = await uploadSyncPayload(prepared.payload, relayUrl);
+      // 只有上传成功才推进基准，失败下次仍按旧基准重算（宁可多传也不丢改动）
+      saveSyncBaseline(relayUrl, prepared.nextManifest);
       setExportedCode(res.code);
       setExportedSize(res.sizeBytes);
       setUsedLanUpload(Boolean(res.usedLanRelay));
+      setExportedKind(prepared.kind);
+      setExportedChanged(prepared.changedSessions);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '生成云端同步码失败');
     } finally {
@@ -119,10 +137,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setErrorMsg(null);
     setDoneMsg(null);
     try {
+      // 离线码是一锤子粘贴，接收端不一定有基准，始终走全量
       const bundle = await exportSyncBundle(includeImages);
       const code = await encodeOfflineSyncCode(bundle);
       setExportedCode(code);
       setExportedSize(code.length);
+      setExportedKind('bundle');
+      setExportedChanged(bundle.state.sessions.length);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '生成离线压缩码失败');
     } finally {
@@ -150,10 +171,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     setResolving(true);
     setErrorMsg(null);
     setDoneMsg(null);
-    setPreviewBundle(null);
+    setPreviewPayload(null);
     try {
-      const bundle = await resolveSyncInput(raw, relayUrl);
-      setPreviewBundle(bundle);
+      const payload = await resolveSyncInput(raw, relayUrl);
+      setPreviewPayload(payload);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '解析同步码失败');
     } finally {
@@ -166,8 +187,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     if (!open || initialMode !== 'import' || !initialCode) return;
     let cancelled = false;
     resolveSyncInput(initialCode, relayUrl)
-      .then((bundle) => {
-        if (!cancelled) setPreviewBundle(bundle);
+      .then((payload) => {
+        if (!cancelled) setPreviewPayload(payload);
       })
       .catch((err) => {
         if (!cancelled) {
@@ -180,16 +201,26 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   }, [open, initialMode, initialCode, relayUrl]);
 
   const handleConfirmImport = async () => {
-    if (!previewBundle) return;
-    await applySyncBundle(previewBundle, {
-      mode: importMode,
-      keepLocalConfig: importMode === 'merge' ? keepLocalConfig : false,
-    });
-    setDoneMsg('全部设置与剧情已成功导入！');
-    setPreviewBundle(null);
+    if (!previewPayload) return;
+    if (isSyncDeltaPayload(previewPayload)) {
+      await applySyncDeltaToStore(previewPayload);
+      setDoneMsg('增量变更已合并到本机，本地未改动的存档与 API 设置保持不变。');
+    } else {
+      await applySyncBundle(previewPayload as SyncBundle, {
+        mode: importMode,
+        keepLocalConfig: importMode === 'merge' ? keepLocalConfig : false,
+      });
+      setDoneMsg('全部设置与剧情已成功导入！');
+    }
+    setPreviewPayload(null);
   };
 
+  const previewBundle =
+    previewPayload && !isSyncDeltaPayload(previewPayload) ? previewPayload : null;
+  const previewDelta =
+    previewPayload && isSyncDeltaPayload(previewPayload) ? previewPayload : null;
   const summary = previewBundle ? summarizeSyncBundle(previewBundle) : null;
+  const deltaSummary = previewDelta ? summarizeSyncDelta(previewDelta) : null;
   const shareUrl = (() => {
     if (!exportedCode || !exportedCode.startsWith('SL-') || typeof window === 'undefined') {
       return '';
@@ -316,6 +347,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               description="关闭后仅同步设置、角色卡、世界书与文字剧情，体积大幅减小（推荐纯文字迁移时关闭）。"
             />
 
+            <Switch
+              checked={forceFull}
+              onChange={setForceFull}
+              label="强制全量同步"
+              description="默认会在本机已有同步基准时只传变化的会话；勾选后忽略基准，重新上传整包（换设备排障时用）。"
+            />
+
             <div className="flex flex-wrap gap-2">
               <Button
                 variant="primary"
@@ -356,6 +394,22 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   </span>
                   {exportedSize !== null && <span>{formatBytes(exportedSize)}</span>}
                 </div>
+                {exportedKind && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {exportedKind === 'delta' ? (
+                      <Badge tone="success">
+                        增量同步 · 仅传 {exportedChanged} 个变更会话
+                      </Badge>
+                    ) : (
+                      <Badge tone="neutral">全量同步</Badge>
+                    )}
+                    {exportedKind === 'delta' && (
+                      <span className="text-[10px] text-fg-muted">
+                        接收端会按会话 updatedAt 合并，未改动的存档与 API 设置不受影响
+                      </span>
+                    )}
+                  </div>
+                )}
                 <Textarea
                   rows={exportedCode.length > 120 ? 4 : 2}
                   readOnly
@@ -405,7 +459,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 value={importInput}
                 onChange={(e) => {
                   setImportInput(e.target.value);
-                  setPreviewBundle(null);
+                  setPreviewPayload(null);
                 }}
                 placeholder="支持 SL-XXXX.YYYY 短码、包含 #sync= 的链接、SL1:... 离线码或 JSON"
                 className="font-mono text-xs"
@@ -427,6 +481,48 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             >
               {resolving ? '正在拉取并解密…' : '解析并预览内容'}
             </Button>
+
+            {deltaSummary && previewDelta && (
+              <div className="space-y-3 rounded-xl border border-line-strong bg-surface p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-medium text-fg">这是一份增量同步包</span>
+                  <Badge tone="success">增量 · {deltaSummary.sessions} 个变更会话</Badge>
+                </div>
+
+                <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{deltaSummary.sessions}</div>
+                    <div className="text-fg-muted">变更会话</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{deltaSummary.characters}</div>
+                    <div className="text-fg-muted">角色卡</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{deltaSummary.worldbooks}</div>
+                    <div className="text-fg-muted">世界书</div>
+                  </div>
+                  <div className="rounded-lg bg-hover px-2 py-1.5">
+                    <div className="font-semibold text-fg">{deltaSummary.deleted}</div>
+                    <div className="text-fg-muted">删除项</div>
+                  </div>
+                </div>
+
+                <p className="text-[10px] leading-relaxed text-fg-muted">
+                  增量包按会话 <code>updatedAt</code>{' '}
+                  合并：本地未改动的存档、本机 API 与生图/语音设置保持原样；删除项只在对端确实删除且本地未再修改时生效。
+                </p>
+
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button size="sm" onClick={() => setPreviewPayload(null)}>
+                    取消
+                  </Button>
+                  <Button size="sm" variant="primary" onClick={handleConfirmImport}>
+                    合并增量
+                  </Button>
+                </div>
+              </div>
+            )}
 
             {summary && previewBundle && (
               <div className="space-y-3 rounded-xl border border-line-strong bg-surface p-3">
@@ -515,7 +611,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 </div>
 
                 <div className="flex justify-end gap-2 pt-1">
-                  <Button size="sm" onClick={() => setPreviewBundle(null)}>
+                  <Button size="sm" onClick={() => setPreviewPayload(null)}>
                     取消
                   </Button>
                   <Button size="sm" variant="primary" onClick={handleConfirmImport}>

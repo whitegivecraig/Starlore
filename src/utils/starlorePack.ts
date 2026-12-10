@@ -4,6 +4,7 @@ import type {
   TrpgRulePreset,
   Worldbook,
 } from '../types/index.ts';
+import type { PromptBlock } from './promptPreset.ts';
 import type { TextRule } from './regexRules.ts';
 
 export const STARLORE_PACK_FORMAT = 'starlorepack' as const;
@@ -24,6 +25,10 @@ export interface StarlorePack {
   extensions: StarloreExtension[];
   trpgPreset?: TrpgRulePreset;
   uiSkinId?: string;
+  /** v0.3.7：可选携带提示词预设（提示块数组），导入时可一键还原写作风格 */
+  promptBlocks?: PromptBlock[];
+  /** 提示词预设的展示名，仅用于导入确认摘要 */
+  promptPresetName?: string;
 }
 
 export interface BuildStarlorePackInput {
@@ -35,6 +40,8 @@ export interface BuildStarlorePackInput {
   extensions?: StarloreExtension[];
   trpgPreset?: TrpgRulePreset;
   uiSkinId?: string;
+  promptBlocks?: PromptBlock[];
+  promptPresetName?: string;
 }
 
 export interface ParsedStarlorePack {
@@ -107,6 +114,12 @@ export async function buildStarlorePack(
       extensions: input.extensions ?? [],
       ...(input.trpgPreset ? { trpgPreset: input.trpgPreset } : {}),
       ...(input.uiSkinId ? { uiSkinId: input.uiSkinId } : {}),
+      ...(input.promptBlocks && input.promptBlocks.length > 0
+        ? { promptBlocks: input.promptBlocks }
+        : {}),
+      ...(input.promptPresetName?.trim()
+        ? { promptPresetName: input.promptPresetName.trim() }
+        : {}),
     },
     mediaRefsCount,
     uniqueMediaCount: Object.keys(mediaPool).length,
@@ -175,5 +188,39 @@ export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePac
     },
     deduplicatedMediaCount: Math.max(0, mediaRefsCount - uniqueKeys),
     mediaRefsCount,
+  };
+}
+
+export interface StarlorePackSummary {
+  name: string;
+  characters: number;
+  worldbooks: number;
+  textRules: number;
+  extensions: number;
+  promptBlocks: number;
+  promptPresetName?: string;
+  uiSkinId?: string;
+  trpgPreset?: string;
+  /** 包内媒体引用总数 */
+  mediaRefs: number;
+  /** 因内容哈希去重而少传输的媒体次数 */
+  deduplicatedMedia: number;
+}
+
+/** 导入确认摘要：只做统计展示，不修改任何状态 */
+export function summarizeStarlorePack(parsed: ParsedStarlorePack): StarlorePackSummary {
+  const { pack, mediaRefsCount, deduplicatedMediaCount } = parsed;
+  return {
+    name: pack.name,
+    characters: pack.characters.length,
+    worldbooks: pack.worldbooks.length,
+    textRules: pack.textRules.length,
+    extensions: pack.extensions.length,
+    promptBlocks: pack.promptBlocks?.length ?? 0,
+    ...(pack.promptPresetName ? { promptPresetName: pack.promptPresetName } : {}),
+    ...(pack.uiSkinId ? { uiSkinId: pack.uiSkinId } : {}),
+    ...(pack.trpgPreset ? { trpgPreset: pack.trpgPreset } : {}),
+    mediaRefs: mediaRefsCount,
+    deduplicatedMedia: deduplicatedMediaCount,
   };
 }

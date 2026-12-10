@@ -16,6 +16,8 @@ import type {
 import type { BalanceResult } from '../utils/balanceClient.ts';
 // 只取类型：运行时实现已改为按需 import，避免 syncBundle 进首屏主包
 import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
+import type { SyncDelta } from '../utils/syncDelta.ts';
+import type { PrepareSyncPayloadOptions, PreparedSyncPayload } from '../utils/syncClient.ts';
 import {
   hasLocalOverflowed,
   loadIdbSnapshot,
@@ -824,6 +826,23 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return JSON.stringify(buildSyncBundle(latestState.current, true), null, 2);
   }, []);
 
+  // 增量优先：有本地基准就只算差异，否则退回全量（首次同步 / 强制全量）
+  const prepareSyncPayload = useCallback(
+    async (options: PrepareSyncPayloadOptions = {}): Promise<PreparedSyncPayload> => {
+      const { prepareSyncPayload: prepare } = await import('../utils/syncClient.ts');
+      return prepare(latestState.current, options);
+    },
+    []
+  );
+
+  const applySyncDeltaToStore = useCallback(
+    async (delta: SyncDelta) => {
+      const { applySyncDelta } = await import('../utils/syncDelta.ts');
+      commitState((prev) => applySyncDelta(prev, delta));
+    },
+    [commitState]
+  );
+
   const applySyncBundle = useCallback(
     async (bundle: SyncBundle, options: SyncImportOptions = { mode: 'overwrite' }) => {
       const { mergePersistedState } = await import('../utils/syncBundle.ts');
@@ -895,8 +914,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deleteExtension,
       exportAllData,
       exportSyncBundle,
+      prepareSyncPayload,
       importAllData,
       applySyncBundle,
+      applySyncDeltaToStore,
       storageError: storageError ?? vaultError,
     }),
     [
@@ -948,8 +969,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deleteExtension,
       exportAllData,
       exportSyncBundle,
+      prepareSyncPayload,
       importAllData,
       applySyncBundle,
+      applySyncDeltaToStore,
       storageError,
       vaultError,
     ]

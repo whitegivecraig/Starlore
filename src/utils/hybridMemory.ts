@@ -1,10 +1,11 @@
-import type { ApiConfig, ChatMessage, OpenAIMessage } from '../types/index.ts';
+import type { ApiConfig, ChatMessage, OpenAIMessage, SessionSummary } from '../types/index.ts';
 import {
   getWebSessionEmbeddings,
   makeEmbeddingKey,
   putWebSessionEmbeddings,
 } from './embeddingCache.ts';
-import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+import type { RagSnippet } from './ragMemory.ts';
+import { retrieveRelevantHistoryAsync } from './workerBridge.ts';
 
 interface TauriInternals {
   invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
@@ -16,6 +17,8 @@ interface MemorySearchHit {
   role: string;
   content: string;
   score: number;
+  /** 'message' | 'summary'，Schema v2 起返回；旧库/旧版本可能缺省 */
+  docType?: 'message' | 'summary';
 }
 
 interface MemoryEmbeddingRow {
@@ -34,6 +37,8 @@ export interface MemoryDbStats {
 
 const indexedLenCache = new Map<string, number>();
 const webEmbeddingCache = new Map<string, number[]>();
+/** 摘要索引签名：内容或条数变化才重新写索引，避免每轮清表 */
+const summaryIndexCache = new Map<string, string>();
 
 function getTauriInvoke(): TauriInternals['invoke'] | null {
   if (typeof window === 'undefined') return null;
@@ -133,6 +138,8 @@ export async function retrieveHybridHistory(params: {
   queryMessages: OpenAIMessage[];
   apiConfig: ApiConfig;
   topK?: number;
+  /** 本存档的长期摘要：Schema v2 起一并进 FTS5 索引，折叠归档后的内容也能被召回 */
+  summaries?: SessionSummary[];
 }): Promise<RagSnippet[]> {
   const { sessionId, allMessages, omittedCount, queryMessages, apiConfig } = params;
   const topK = params.topK ?? apiConfig.ragTopK ?? 3;
@@ -147,6 +154,7 @@ export async function retrieveHybridHistory(params: {
 
   const invoke = getTauriInvoke();
   let candidates: Array<{ msgIndex: number; role: 'user' | 'assistant'; content: string; score: number }> = [];
+  const summarySnippets: RagSnippet[] = [];
 
   if (invoke && sessionId) {
     try {
@@ -166,18 +174,54 @@ export async function retrieveHybridHistory(params: {
         indexedLenCache.set(sessionId, allMessages.length);
       }
 
+      // 摘要索引：按「摘要集合签名」判断是否需要重写，避免每轮都清表重建
+      const scoped = (params.summaries ?? [])
+        .filter((s) => s.sessionId === sessionId)
+        .slice(-20);
+      if (scoped.length > 0) {
+        const signature = scoped.map((s) => `${s.id}:${s.content.length}`).join('|');
+        if (summaryIndexCache.get(sessionId) !== signature) {
+          await invoke<number>('memory_index_summaries', {
+            sessionId,
+            summaries: scoped.map((s) => ({
+              summaryId: s.id,
+              content: s.content,
+              createdAt: s.createdAt,
+            })),
+          });
+          summaryIndexCache.set(sessionId, signature);
+        }
+      }
+
       const hits = await invoke<MemorySearchHit[]>('memory_search_fts', {
         sessionId,
         query: queryText,
         maxMsgIndex: omittedCount,
         limit: topK * 4,
+        // 摘要与消息同表同索引，只差 doc_type；是否召回摘要由调用参数决定
+        includeSummaries: (params.summaries ?? []).length > 0,
       });
-      candidates = hits.map((h) => ({
-        msgIndex: h.msgIndex,
-        role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
-        content: h.content,
-        score: h.score,
-      }));
+
+      // 摘要命中单独收集：它们没有消息下标，不能参与 msgIndex 映射与向量重排
+      for (const h of hits) {
+        if (h.docType === 'summary') {
+          summarySnippets.push({
+            index: -1,
+            role: 'assistant',
+            content: `【长期摘要】${snippetPreview(h.content)}`,
+            score: h.score,
+          });
+        }
+      }
+
+      candidates = hits
+        .filter((h) => h.docType !== 'summary')
+        .map((h) => ({
+          msgIndex: h.msgIndex,
+          role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
+          content: h.content,
+          score: h.score,
+        }));
     } catch {
       candidates = [];
     }
@@ -187,7 +231,8 @@ export async function retrieveHybridHistory(params: {
     const omittedOpenAI: OpenAIMessage[] = allMessages
       .slice(0, omittedCount)
       .map((m) => ({ role: m.role, content: m.content }));
-    const bm25Hits = retrieveRelevantHistory(omittedOpenAI, queryMessages, topK * 3);
+    // BM25 重计算移到独立 Web Worker，避免超长存档在主线程卡顿（Node/受限环境自动回退同步）
+    const bm25Hits = await retrieveRelevantHistoryAsync(omittedOpenAI, queryMessages, topK * 3);
     candidates = bm25Hits.map((h) => ({
       msgIndex: h.index,
       role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
@@ -323,7 +368,7 @@ export async function retrieveHybridHistory(params: {
     }
   }
 
-  return candidates
+  const messageSnippets: RagSnippet[] = candidates
     .filter((c) => c.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, topK)
@@ -334,4 +379,14 @@ export async function retrieveHybridHistory(params: {
       content: snippetPreview(c.content),
       score: c.score,
     }));
+
+  // 摘要条目统一置顶（index=-1），并在提示词里以「长期摘要」标记区分
+  const seenSummary = new Set<string>();
+  const uniqueSummaries = summarySnippets.filter((s) => {
+    if (seenSummary.has(s.content)) return false;
+    seenSummary.add(s.content);
+    return true;
+  });
+
+  return [...uniqueSummaries, ...messageSnippets];
 }

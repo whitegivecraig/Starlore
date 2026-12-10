@@ -5,12 +5,24 @@ import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { aeadOpen, aeadSeal } from './chacha.ts';
 import { uid } from './id.ts';
+import type { SyncDelta, SyncManifest } from './syncDelta.ts';
 
 export interface SyncBundle {
   schemaVersion: 2;
   exportedAt: number;
   includesImages: boolean;
   state: PersistedState;
+}
+
+/**
+ * 同步载荷：v0.3.7 起同一加密通道同时承载全量包（SyncBundle）与增量包（SyncDelta）。
+ * 两者都用 `format`/`state` 字段区分，旧版全量包不带 `format`，天然向后兼容。
+ */
+export type SyncPayload = SyncBundle | SyncDelta;
+
+export function isSyncDeltaPayload(value: unknown): value is SyncDelta {
+  if (!value || typeof value !== 'object') return false;
+  return (value as { format?: unknown }).format === 'starlore-sync-delta';
 }
 
 export type SyncImportMode = 'overwrite' | 'merge';
@@ -89,43 +101,103 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
   };
 }
 
-export function parseSyncInput(
-  rawText: string
-): { ok: true; bundle: SyncBundle } | { ok: false; error: string } {
-  try {
-    const parsed = JSON.parse(rawText) as Record<string, unknown>;
-    if (parsed && parsed.schemaVersion === 2 && parsed.state && typeof parsed.state === 'object') {
-      const state = normalizePersistedState(parsed.state as Partial<PersistedState>);
-      if (!state) {
-        return { ok: false, error: '同步包格式不完整，缺少角色或存档数据' };
-      }
-      return {
-        ok: true,
-        bundle: {
-          schemaVersion: 2,
-          exportedAt: typeof parsed.exportedAt === 'number' ? parsed.exportedAt : Date.now(),
-          includesImages: parsed.includesImages !== false,
-          state,
-        },
-      };
-    }
+function asArray<T>(value: unknown): T[] {
+  return Array.isArray(value) ? (value as T[]) : [];
+}
 
-    const legacyState = normalizePersistedState(parsed as Partial<PersistedState>);
-    if (!legacyState) {
-      return { ok: false, error: 'JSON 格式不完整，缺少角色或存档数据' };
-    }
-    return {
-      ok: true,
-      bundle: {
-        schemaVersion: 2,
-        exportedAt: Date.now(),
-        includesImages: true,
-        state: legacyState,
-      },
-    };
+/**
+ * 增量包归一化：字段缺失一律按空集合处理，保证 applySyncDelta 不会因脏字段抛错。
+ * 空增量（本次没有任何变更）是合法载荷，合并后即为无操作。
+ */
+export function normalizeDeltaPayload(raw: unknown): SyncDelta | null {
+  if (!isSyncDeltaPayload(raw)) return null;
+  const rec = raw as unknown as Record<string, unknown>;
+  return {
+    schemaVersion: 2,
+    format: 'starlore-sync-delta',
+    exportedAt: typeof rec.exportedAt === 'number' ? rec.exportedAt : Date.now(),
+    baseCreatedAt: typeof rec.baseCreatedAt === 'number' ? rec.baseCreatedAt : null,
+    includesImages: rec.includesImages !== false,
+    sessions: asArray<ChatSession>(rec.sessions),
+    deletedSessionIds: asArray<string>(rec.deletedSessionIds),
+    characters: asArray(rec.characters),
+    deletedCharacterIds: asArray<string>(rec.deletedCharacterIds),
+    worldbooks: asArray(rec.worldbooks),
+    deletedWorldbookIds: asArray<string>(rec.deletedWorldbookIds),
+    personas: asArray(rec.personas),
+    deletedPersonaIds: asArray<string>(rec.deletedPersonaIds),
+    summaries: asArray(rec.summaries),
+    deletedSummaryIds: asArray<string>(rec.deletedSummaryIds),
+    textRules: asArray(rec.textRules),
+    deletedTextRuleIds: asArray<string>(rec.deletedTextRuleIds),
+    extensions: asArray(rec.extensions),
+    deletedExtensionIds: asArray<string>(rec.deletedExtensionIds),
+    activeSessionId: typeof rec.activeSessionId === 'string' ? rec.activeSessionId : undefined,
+  };
+}
+
+export type SyncPayloadParseResult =
+  | { ok: true; payload: SyncPayload }
+  | { ok: false; error: string };
+
+/** 统一解析：自动识别增量包 / 全量包 / 旧版裸状态 JSON */
+export function parseSyncPayload(rawText: string): SyncPayloadParseResult {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
   } catch (e) {
     return { ok: false, error: e instanceof Error ? e.message : '解析 JSON 失败' };
   }
+
+  if (isSyncDeltaPayload(parsed)) {
+    const delta = normalizeDeltaPayload(parsed);
+    if (!delta) {
+      return { ok: false, error: '增量同步包格式不正确' };
+    }
+    return { ok: true, payload: delta };
+  }
+
+  const rec = (parsed ?? {}) as Record<string, unknown>;
+  if (rec.schemaVersion === 2 && rec.state && typeof rec.state === 'object') {
+    const state = normalizePersistedState(rec.state as Partial<PersistedState>);
+    if (!state) {
+      return { ok: false, error: '同步包格式不完整，缺少角色或存档数据' };
+    }
+    return {
+      ok: true,
+      payload: {
+        schemaVersion: 2,
+        exportedAt: typeof rec.exportedAt === 'number' ? rec.exportedAt : Date.now(),
+        includesImages: rec.includesImages !== false,
+        state,
+      },
+    };
+  }
+
+  const legacyState = normalizePersistedState(rec as Partial<PersistedState>);
+  if (!legacyState) {
+    return { ok: false, error: 'JSON 格式不完整，缺少角色或存档数据' };
+  }
+  return {
+    ok: true,
+    payload: {
+      schemaVersion: 2,
+      exportedAt: Date.now(),
+      includesImages: true,
+      state: legacyState,
+    },
+  };
+}
+
+export function parseSyncInput(
+  rawText: string
+): { ok: true; bundle: SyncBundle } | { ok: false; error: string } {
+  const parsed = parseSyncPayload(rawText);
+  if (!parsed.ok) return parsed;
+  if (isSyncDeltaPayload(parsed.payload)) {
+    return { ok: false, error: '这是增量同步包，请用「多端数据互通」的导入流程处理' };
+  }
+  return { ok: true, bundle: parsed.payload };
 }
 
 export function summarizeSyncBundle(bundle: SyncBundle): SyncBundleSummary {
@@ -307,11 +379,15 @@ const SCHEME_CHACHA = 2;
 const NONCE_BYTES = 12;
 const KEY_BYTES = 32;
 
-export async function encryptAndPackBundle(bundle: SyncBundle): Promise<{
+/**
+ * 加密打包：密文格式与 v0.3.6 完全一致（同一方案字节 + nonce + 明文 JSON），
+ * 只是明文从「全量包」放宽为「同步载荷」，因此旧版客户端仍可解出全量包。
+ */
+export async function encryptAndPackPayload(payload: SyncPayload): Promise<{
   payload: string;
   keyStr: string;
 }> {
-  const jsonBytes = new TextEncoder().encode(JSON.stringify(bundle));
+  const jsonBytes = new TextEncoder().encode(JSON.stringify(payload));
   const hasCompression = typeof CompressionStream !== 'undefined';
   const compressed = hasCompression ? await compressBytes(jsonBytes, 'gzip') : jsonBytes;
 
@@ -335,10 +411,10 @@ export async function encryptAndPackBundle(bundle: SyncBundle): Promise<{
   };
 }
 
-export async function unpackAndDecryptBundle(
+export async function unpackAndDecryptPayload(
   payload: string,
   keyStr: string
-): Promise<SyncBundle> {
+): Promise<SyncPayload> {
   const packed = base64UrlToBytes(payload);
   if (packed.length < 1 + NONCE_BYTES + 16) {
     throw new Error('同步包数据损坏或格式不正确');
@@ -363,12 +439,27 @@ export async function unpackAndDecryptBundle(
 
   const jsonBytes = flag === 1 ? await decompressBytes(body, 'gzip') : body;
   const jsonStr = new TextDecoder().decode(jsonBytes);
-  const parsed = parseSyncInput(jsonStr);
+  const parsed = parseSyncPayload(jsonStr);
   if (!parsed.ok) {
     throw new Error(parsed.error);
   }
-  return parsed.bundle;
+  return parsed.payload;
 }
+
+/** 兼容入口：只接受全量包（旧调用方语义不变），遇到增量包时提示升级 */
+export async function unpackAndDecryptBundle(
+  payload: string,
+  keyStr: string
+): Promise<SyncBundle> {
+  const result = await unpackAndDecryptPayload(payload, keyStr);
+  if (isSyncDeltaPayload(result)) {
+    throw new Error('这是增量同步包，请升级到 v0.3.7 或以上版本后再导入');
+  }
+  return result;
+}
+
+/** 兼容入口：全量包加密（内部与增量包共用同一条加密通道） */
+export const encryptAndPackBundle = encryptAndPackPayload;
 
 /** 纯离线压缩码（无需中转服务，适合不含配图的轻量迁移） */
 export async function encodeOfflineSyncCode(bundle: SyncBundle): Promise<string> {
@@ -390,4 +481,75 @@ export async function decodeOfflineSyncCode(code: string): Promise<SyncBundle> {
     throw new Error(parsed.error);
   }
   return parsed.bundle;
+}
+
+// ── 同步基准（增量基线）本地持久化 ──────────────────────────────────────────
+// 按「中转通道」维度记录上一次成功同步时的清单：中转地址留空代表局域网内置中转。
+
+const SYNC_BASELINE_PREFIX = 'starlore.sync.baseline.v2:';
+
+export function syncBaselineStorageKey(relayUrl: string): string {
+  const normalized = (relayUrl || '').trim().replace(/\/+$/, '').toLowerCase();
+  return `${SYNC_BASELINE_PREFIX}${normalized || 'lan-relay'}`;
+}
+
+/** 受限环境（Node 单测、隐私模式）下 localStorage 可能不可用，一律降级为「无基准」 */
+function getBaselineStorage(): Storage | null {
+  try {
+    if (typeof localStorage === 'undefined' || !localStorage) return null;
+    return localStorage;
+  } catch {
+    return null;
+  }
+}
+
+function isSyncManifestLike(value: unknown): value is SyncManifest {
+  if (!value || typeof value !== 'object') return false;
+  const rec = value as Record<string, unknown>;
+  return (
+    rec.schemaVersion === 2 &&
+    typeof rec.createdAt === 'number' &&
+    !!rec.sessions &&
+    typeof rec.sessions === 'object'
+  );
+}
+
+export function loadSyncBaseline(relayUrl: string): SyncManifest | null {
+  const storage = getBaselineStorage();
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(syncBaselineStorageKey(relayUrl));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isSyncManifestLike(parsed)) {
+      storage.removeItem(syncBaselineStorageKey(relayUrl));
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSyncBaseline(relayUrl: string, manifest: SyncManifest): boolean {
+  const storage = getBaselineStorage();
+  if (!storage) return false;
+  try {
+    storage.setItem(syncBaselineStorageKey(relayUrl), JSON.stringify(manifest));
+    return true;
+  } catch {
+    // 配额写满时不要让同步整体失败，只是下次退回全量
+    return false;
+  }
+}
+
+export function clearSyncBaseline(relayUrl: string): boolean {
+  const storage = getBaselineStorage();
+  if (!storage) return false;
+  try {
+    storage.removeItem(syncBaselineStorageKey(relayUrl));
+    return true;
+  } catch {
+    return false;
+  }
 }

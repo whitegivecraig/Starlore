@@ -1,10 +1,14 @@
 import {
   decodeOfflineSyncCode,
-  encryptAndPackBundle,
-  parseSyncInput,
-  unpackAndDecryptBundle,
+  encryptAndPackPayload,
+  loadSyncBaseline,
+  parseSyncPayload,
+  unpackAndDecryptPayload,
   type SyncBundle,
+  type SyncPayload,
 } from './syncBundle.ts';
+import type { PersistedState } from '../store/useAppStore.ts';
+import type { SyncManifest } from './syncDelta.ts';
 import { extractSyncCodeFromUrl } from './syncUrl.ts';
 
 export interface CloudSyncUploadResult {
@@ -14,6 +18,22 @@ export interface CloudSyncUploadResult {
   sizeBytes: number;
   usedLanRelay?: boolean;
 }
+
+/** 本次同步的形态：增量（有可用基准）或全量（首次 / 强制 / 基准失效） */
+export type SyncPayloadKind = 'delta' | 'bundle';
+
+export interface PreparedSyncPayload {
+  payload: SyncPayload;
+  kind: SyncPayloadKind;
+  /** 增量模式下真正发生变更的会话数；全量模式为总会话数 */
+  changedSessions: number;
+  /** 本次发送后的新基准，上传成功后写入 localStorage */
+  nextManifest: SyncManifest;
+  /** 是否命中了本地基准清单 */
+  baseUsed: boolean;
+  baseCreatedAt: number | null;
+}
+
 
 function normalizeRelayUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');
@@ -109,8 +129,62 @@ export async function pingRelay(
   }
 }
 
-export async function uploadSyncBundle(
-  bundle: SyncBundle,
+export interface PrepareSyncPayloadOptions {
+  /** 中转通道地址；留空表示使用内置局域网中转（两者各自维护独立基准） */
+  relayUrl?: string;
+  includeImages?: boolean;
+  /** 用户勾选「强制全量同步」时跳过错开基准 */
+  forceFull?: boolean;
+}
+
+/**
+ * 按本地基准决定本次发送形态：
+ * - 有可用基准 → 只算差异，产出 starlore-sync-delta（会话级最小差异 + 删除集）
+ * - 首次同步 / 用户勾选强制全量 / 无可用存储 → 走原有全量 SyncBundle
+ * 两种载荷共用同一条 ChaCha20-Poly1305 加密通道，中转端只见到密文。
+ */
+export async function prepareSyncPayload(
+  state: PersistedState,
+  options: PrepareSyncPayloadOptions = {}
+): Promise<PreparedSyncPayload> {
+  const includeImages = options.includeImages !== false;
+  const relayUrl = options.relayUrl ?? '';
+  const baseline = options.forceFull ? null : loadSyncBaseline(relayUrl);
+
+  if (baseline) {
+    const { computeSyncDelta } = await import('./syncDelta.ts');
+    const { delta, nextManifest } = await computeSyncDelta(state, baseline, includeImages);
+    // 基准存在但本地与基准完全一致时仍然发空增量：对端得到「无变化」确认，
+    // 比悄悄退化成全量更符合预期（也避免刚同步完又传一整个包）。
+    return {
+      payload: delta,
+      kind: 'delta',
+      changedSessions: delta.sessions.length,
+      nextManifest,
+      baseUsed: true,
+      baseCreatedAt: baseline.createdAt,
+    };
+  }
+
+  const [{ buildSyncBundle }, { buildSyncManifest }] = await Promise.all([
+    import('./syncBundle.ts'),
+    import('./syncDelta.ts'),
+  ]);
+  const bundle = buildSyncBundle(state, includeImages);
+  const nextManifest = await buildSyncManifest(state, includeImages);
+  return {
+    payload: bundle,
+    kind: 'bundle',
+    changedSessions: state.sessions.length,
+    nextManifest,
+    baseUsed: false,
+    baseCreatedAt: null,
+  };
+}
+
+/** 上传任意同步载荷（全量或增量），密文封装与旧版完全一致 */
+export async function uploadSyncPayload(
+  payload: SyncPayload,
   relayUrl: string
 ): Promise<CloudSyncUploadResult> {
   const explicitBase = normalizeRelayUrl(relayUrl);
@@ -121,8 +195,9 @@ export async function uploadSyncBundle(
     throw new Error('请先填写同步中转服务地址（Cloudflare Worker 等），或改用「离线压缩码」');
   }
 
-  const { payload, keyStr } = await encryptAndPackBundle(bundle);
-  const bodyStr = JSON.stringify({ payload });
+  const packed = await encryptAndPackPayload(payload);
+  const keyStr = packed.keyStr;
+  const bodyStr = JSON.stringify({ payload: packed.payload });
 
   const res = await fetch(`${base}/sync`, {
     method: 'POST',
@@ -152,6 +227,14 @@ export async function uploadSyncBundle(
   };
 }
 
+/** 兼容入口：上传全量包（旧调用方语义不变） */
+export function uploadSyncBundle(
+  bundle: SyncBundle,
+  relayUrl: string
+): Promise<CloudSyncUploadResult> {
+  return uploadSyncPayload(bundle, relayUrl);
+}
+
 /**
  * 统一解析入口：自动识别
  * 1) 云端加密短码（SL-<id>.<key> 或含 #sync= 的链接，兼容旧 ?sync= 链接）
@@ -161,7 +244,7 @@ export async function uploadSyncBundle(
 export async function resolveSyncInput(
   raw: string,
   relayUrl: string
-): Promise<SyncBundle> {
+): Promise<SyncPayload> {
   const token = extractSyncToken(raw);
   if (!token) {
     throw new Error('请输入同步码或粘贴备份内容');
@@ -172,9 +255,9 @@ export async function resolveSyncInput(
   }
 
   if (token.startsWith('{')) {
-    const parsed = parseSyncInput(token);
+    const parsed = parseSyncPayload(token);
     if (!parsed.ok) throw new Error(parsed.error);
-    return parsed.bundle;
+    return parsed.payload;
   }
 
   const cloud = parseCloudSyncCode(token);
@@ -206,5 +289,5 @@ export async function resolveSyncInput(
     throw new Error('中转服务返回数据不完整，缺少密文载荷');
   }
 
-  return unpackAndDecryptBundle(data.payload, cloud.keyStr);
+  return unpackAndDecryptPayload(data.payload, cloud.keyStr);
 }

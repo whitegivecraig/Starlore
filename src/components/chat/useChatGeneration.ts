@@ -294,7 +294,9 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     const approxOmitted = Math.max(0, historyForPrompt.length - windowSize);
     let precomputedRagHits: RagSnippet[] | undefined;
     if (apiConfig.enableRag !== false && approxOmitted > 0) {
-      // 混合检索（含 SQLite FTS5 与向量缓存）只在真的需要召回时才加载，不进首屏主包
+      // 异步准备阶段：原生 SQLite（FTS5）未命中或处于 Web 端时，BM25 重计算
+      // 一律经 retrieveRelevantHistoryAsync 在独立 Web Worker 中完成，不阻塞主线程；
+      // 结果仍以 precomputedRagHits 传给 promptBuilder，保持提示词结构不变。
       const { retrieveHybridHistory } = await import('../../utils/hybridMemory.ts');
       precomputedRagHits = await retrieveHybridHistory({
         sessionId: activeSession.id,
@@ -305,6 +307,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           content: m.content,
         })),
         apiConfig,
+        // 已折叠归档的长期摘要一并进索引，长对话也能被检索召回
+        summaries,
       });
     }
 

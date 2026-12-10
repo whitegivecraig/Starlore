@@ -254,3 +254,39 @@ export function applySyncDelta(localState: PersistedState, delta: SyncDelta): Pe
     ),
   };
 }
+
+export interface SyncDeltaSummary {
+  sessions: number;
+  characters: number;
+  worldbooks: number;
+  personas: number;
+  summaries: number;
+  textRules: number;
+  extensions: number;
+  deleted: number;
+  includesImages: boolean;
+  baseCreatedAt: number | null;
+}
+
+/** 供同步弹窗展示「仅传 N 个变更会话」等徽标信息 */
+export function summarizeSyncDelta(delta: SyncDelta): SyncDeltaSummary {
+  return {
+    sessions: delta.sessions.length,
+    characters: delta.characters.length,
+    worldbooks: delta.worldbooks.length,
+    personas: delta.personas.length,
+    summaries: delta.summaries.length,
+    textRules: delta.textRules.length,
+    extensions: delta.extensions.length,
+    deleted:
+      delta.deletedSessionIds.length +
+      delta.deletedCharacterIds.length +
+      delta.deletedWorldbookIds.length +
+      delta.deletedPersonaIds.length +
+      delta.deletedSummaryIds.length +
+      delta.deletedTextRuleIds.length +
+      delta.deletedExtensionIds.length,
+    includesImages: delta.includesImages,
+    baseCreatedAt: delta.baseCreatedAt,
+  };
+}

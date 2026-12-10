@@ -70,6 +70,7 @@ import { useChatGeneration } from './chat/useChatGeneration.ts';
 import { useChatImageJobs } from './chat/useChatImageJobs.ts';
 import { useChatScroll } from './chat/useChatScroll.ts';
 import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay.ts';
+import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
@@ -415,14 +416,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
     setTimeout(() => setCopyHint(null), 4000);
   }, []);
 
-  /** 这条消息是哪个角色在说：决定朗读用哪张角色卡 */
-  const characterForMessage = (msg: ChatMessage): Character | null => {
-    if (msg.speakerId) {
-      // 面具发言没有角色卡，落回全局默认声音
-      return activeSessionCast.find((c) => c.id === msg.speakerId) ?? null;
-    }
-    return activeCharacter;
-  };
+  /** 这条消息是哪个角色在说：决定朗读用哪张角色卡（纯逻辑见 chat/messageSpeaker） */
+  const characterForMessage = (msg: ChatMessage): Character | null =>
+    resolveMessageSpeaker(msg, activeSessionCast, activeCharacter);
 
   const handleSpeak = async (msg: ChatMessage, text: string) => {
     if (speakingId === msg.id || speechLoadingId === msg.id) {

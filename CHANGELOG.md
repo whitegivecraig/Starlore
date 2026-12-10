@@ -6,6 +6,31 @@
 
 ---
 
+## [0.3.7] - 2026-12-10
+
+本版聚焦**同步闭环、异步 RAG 与模组体验打磨**：增量接螺旋进端到端链路，BM25 检索彻底移出主线程并支持摘要文档召回，模组包可一键带走皮肤与预设，同时对两个大文件做了零行为变更的拆分瘦身。
+
+### 新增与优化
+- **增量同步 2.0 端到端闭环**
+  - `syncClient.ts` / `syncBundle.ts` 新增**同步基准本地持久化**：按中转通道（或房间）维度在 `localStorage` 记录上次成功的 `SyncManifest`，受限环境自动降级为无基准。
+  - 发送时若存在有效基准，优先用 `computeSyncDelta` 生成 `starlore-sync-delta` 增量包，复用既有 ChaCha20-Poly1305 加密通道上传；首次同步或勾选「强制全量同步」时走原全量 `SyncBundle`。新增通用载荷打包/解包入口，离线压缩码与云端短码同样受益。
+  - 接收端解密后自动识别 `format === 'starlore-sync-delta'` 并调用 `applySyncDelta` **安全合并**（保留本地未改动会话与 API Key），完全向后兼容旧全量包；无需改动 `sync-worker.js` 与 `sync-relay.py` 协议。
+  - 同步弹窗新增**同步类型徽标**（「增量同步 · 仅传 N 个变更会话」/「全量同步」）与「强制全量同步」开关；`useAppStore` 暴露 `prepareSyncPayload` 供界面预览载荷形态。
+  - 新增 `tests/v037SyncDeltaPipeline.test.ts`：覆盖全量首传 → 修改单会话 → 二次增量 → 解密合并，以及旧全量包兼容。
+- **RAG 全链路异步化 + SQLite Schema v2**
+  - `hybridMemory.ts` 在原生 SQLite 未命中或 Web 端改用 `retrieveRelevantHistoryAsync`，BM25 重计算移入 Web Worker；`useChatGeneration.ts` 在构建提示词前的异步准备阶段接入，继续保留 `precomputedRagHits` 传入 `promptBuilder.ts`。
+  - `memory_db.rs` 升级 **Schema v2**：`memory_docs` 增加 `doc_type` 区分 `message` / `summary`，旧库经平滑 `ALTER TABLE` 迁移且保留已有索引；长对话折叠归档后的摘要现可被 FTS5 + CJK bigram 检索召回。`cargo test` 3 项通过（含迁移与摘要召回测试）。
+- **模组包体验补全**
+  - `starlorePack.ts` 支持可选携带 `PromptPreset`、激活的 `uiSkinId` 与 `trpgPreset`；新增 `summarizeStarlorePack` 生成导入确认摘要。
+  - 设置页新增「模组包（.starlorepack）」入口（`ModulePackModal.tsx`，懒加载）：可多选角色/世界书/规则/扩展并勾选皮肤、提示词预设、TRPG 规则；导入前以清单展示角色数、世界书数、媒体去重次数及是否附带皮肤/规则。
+  - 新增 `tests/v037ModulePack.test.ts` 覆盖预设携带、媒体去重统计与旧包兼容。
+- **大文件拆分瘦身（零行为变更）**
+  - `agentWorkbench.ts`（1168 行）按职责拆为 `agentWorkbench/` 下的 types / schema / validation / offlineParser / executor 五个子模块，原文件保留统一 re-export 门面，所有既有 import 路径与单测零改动。
+  - `ChatView.tsx` 的消息发言人解析逻辑下沉至 `chat/messageSpeaker.ts` 纯函数。
+
+### 兼容性
+- 同步协议、ChaCha20-Poly1305 加密与代理令牌鉴权规则均未改动；旧版全量同步包与旧版 `.starlorepack` 均可正常导入。SQLite Schema v2 对旧库为原地升级，不丢已有索引。
+
 ## [0.3.6] - 2026-12-10
 
 本版聚焦**模组生态互通、增量同步与工程自动化**：新增一键模组包、SillyTavern V3 情绪差分卡导入、会话级增量同步，把重计算搬进 Web Worker，并补齐真实浏览器 E2E 与三端自动发布流水线。

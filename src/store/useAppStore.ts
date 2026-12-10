@@ -21,6 +21,8 @@ import type { TextRule } from '../utils/regexRules.ts';
 import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
 import type { BalanceResult } from '../utils/balanceClient.ts';
 import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
+import type { SyncDelta } from '../utils/syncDelta.ts';
+import type { PrepareSyncPayloadOptions, PreparedSyncPayload } from '../utils/syncClient.ts';
 
 /** 可撤销的删除快照（不写进 localStorage，只在内存里留 6 秒） */
 export type PendingDelete =
@@ -175,11 +177,15 @@ export interface AppStoreContextValue extends PersistedState {
   // 以下四个都按需加载 syncBundle（400 行、只在同步/备份时用），因此是异步的
   exportAllData: () => Promise<string>;
   exportSyncBundle: (includeImages?: boolean) => Promise<SyncBundle>;
+  /** 按本地基准决定发增量还是全量（增量同步 2.0 发送端入口） */
+  prepareSyncPayload: (options?: PrepareSyncPayloadOptions) => Promise<PreparedSyncPayload>;
   importAllData: (
     jsonStr: string,
     options?: SyncImportOptions
   ) => Promise<{ ok: boolean; error?: string }>;
   applySyncBundle: (bundle: SyncBundle, options?: SyncImportOptions) => Promise<void>;
+  /** 应用增量同步包：按会话 updatedAt 合并，保留本地未改动会话与本机凭据 */
+  applySyncDeltaToStore: (delta: SyncDelta) => Promise<void>;
   /** 本地存储写入失败（多为配额已满）时的提示文案 */
   storageError: string | null;
 }

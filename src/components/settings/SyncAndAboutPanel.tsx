@@ -8,11 +8,13 @@ import {
   FolderOpen,
   ImageOff,
   Loader2,
+  Package,
   RefreshCw,
   ShieldCheck,
   Sparkles,
   Upload,
 } from 'lucide-react';
+import type { ModulePackMode } from './ModulePackModal.tsx';
 import type { SyncModalMode } from '../SyncModal.tsx';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
 import { useAppStore } from '../../store/useAppStore.ts';
@@ -44,6 +46,9 @@ const SyncModal = lazyWithRetry(() =>
 const UpdateModal = lazyWithRetry(() =>
   import('../UpdateModal.tsx').then((m) => ({ default: m.UpdateModal }))
 );
+const ModulePackModal = lazyWithRetry(() =>
+  import('./ModulePackModal.tsx').then((m) => ({ default: m.ModulePackModal }))
+);
 
 export const SyncAndAboutPanel: React.FC = () => {
   const {
@@ -61,6 +66,7 @@ export const SyncAndAboutPanel: React.FC = () => {
     clearAllImages,
   } = useAppStore();
   const [syncModalMode, setSyncModalMode] = useState<SyncModalMode | null>(null);
+  const [modulePackMode, setModulePackMode] = useState<ModulePackMode | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [importingBackup, setImportingBackup] = useState(false);
   const [pendingBackup, setPendingBackup] = useState<{ name: string; json: string } | null>(null);
@@ -198,6 +204,33 @@ export const SyncAndAboutPanel: React.FC = () => {
             onClick={() => setSyncModalMode('import')}
           >
             导入同步码
+          </Button>
+        </div>
+      </SectionCard>
+
+      <SectionCard
+        title="模组包（.starlorepack）"
+        icon={<Package className="h-3.5 w-3.5 text-accent" />}
+        aside={<Badge tone="neutral">角色 / 世界书 / 规则 / 皮肤一键带走</Badge>}
+        bodyClassName="space-y-2.5"
+      >
+        <p className="text-xs leading-relaxed text-fg-muted">
+          把多个角色卡、世界书、替换规则与扩展打成一个包，媒体按内容哈希去重；导入前先看清单，再决定是否一并还原皮肤与 TRPG 规则。
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            icon={<Package className="h-3.5 w-3.5" />}
+            onClick={() => setModulePackMode('export')}
+          >
+            导出完整模组包
+          </Button>
+          <Button
+            size="sm"
+            icon={<Upload className="h-3.5 w-3.5" />}
+            onClick={() => setModulePackMode('import')}
+          >
+            导入模组包
           </Button>
         </div>
       </SectionCard>
@@ -482,6 +515,15 @@ export const SyncAndAboutPanel: React.FC = () => {
             open
             initialMode={syncModalMode}
             onClose={() => setSyncModalMode(null)}
+          />
+        </Suspense>
+      )}
+      {modulePackMode && (
+        <Suspense fallback={null}>
+          <ModulePackModal
+            open
+            initialMode={modulePackMode}
+            onClose={() => setModulePackMode(null)}
           />
         </Suspense>
       )}

@@ -269,6 +269,7 @@ pub fn run() {
       read_vault_snapshot,
       get_vault_info,
       memory_db::memory_index_session,
+      memory_db::memory_index_summaries,
       memory_db::memory_search_fts,
       memory_db::memory_put_embeddings,
       memory_db::memory_get_embeddings,
