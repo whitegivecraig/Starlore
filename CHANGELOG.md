@@ -6,6 +6,16 @@
 
 ---
 
+## [0.3.10] - 2026-12-10
+
+本版修复自托管 http 站点上的摘要崩溃，并以 `notice` 策略推送客户端更新提示。
+
+### 修复
+- **http 个人站不再报 `Cannot read properties of undefined (reading 'digest')`**
+  - 问题自 v0.3.6 引入：星语模组包的媒体去重与同步增量哈希直接调用 `crypto.subtle.digest`，而 `crypto.subtle` 只在 https / localhost 等安全上下文存在，用 `http://<host>/rp/` 访问个人站时该对象为 `undefined`。
+  - 新增 `src/utils/sha256.ts`：优先使用原生 Web Crypto，缺失或异常时自动回退到纯 JS SHA-256（与既有 ChaCha20 兜底思路一致）。模组包与同步链路共用该实现，密钥处理逻辑不变。
+  - 新增 4 项回归测试，覆盖标准摘要向量、中文/多分块与 Node 实现对齐、无 `crypto.subtle` 环境回退，以及该环境下模组包媒体去重仍正常。全量 299 项测试通过，类型检查、lint、构建与浏览器 E2E 7/7 均无错误。
+
 ## [0.3.9] - 2026-12-10
 
 本版聚焦**多接口配置档**：同一台设备可以并存多套 DeepSeek / OpenAI 兼容接口（不同中转、不同 Key、不同模型），一键切换，不再「有多个却只能用一个」。

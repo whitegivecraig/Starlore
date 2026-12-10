@@ -6,6 +6,9 @@ import type {
 } from '../types/index.ts';
 import type { PromptBlock } from './promptPreset.ts';
 import type { TextRule } from './regexRules.ts';
+import { sha256Hex } from './sha256.ts';
+
+export { sha256Hex } from './sha256.ts';
 
 export const STARLORE_PACK_FORMAT = 'starlorepack' as const;
 export const STARLORE_PACK_VERSION = 1 as const;
@@ -48,14 +51,6 @@ export interface ParsedStarlorePack {
   pack: StarlorePack;
   deduplicatedMediaCount: number;
   mediaRefsCount: number;
-}
-
-export async function sha256Hex(text: string): Promise<string> {
-  const bytes = new TextEncoder().encode(text);
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
 }
 
 function isDeduplicatableMedia(val: string | undefined): val is string {

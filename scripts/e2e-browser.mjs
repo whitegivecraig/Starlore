@@ -487,10 +487,15 @@ try {
     `return !!document.querySelector('button[aria-label^="模型与全局设置"]') && document.documentElement.dataset.theme === 'light';`,
     'app hydrated after profile reload'
   );
-  await cdp.eval(`(() => {
-    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
-    btn?.click();
-  })()`);
+  // 刷新后按钮可能先于 React 事件绑定出现：轮询点击，直到设置面板真正打开
+  await waitForExpr(
+    cdp,
+    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+     if (!btn) return false;
+     btn.click();
+     return document.body.innerText.includes('接口配置档');`,
+    'settings opened after profile reload'
+  );
   const reloadedDiag = await cdp.eval(`JSON.stringify({
     options: document.querySelector('select[aria-label="切换接口配置档"]')?.options.length ?? 0,
     model: document.querySelector('input[placeholder^="留空会自动识别"]')?.value ?? null,
