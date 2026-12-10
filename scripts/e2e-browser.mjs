@@ -265,10 +265,16 @@ try {
     { stdio: 'ignore' }
   );
 
-  const targets = await waitForJson(`http://127.0.0.1:${cdpPort}/json/list`);
-  const pageTarget = Array.isArray(targets)
-    ? targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
-    : null;
+  // CI 上浏览器进程与 CDP target 的就绪顺序不固定，重试直到拿到 page target
+  let pageTarget = null;
+  const targetDeadline = Date.now() + 20_000;
+  while (Date.now() < targetDeadline && !pageTarget) {
+    const targets = await waitForJson(`http://127.0.0.1:${cdpPort}/json/list`, 5_000);
+    pageTarget = Array.isArray(targets)
+      ? targets.find((t) => t.type === 'page' && t.webSocketDebuggerUrl)
+      : null;
+    if (!pageTarget) await sleep(300);
+  }
   assert(pageTarget, 'CDP page target not found');
 
   cdp = new CdpClient(pageTarget.webSocketDebuggerUrl);
