@@ -6,6 +6,9 @@ import {
   parseStreamChunkByProtocol,
   resolveProtocol,
 } from './llmProtocols.ts';
+import { applyDisableThinkingParams } from './thinkingControl.ts';
+
+export { applyDisableThinkingParams, isDeepSeekV4Model } from './thinkingControl.ts';
 
 export interface StreamOptions {
   apiConfig: ApiConfig;
@@ -113,10 +116,8 @@ export async function streamChatCompletion({
       stream: true,
     };
     applySamplingParams(payload, apiConfig);
-    if (apiConfig.disableThinking !== false) {
-      payload.reasoning_effort = 'none';
-    }
   }
+  applyDisableThinkingParams(payload, apiConfig);
 
   const { url, headers } = resolveProxiedRequest(
     apiConfig.baseUrl,
@@ -266,10 +267,8 @@ export async function requestChatCompletion(params: {
       stream: false,
     };
     applySamplingParams(payload, apiConfig);
-    if (apiConfig.disableThinking !== false) {
-      payload.reasoning_effort = 'none';
-    }
   }
+  applyDisableThinkingParams(payload, apiConfig);
   const { url, headers } = resolveProxiedRequest(
     apiConfig.baseUrl,
     path,

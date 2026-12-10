@@ -98,6 +98,169 @@ function formatMessages(messages: ChatMessage[]): string {
 }
 
 const SECTIONS = ['角色与人设锚点', '关系现状', '关键事件', '未解决悬念', '世界变化'] as const;
+type SummarySection = (typeof SECTIONS)[number];
+
+/** JSON 输出时常见的英文键名别名，统一映射到五段式标题 */
+const SECTION_ALIASES: Record<string, SummarySection> = {
+  role: '角色与人设锚点',
+  persona: '角色与人设锚点',
+  character: '角色与人设锚点',
+  roleanchor: '角色与人设锚点',
+  relationship: '关系现状',
+  relations: '关系现状',
+  events: '关键事件',
+  keyevents: '关键事件',
+  unresolved: '未解决悬念',
+  pending: '未解决悬念',
+  cliffhangers: '未解决悬念',
+  world: '世界变化',
+  worldchanges: '世界变化',
+};
+
+/** 标题归一化：去掉 markdown 记号、书名号、标点与空白，方便宽松匹配 */
+function normalizeSummaryHeader(raw: string): string {
+  return raw
+    .replace(/[【】[]《》"'“”*_`#>-]/g, '')
+    .replace(/[\s:：,，。.]/g, '')
+    .toLowerCase();
+}
+
+function sectionKeyOf(raw: string): SummarySection | undefined {
+  const key = normalizeSummaryHeader(raw);
+  if (!key) return undefined;
+  const direct = SECTIONS.find((s) => normalizeSummaryHeader(s) === key);
+  if (direct) return direct;
+  return SECTION_ALIASES[key];
+}
+
+/** 去掉标题/正文行上的 markdown 装饰（加粗、井号、列表符号等） */
+function stripSummaryMarkdown(line: string): string {
+  return line
+    .replace(/\*\*|__/g, '')
+    .replace(/`/g, '')
+    .replace(/^#{1,6}\s*/, '')
+    .replace(/^>\s*/, '')
+    .replace(/^\s*\d+[.)]\s*/, '')
+    .replace(/^\s*[-*+]\s+/, '')
+    .trim();
+}
+
+function jsonValueToText(val: unknown): string {
+  if (typeof val === 'string') return val.trim();
+  if (Array.isArray(val)) return val.map(jsonValueToText).filter(Boolean).join('\n');
+  if (val && typeof val === 'object') {
+    const obj = val as Record<string, unknown>;
+    for (const key of ['content', 'text', 'value', 'body', 'summary', '内容', '正文']) {
+      if (typeof obj[key] === 'string') return (obj[key] as string).trim();
+    }
+  }
+  return '';
+}
+
+/** 文本五段式解析：兼容【标题】、[标题]、Markdown 加粗/井号标题 */
+function parseTextSections(raw: string, depth: number): string[] {
+  if (depth > 2) return [];
+  const cleaned = raw
+    .replace(/^```[a-z]*\s*/i, '')
+    .replace(/```$/, '')
+    .replace(/\[([^\]\n]{1,10})\]/g, '【$1】')
+    .trim();
+  const parts: string[] = [];
+  let current: SummarySection | null = null;
+  const buf: string[] = [];
+  const flush = () => {
+    if (!current) return;
+    const text = buf.join('\n').trim();
+    if (text) parts.push(`【${current}】\n${text}`);
+    buf.length = 0;
+  };
+  for (const line of cleaned.split(/\r?\n/)) {
+    const heading = stripSummaryMarkdown(line);
+    const m = heading.match(/^\s*【\s*([^】]{1,12})\s*】\s*[:：]?\s*(.*)$/);
+    // 【标题】/ [标题] 形式，或 # 标题 / 裸标题 + 冒号 形式
+    const plain = heading.match(/^\s*([^\s【】]{2,10})\s*[:：]\s*(.*)$/);
+    const bare = sectionKeyOf(heading);
+    const hit =
+      (m ? sectionKeyOf(m[1]) : undefined) ??
+      (plain ? sectionKeyOf(plain[1]) : undefined) ??
+      (bare && heading.length <= 12 ? bare : undefined);
+    if (hit) {
+      flush();
+      current = hit;
+      const inline = m?.[2] ?? plain?.[2] ?? '';
+      if (inline.trim()) buf.push(inline.trim());
+    } else if (current) {
+      buf.push(stripSummaryMarkdown(line));
+    }
+  }
+  flush();
+  return parts;
+}
+
+/** JSON 五段式解析：兼容顶层对象、数组、{summary:{...}} 包装 */
+function sectionsFromJson(raw: string, depth: number): string[] | null {
+  if (depth > 2) return null;
+  const trimmed = raw
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/```$/, '')
+    .trim();
+  if (!/^[{[]/.test(trimmed)) return null;
+  let data: unknown;
+  try {
+    data = JSON.parse(trimmed);
+  } catch {
+    return null;
+  }
+  const bucket = new Map<SummarySection, string[]>();
+  const fallbackTexts: string[] = [];
+  const walk = (node: unknown, level: number): void => {
+    if (level > 4 || !node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      node.forEach((item) => walk(item, level + 1));
+      return;
+    }
+    const obj = node as Record<string, unknown>;
+    // 数组元素式：{ title: '关键事件', content: '...' }
+    const titleValue = obj.title ?? obj.heading ?? obj.section ?? obj.name;
+    if (typeof titleValue === 'string') {
+      const section = sectionKeyOf(titleValue);
+      if (section) {
+        for (const key of ['content', 'text', 'body', 'value', '内容']) {
+          const text = jsonValueToText(obj[key]);
+          if (text) {
+            bucket.set(section, [...(bucket.get(section) ?? []), text]);
+            break;
+          }
+        }
+        return;
+      }
+    }
+    for (const [key, val] of Object.entries(obj)) {
+      const section = sectionKeyOf(key);
+      if (section) {
+        const text = jsonValueToText(val);
+        if (text) bucket.set(section, [...(bucket.get(section) ?? []), text]);
+        continue;
+      }
+      if (/^(summary|result|data|sections|content|摘要)$/i.test(key)) {
+        if (typeof val === 'string') fallbackTexts.push(val);
+        else walk(val, level + 1);
+      }
+    }
+  };
+  walk(data, 0);
+
+  const toParts = () =>
+    SECTIONS.filter((s) => bucket.has(s)).map((s) => `【${s}】\n${bucket.get(s)!.join('\n')}`);
+
+  if (bucket.size >= 3) return toParts();
+  // 只有部分键命中时，再试 JSON 里内嵌的五段式文本，取解析出更多段的结果
+  for (const text of fallbackTexts) {
+    const parsed = parseTextSections(text, depth + 1);
+    if (parsed.length > bucket.size) return parsed;
+  }
+  return bucket.size > 0 ? toParts() : null;
+}
 
 const SYSTEM_PROMPT = `你是长篇角色扮演的「记忆管理员」。你会收到一份旧摘要和之后的新剧情，请把它们合并成一份能长期保真的摘要。
 【输出格式】只用中文，严格按下面五个标题分段输出，不输出解释、代码块或多余标题：
@@ -115,37 +278,18 @@ const SYSTEM_PROMPT = `你是长篇角色扮演的「记忆管理员」。你会
 - 旧摘要里的信息必须保留，除非新剧情明确推翻；新剧情里的新事实要补进去。
 - 不要写「后来」「之后」这类旁白，不要写你正在做什么。`;
 
-/** 清洗模型输出：去代码块、只保留认识的段落 */
+/**
+ * 解析模型摘要输出：优先 JSON（含 code fence 包裹），其次宽松五段式文本。
+ * 兼容 **【关键事件】** / ## 关键事件 / [关键事件] 等标题变体。
+ * 少于 3 段时抛错，并带上原始输出片段便于定位模型到底返回了什么。
+ */
 export function parseSessionSummary(raw: string): string {
-  const cleaned = raw
-    .replace(/^```[a-z]*\s*/i, '')
-    .replace(/```$/, '')
-    .replace(/^\s*[-*#>]+\s*/gm, '')
-    .replace(/\[([^\]\n]{1,10})\]/g, '【$1】')
-    .trim();
-  const parts: string[] = [];
-  let current: (typeof SECTIONS)[number] | null = null;
-  const buf: string[] = [];
-  const flush = () => {
-    if (!current) return;
-    const text = buf.join('\n').trim();
-    if (text) parts.push(`【${current}】\n${text}`);
-    buf.length = 0;
-  };
-  for (const line of cleaned.split(/\r?\n/)) {
-    const m = line.match(/^\s*【\s*([^】]{1,10})\s*】\s*[:：]?\s*(.*)$/);
-    const hit = m ? SECTIONS.find((s) => s === m[1].trim()) : undefined;
-    if (hit) {
-      flush();
-      current = hit;
-      if (m?.[2]?.trim()) buf.push(m[2].trim());
-    } else if (current) {
-      buf.push(line);
-    }
-  }
-  flush();
+  const parts = sectionsFromJson(raw, 0) ?? parseTextSections(raw, 0);
   if (parts.length < 3) {
-    throw new Error('模型没有按摘要格式返回，本次总结已跳过（旧记忆未改动）');
+    const preview = raw.replace(/\s+/g, ' ').trim().slice(0, 300) || '（空输出）';
+    throw new Error(
+      `模型没有按摘要格式返回，本次总结已跳过（旧记忆未改动）。原始输出：${preview}`
+    );
   }
   return parts.join('\n\n').slice(0, SUMMARY_CHAR_LIMIT);
 }

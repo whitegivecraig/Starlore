@@ -6,6 +6,24 @@
 
 ---
 
+## [0.3.8] - 2026-12-10
+
+本版聚焦**总结稳定性与多厂商兼容**：修复第三方中转（如 DeepSeek 1017）因思考开关参数不对、以及模型输出格式变化导致的「长剧情摘要未按要求返回」问题，并把关闭思考参数从 DeepSeek 专项扩成覆盖主流厂商的通用方言策略。
+
+### 修复
+- **摘要不再因模型输出格式误判失败**
+  - `sessionMemory.ts` 的 `parseSessionSummary()` 现在先识别 JSON 输出（裸 JSON、```json 代码块、顶层对象/数组、`{summary:{...}}` 包装、英文别名键），再回退到宽松五段式文本解析，兼容 `**【关键事件】**`、`## 关键事件`、`[关键事件]` 等 Markdown 标题变体。
+  - 保留原有「至少 3 段」门槛与 3000 字上限，避免脏摘要写入；失败时错误信息会带上模型原始输出前 300 字，一眼定位接口到底返回了什么。
+
+### 新增与优化
+- **关闭思考参数通用化（多厂商方言）**
+  - 新增 `src/utils/thinkingControl.ts`：`resolveDisableThinking()` 按「协议 + 模型族 + baseUrl 网关」自动选择正确开关——DeepSeek V4/Flash/1017、智谱 GLM、Kimi K2.5/2.6、MiniMax M3 发 `thinking:{type:'disabled'}`；Qwen3 发 `chat_template_kwargs:{enable_thinking:false}`（百炼走顶层）；OpenRouter 发 `reasoning:{effort:'none'}`；Ollama 发 `think:false`；Gemini 原生发 `thinkingConfig.thinkingBudget=0`；Anthropic 原生无需补丁；其余本地服务沿用 `reasoning_effort:'none'`。
+  - **强制思考型号自动跳过**：GLM-5.3/5.4、Kimi K3 / k2.7-code、Claude Opus 5.5 / Sonnet 5.5、MiniMax M2.x、deepseek-reasoner 等型号收到 `disabled` 会被上游以 400 拒绝，策略会跳过注入，避免把原本可用的总结变成接口报错。
+  - 流式对话与摘要等非流式旁路请求统一在三协议分支后注入补丁；`disableThinking:false` 时全部跳过，保持用户显式开启思考的意图。
+
+### 兼容性
+- 五段式摘要格式、SyncBundle 加密与代理令牌鉴权规则均未改动；旧五段式输出与既有 API 配置继续有效。新增 `tests/summaryRobustness.test.ts`（14 项），全量测试 287 项通过。
+
 ## [0.3.7] - 2026-12-10
 
 本版聚焦**同步闭环、异步 RAG 与模组体验打磨**：增量同步接通端到端链路，BM25 检索彻底移出主线程并支持摘要文档召回，模组包可一键带走皮肤与预设，同时对两个大文件做了零行为变更的拆分瘦身。
