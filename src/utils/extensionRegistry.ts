@@ -33,11 +33,49 @@ export function normalizePermissions(raw: unknown): ExtensionPermission[] {
 }
 
 export function parseExtensionJson(rawText: string): StarloreExtension {
+  return parseExtensionInput(rawText);
+}
+
+/**
+ * 兼容多种插件导入格式：
+ * 1. Starlore 扩展 JSON（支持 { name, html }，也兼容 display_name/title 及 template+style+script 拆分字段）
+ * 2. 单文件 HTML / HTM 片段（自动提取 <title> 与能力需求）
+ */
+export function parseExtensionInput(rawText: string, fileName?: string): StarloreExtension {
+  const trimmed = rawText.trim();
+  if (!trimmed) {
+    throw new Error('扩展内容不能为空');
+  }
+
+  // 检测单文件 HTML / 片段
+  if (trimmed.startsWith('<')) {
+    const titleMatch = trimmed.match(/<title[^>]*>([^<]+)<\/title>/i);
+    const fallbackName = fileName
+      ? fileName.replace(/\.(html?|txt)$/i, '').trim()
+      : '';
+    const name = (titleMatch?.[1] || fallbackName || '自定义 HTML 扩展').trim();
+    const detectedPerms: ExtensionPermission[] = ['vars:read', 'vars:write', 'session:read'];
+    if (/(?:sendDirective|triggerSlash)\s*\(/.test(trimmed)) {
+      detectedPerms.push('directive:send');
+    }
+    return {
+      id: uid('ext'),
+      name,
+      version: '1.0.0',
+      description: fileName ? `从 ${fileName} 导入的 HTML 沙盒扩展` : '单文件 HTML 沙盒扩展',
+      mount: 'side-panel',
+      enabled: true,
+      permissions: detectedPerms,
+      html: trimmed,
+      updatedAt: Date.now(),
+    };
+  }
+
   let parsed: unknown;
   try {
-    parsed = JSON.parse(rawText);
+    parsed = JSON.parse(trimmed);
   } catch {
-    throw new Error('扩展包不是合法的 JSON 格式');
+    throw new Error('扩展包既不是合法的 JSON，也不是以 < 开头的 HTML 片段');
   }
 
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
@@ -45,17 +83,36 @@ export function parseExtensionJson(rawText: string): StarloreExtension {
   }
 
   const obj = parsed as Record<string, unknown>;
-  const name = typeof obj.name === 'string' ? obj.name.trim() : '';
-  const html = typeof obj.html === 'string' ? obj.html.trim() : '';
-  if (!name) throw new Error('扩展包缺少 name 字段');
-  if (!html) throw new Error('扩展包缺少 html 字段');
+  const pickStr = (...keys: string[]) => {
+    for (const k of keys) {
+      const v = obj[k];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    }
+    return '';
+  };
+
+  const name = pickStr('name', 'display_name', 'title');
+  let html = pickStr('html', 'template');
+  const style = pickStr('style', 'css');
+  const script = pickStr('script', 'js');
+  if (!html && (style || script)) {
+    html = '<div></div>';
+  }
+  if (html && (style || script)) {
+    const styleBlock = style ? `<style>\n${style}\n</style>\n` : '';
+    const scriptBlock = script ? `\n<script>\n${script}\n</script>` : '';
+    html = `${styleBlock}${html}${scriptBlock}`;
+  }
+
+  if (!name) throw new Error('扩展包缺少 name（或 display_name / title）字段');
+  if (!html) throw new Error('扩展包缺少 html（或 template / script）字段');
 
   return {
-    id: typeof obj.id === 'string' && obj.id.trim() ? obj.id.trim() : uid('ext'),
+    id: pickStr('id') || uid('ext'),
     name,
-    version: typeof obj.version === 'string' && obj.version.trim() ? obj.version.trim() : '1.0.0',
-    description: typeof obj.description === 'string' ? obj.description.trim() : '',
-    author: typeof obj.author === 'string' ? obj.author.trim() || undefined : undefined,
+    version: pickStr('version') || '1.0.0',
+    description: pickStr('description', 'desc'),
+    author: pickStr('author') || undefined,
     mount: 'side-panel',
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
     permissions: normalizePermissions(obj.permissions),
@@ -80,6 +137,17 @@ export function exportExtensionJson(ext: StarloreExtension): string {
     2
   );
 }
+
+export const STARTER_EXTENSION_TEMPLATE = `<title>我的状态小面板</title>
+<div style="font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:8px">
+  <span id="info">载入中…</span>
+  <button onclick="Starlore.sendDirective('查看随身状态')" style="padding:3px 8px;border-radius:6px;border:1px solid var(--border);background:var(--surface);color:var(--fg);cursor:pointer">触发旁白</button>
+</div>
+<script>
+  Starlore.getSessionInfo().then(function(info) {
+    document.getElementById('info').textContent = info.characterName + ' · 好感 ' + info.affection;
+  });
+</script>`;
 
 export const BUILTIN_SAMPLE_EXTENSIONS: StarloreExtension[] = [
   {

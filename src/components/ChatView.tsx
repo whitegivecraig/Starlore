@@ -62,6 +62,7 @@ import {
   LiveWorldbookStrip,
   NoticeStack,
 } from './chat/Banners.tsx';
+import { getSidecarHintReason } from '../utils/sidecarHint.ts';
 import { MessageItem, type BubbleVariant } from './chat/MessageItem.tsx';
 import { Composer } from './chat/Composer.tsx';
 import { LocationCard } from './chat/LocationCard.tsx';
@@ -72,6 +73,12 @@ import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
+import {
+  BACKDROP_CHANGE_EVENT,
+  readBackdropConfig,
+  resolveBackdropUrl,
+  type BackdropConfig,
+} from '../utils/backdropPrefs.ts';
 
 interface ChatViewProps {
   onOpenSessions: () => void;
@@ -119,6 +126,29 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [diceTrayOpen, setDiceTrayOpen] = useState(false);
+  const [backdrop, setBackdrop] = useState<BackdropConfig>(() => readBackdropConfig());
+  const [viewport, setViewport] = useState(() =>
+    typeof window !== 'undefined'
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1024, h: 768 }
+  );
+  useEffect(() => {
+    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
+    const onBackdrop = () => setBackdrop(readBackdropConfig());
+    window.addEventListener('resize', onResize);
+    window.addEventListener(BACKDROP_CHANGE_EVENT, onBackdrop);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener(BACKDROP_CHANGE_EVENT, onBackdrop);
+    };
+  }, []);
+  const activeBackdropUrl = useMemo(
+    () => resolveBackdropUrl(backdrop, viewport.w, viewport.h),
+    [backdrop, viewport.w, viewport.h]
+  );
+  const [failedBackdropUrl, setFailedBackdropUrl] = useState<string | null>(null);
+  const visibleBackdropUrl =
+    activeBackdropUrl && activeBackdropUrl !== failedBackdropUrl ? activeBackdropUrl : undefined;
   const [locationCardOpen, setLocationCardOpen] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('starlore-location-card-open') === 'true';
@@ -126,6 +156,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return false;
     }
   });
+  const [sidecarHintDismissed, setSidecarHintDismissed] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('starlore-sidecar-hint-dismissed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const dismissSidecarHint = useCallback(() => {
+    setSidecarHintDismissed(true);
+    try {
+      window.localStorage.setItem('starlore-sidecar-hint-dismissed', 'true');
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const toggleLocationCard = useCallback((next?: boolean) => {
     setLocationCardOpen((prev) => {
       const target = typeof next === 'boolean' ? next : !prev;
@@ -540,6 +585,24 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   return (
     <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface">
+      {visibleBackdropUrl && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
+          <img
+            src={visibleBackdropUrl}
+            alt=""
+            onError={() => setFailedBackdropUrl(visibleBackdropUrl)}
+            className="h-full w-full object-cover"
+            style={{
+              filter: backdrop.blurPx > 0 ? `blur(${backdrop.blurPx}px)` : undefined,
+              transform: backdrop.blurPx > 0 ? 'scale(1.03)' : undefined,
+            }}
+          />
+          <div
+            className="absolute inset-0 bg-surface"
+            style={{ opacity: backdrop.overlayOpacity / 100 }}
+          />
+        </div>
+      )}
       <TopBar
         character={activeCharacter}
         avatarOverride={resolveEmotionAvatar(activeCharacter, lastAssistantText, mainAffection.mood)}
@@ -612,16 +675,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
       />
 
       {stageOpen && stageCharacter.stageModel?.type !== 'none' && (
-        <Suspense fallback={null}>
-          <StageDock
-            character={stageCharacter}
-            lastAssistantText={lastAssistantText}
-            mood={mainAffection.mood}
-            isSpeaking={speakingId !== null}
-            onClose={() => setStageOpen(false)}
-            onEditStage={() => onOpenSettings('characters')}
-          />
-        </Suspense>
+        <div className="relative z-10 shrink-0">
+          <Suspense fallback={null}>
+            <StageDock
+              character={stageCharacter}
+              lastAssistantText={lastAssistantText}
+              mood={mainAffection.mood}
+              isSpeaking={speakingId !== null}
+              onClose={() => setStageOpen(false)}
+              onEditStage={() => onOpenSettings('characters')}
+            />
+          </Suspense>
+        </div>
       )}
 
       {gen.demoMode && (
@@ -629,7 +694,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       )}
 
       {/* 消息区容器：相对定位，使「回到底部」、地点浮卡与提示紧贴区域内而不被长输入框遮挡 */}
-      <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className="relative z-10 flex min-h-0 flex-1 flex-col">
         {locationCardOpen && (
           <LocationCard
             status={locationStatus}
@@ -641,8 +706,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ref={scrollRef}
           onScroll={handleScroll}
           aria-label="对话消息"
-          className="flex-1 space-y-4 overflow-y-auto px-3 py-4 sm:px-5"
+          className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
         >
+          <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
           {activeSession.messages.length > visibleLimit && (
             <div className="flex justify-center pb-1">
               <Button
@@ -745,6 +811,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 ))}
               </div>
             )}
+          </div>
         </main>
 
         {/* 翻历史时新内容不抢滚动，改由用户自己决定是否回到底部 */}
@@ -800,6 +867,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
           onOpenSettings('memory');
           autoMemory.dismissSummaryNotice();
         }}
+        sidecarHint={getSidecarHintReason({
+          demoMode: gen.demoMode,
+          sidecarEnabled: apiConfig.sidecar?.enabled,
+          autoSummary: apiConfig.autoSummary,
+          messageCount: activeSession.messages.length,
+          dismissed: sidecarHintDismissed,
+        })}
+        onDismissSidecarHint={dismissSidecarHint}
+        onConfigureSidecar={() => onOpenSettings('api')}
         storageError={storageError}
         onExport={() => onOpenSettings('api')}
         error={gen.errorMsg?.sessionId === activeSession.id ? gen.errorMsg : null}
@@ -814,31 +890,40 @@ export const ChatView: React.FC<ChatViewProps> = ({
         isStreaming={gen.isStreaming}
       />
 
-      {liveEntries.length > 0 && <LiveWorldbookStrip titles={liveEntries} />}
+      {(liveEntries.length > 0 || gen.omittedCount > 0) && (
+        <LiveWorldbookStrip
+          titles={liveEntries}
+          omittedCount={gen.omittedCount}
+          onOpenInspector={() => setInspectorOpen(true)}
+        />
+      )}
 
       {(pendingChecks.length > 0 || diceTrayOpen) && (
-        <PanelErrorBoundary>
-          <Suspense fallback={null}>
-            <TrpgBar
-              pendingChecks={pendingChecks}
-              diceTrayOpen={diceTrayOpen}
-              isStreaming={gen.isStreaming}
-              onQuickCheck={handleQuickCheck}
-              onSendRollSummary={(summaryText) => {
-                theater.stopIfRunning();
-                pinToBottom();
-                void gen.send(summaryText, true);
-              }}
-              onCloseTray={() => setDiceTrayOpen(false)}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
+        <div className="relative z-10 shrink-0">
+          <PanelErrorBoundary>
+            <Suspense fallback={null}>
+              <TrpgBar
+                pendingChecks={pendingChecks}
+                diceTrayOpen={diceTrayOpen}
+                isStreaming={gen.isStreaming}
+                onQuickCheck={handleQuickCheck}
+                onSendRollSummary={(summaryText) => {
+                  theater.stopIfRunning();
+                  pinToBottom();
+                  void gen.send(summaryText, true);
+                }}
+                onCloseTray={() => setDiceTrayOpen(false)}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        </div>
       )}
 
       {(theater.open || theater.remaining !== 0) && (
-        <PanelErrorBoundary>
-          <Suspense fallback={null}>
-            <TheaterBar
+        <div className="relative z-10 shrink-0">
+          <PanelErrorBoundary>
+            <Suspense fallback={null}>
+              <TheaterBar
               open={theater.open}
               remaining={theater.remaining}
               goal={theater.goal}
@@ -859,9 +944,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
                 gen.stop();
               }}
               onClose={() => theater.setOpen(false)}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        </div>
       )}
 
       <Composer
@@ -927,6 +1013,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
               matchedEntries={liveEntries}
               onClose={() => setSceneStatusOpen(false)}
               onOpenSettings={(tab) => onOpenSettings(tab)}
+              onSendDirective={(text) => {
+                if (gen.isStreaming) return;
+                setSceneStatusOpen(false);
+                void gen.send(text, true);
+              }}
             />
           </Suspense>
         </PanelErrorBoundary>

@@ -8,6 +8,7 @@ import {
   Mic,
   Mic2,
   Send,
+  SlidersHorizontal,
   Square,
   X,
 } from 'lucide-react';
@@ -149,7 +150,27 @@ export const Composer: React.FC<ComposerProps> = ({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
   const [replyMenuOpen, setReplyMenuOpen] = useState(false);
+  const [actionsMenuOpen, setActionsMenuOpen] = useState(false);
   const { enterKeyMode } = useEnterBehavior();
+
+  /** 在光标处插入包裹符或快捷文本（如 *动作* / 「对白」 / /roll） */
+  const insertSnippet = (prefix: string, suffix = '') => {
+    const el = textareaRef.current;
+    if (!el) {
+      onChange(value + prefix + suffix);
+      return;
+    }
+    const start = el.selectionStart ?? value.length;
+    const end = el.selectionEnd ?? value.length;
+    const selected = value.slice(start, end);
+    const next = value.slice(0, start) + prefix + selected + suffix + value.slice(end);
+    onChange(next);
+    const cursor = selected ? start + prefix.length + selected.length + suffix.length : start + prefix.length;
+    window.requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(cursor, cursor);
+    });
+  };
 
   // 文本框随内容长高，最多 160px；清空时自动收回一行
   useLayoutEffect(() => {
@@ -184,7 +205,8 @@ export const Composer: React.FC<ComposerProps> = ({
   const canSend = value.trim().length > 0 && !isStreaming;
 
   return (
-    <footer className="shrink-0 border-t border-line bg-raised px-2.5 py-2.5 sm:px-3">
+    <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 py-2.5 sm:px-3">
+      <div className="mx-auto w-full max-w-4xl">
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），
@@ -292,7 +314,83 @@ export const Composer: React.FC<ComposerProps> = ({
             </Popover>
           </div>
 
-          {/* 推进剧情：把输入当旁白指令，让模型直接把故事往前推 */}
+          {/* 手机端：把「推进剧情 / 骰子 / 快捷符号」统一收进「动作」弹出菜单，避免挤爆发送按钮 */}
+          <div className="relative shrink-0 sm:hidden">
+            <button
+              type="button"
+              onClick={() => setActionsMenuOpen((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={actionsMenuOpen}
+              aria-label="动作与快捷指令"
+              title="动作（推进剧情 / 骰子 / 快捷符号）"
+              className={cn(
+                'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors cursor-pointer',
+                directiveMode || diceTrayOpen
+                  ? 'border-success-line bg-success-soft text-success-fg'
+                  : 'border-line bg-hover text-fg-muted hover:text-fg'
+              )}
+            >
+              <SlidersHorizontal className="h-3.5 w-3.5" />
+              <span>动作</span>
+            </button>
+            <Popover
+              open={actionsMenuOpen}
+              onClose={() => setActionsMenuOpen(false)}
+              title="动作与快捷输入"
+            >
+              <MenuItem
+                active={directiveMode}
+                activeTone="accent"
+                name="推进剧情（旁白指令）"
+                note={directiveMode ? '已开启' : undefined}
+                onClick={() => {
+                  onToggleDirective();
+                  setActionsMenuOpen(false);
+                }}
+              />
+              {onToggleDiceTray && (
+                <MenuItem
+                  active={diceTrayOpen}
+                  activeTone="accent"
+                  name="TRPG 骰子盘"
+                  note={diceTrayOpen ? '已展开' : undefined}
+                  onClick={() => {
+                    onToggleDiceTray();
+                    setActionsMenuOpen(false);
+                  }}
+                />
+              )}
+              <div className="my-1 border-t border-line/60" />
+              <MenuItem
+                active={false}
+                name="插入 *动作*"
+                onClick={() => {
+                  setActionsMenuOpen(false);
+                  insertSnippet('*', '*');
+                }}
+              />
+              <MenuItem
+                active={false}
+                name="插入「对白」"
+                onClick={() => {
+                  setActionsMenuOpen(false);
+                  insertSnippet('「', '」');
+                }}
+              />
+              {onToggleDiceTray && (
+                <MenuItem
+                  active={false}
+                  name="插入 /roll 1d20"
+                  onClick={() => {
+                    setActionsMenuOpen(false);
+                    insertSnippet('/roll 1d20 ');
+                  }}
+                />
+              )}
+            </Popover>
+          </div>
+
+          {/* 桌面端：直接平铺「推进剧情」与「骰子」 */}
           <button
             type="button"
             onClick={onToggleDirective}
@@ -300,14 +398,14 @@ export const Composer: React.FC<ComposerProps> = ({
             aria-label={directiveMode ? '关闭剧情推进模式' : '开启剧情推进模式'}
             title="推进剧情：把输入作为旁白指令，模型会据此跳过时间、切换场景、安排后续事件"
             className={cn(
-              'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors cursor-pointer',
+              'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
               directiveMode
                 ? 'border-success-line bg-success-soft text-success-fg'
                 : 'border-line bg-hover text-fg-muted hover:text-fg'
             )}
           >
             <FastForward className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">推进剧情</span>
+            <span>推进剧情</span>
           </button>
 
           {onToggleDiceTray && (
@@ -318,14 +416,14 @@ export const Composer: React.FC<ComposerProps> = ({
               aria-label={diceTrayOpen ? '收起 TRPG 骰子盘' : '打开 TRPG 骰子盘'}
               title="TRPG 骰子盘：一键投 1d20、优势/劣势、1d100、CoC 检定等"
               className={cn(
-                'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors cursor-pointer',
+                'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
                 diceTrayOpen
                   ? 'border-accent-line bg-accent-soft text-accent'
                   : 'border-line bg-hover text-fg-muted hover:text-fg'
               )}
             >
               <Dices className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">骰子</span>
+              <span>骰子</span>
             </button>
           )}
 
@@ -432,6 +530,7 @@ export const Composer: React.FC<ComposerProps> = ({
             )}
           </div>
         </div>
+      </div>
       </div>
     </footer>
   );

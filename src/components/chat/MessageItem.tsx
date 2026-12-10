@@ -322,8 +322,9 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
 
           <IconButton
             size="icon-sm"
-            label="从此消息创建分支存档"
+            label="从此处分叉新剧情线"
             onClick={() => onBranch(msg.id)}
+            className="px-1.5"
           >
             <GitBranch className="h-3.5 w-3.5" />
           </IconButton>

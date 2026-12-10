@@ -94,10 +94,10 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
     const renderLine = (line: string, i: number) => {
       const trimmed = line.trim();
       if (trimmed === '') {
-        return <div key={i} className="h-1" />;
+        return <div key={i} className="h-1.5" />;
       }
       if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
-        return <hr key={i} className="my-2 border-line" />;
+        return <hr key={i} className="my-2.5 border-line" />;
       }
       const heading = /^(#{1,4})\s+(.+)$/.exec(trimmed);
       if (heading) {
@@ -155,7 +155,12 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
     };
 
     return (
-      <div className="space-y-1.5 text-[15px] leading-[1.75] break-words">
+      <div
+        className={cn(
+          'space-y-2 text-[15px] break-words',
+          tone === 'surface' ? 'leading-[1.82]' : 'leading-relaxed'
+        )}
+      >
         {segments.map((seg, segIdx) => {
           if (seg.kind === 'html') {
             return (

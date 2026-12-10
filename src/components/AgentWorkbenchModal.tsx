@@ -107,6 +107,10 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   const [loading, setLoading] = useState(false);
   /** 最近一次应用的快照：只保留一份，撤销针对最近一次变更 */
   const [undo, setUndo] = useState<{ turnId: string; snapshot: WorkbenchSnapshot } | null>(null);
+  const liveManualHits = useMemo(
+    () => (input.trim().length >= 2 ? searchManual(input, 3) : []),
+    [input]
+  );
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   const uiPort = useMemo(() => createBrowserUiPrefs(), []);
@@ -127,7 +131,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   useEffect(() => {
     if (!open) return;
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
-  }, [turns, open]);
+  }, [turns, loading, open]);
 
   /**
    * 把纯逻辑算出的新状态写回 store；UI 偏好已由端口在 applyActions 里写完。
@@ -361,7 +365,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
       maxWidthClass="max-w-2xl"
       z={60}
       closeLabel="关闭 AI 管家"
-      bodyClassName="flex min-h-0 flex-1 flex-col gap-3 p-3 sm:p-4"
+      bodyClassName="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4"
       footer={
         <div className="flex w-full items-center justify-between gap-2">
           <Button size="xs" variant="ghost" onClick={reset} disabled={turns.length === 0}>
@@ -400,8 +404,11 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         ))}
       </div>
 
-      {/* 对话区 */}
-      <div ref={scrollRef} className="min-h-0 flex-1 space-y-3 overflow-y-auto pr-1">
+      {/* 对话区：固定弹性高度，避免空态 / 加载中 / 输出时弹窗忽高忽低或出现多余滚动条 */}
+      <div
+        ref={scrollRef}
+        className="h-[44dvh] min-h-[220px] max-h-[520px] flex-1 space-y-3 overflow-y-auto overflow-x-hidden pr-1"
+      >
         {turns.length === 0 && (
           <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center">
             <Wand2 className="mx-auto h-5 w-5 text-fg-subtle" />
@@ -574,12 +581,32 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         ))}
 
         {loading && (
-          <div className="flex items-center gap-2 text-[11px] text-fg-subtle">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            正在规划…
+          <div className="flex items-center gap-2 py-0.5 text-[11px] leading-4 text-fg-subtle">
+            <span className="inline-flex h-4 w-4 shrink-0 items-center justify-center">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            </span>
+            <span>正在规划…</span>
           </div>
         )}
       </div>
+
+      {/* 实时模糊联想：输入 ≥2 字即时给出手册直达 */}
+      {liveManualHits.length > 0 && (
+        <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5">
+          <span className="text-[10px] text-fg-subtle">猜你想找：</span>
+          {liveManualHits.map((hit) => (
+            <button
+              key={hit.id}
+              type="button"
+              onClick={() => (hit.tab ? onOpenSettings(hit.tab) : void submit(hit.title))}
+              title={hit.tab ? `直达「${hit.category}」设置页` : hit.content}
+              className="rounded-full border border-line bg-raised px-2 py-0.5 text-[11px] text-fg-muted transition-colors hover:border-accent/60 hover:text-fg cursor-pointer"
+            >
+              {hit.title}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* 输入框 */}
       <form

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Plus, Sparkles, Trash2 } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Check, Copy, Palette, Plus, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import {
   RULE_TEMPLATES,
@@ -8,8 +8,19 @@ import {
   ruleError,
   type TextRule,
 } from '../../utils/regexRules.ts';
+import {
+  BUILTIN_UI_SKINS,
+  STARTER_CUSTOM_UI_JSON,
+  UI_SKIN_CHANGE_EVENT,
+  applyUiSkin,
+  parseCustomUiInput,
+  readStoredCustomUi,
+  readStoredUiSkin,
+  type CustomUiTheme,
+  type UiSkinId,
+} from '../../utils/uiSkins.ts';
 import { MessageContent } from '../MessageContent.tsx';
-import { Alert, Button, EmptyState, IconButton, Input, Textarea } from '../ui/index.ts';
+import { Alert, Badge, Button, EmptyState, IconButton, Input, SectionCard, Textarea } from '../ui/index.ts';
 
 const PREVIEW_TEXT = [
   '*她挑了挑眉*，把杯子推过来。',
@@ -27,6 +38,42 @@ const PREVIEW_TEXT = [
 export const TextRulesPanel: React.FC = () => {
   const { textRules, setTextRules } = useAppStore();
   const [preview, setPreview] = useState(PREVIEW_TEXT);
+  const [activeSkin, setActiveSkin] = useState<UiSkinId>(() => readStoredUiSkin());
+  const [customUi, setCustomUi] = useState<CustomUiTheme | null>(() => readStoredCustomUi());
+  const [rawUiCode, setRawUiCode] = useState('');
+  const [uiNotice, setUiNotice] = useState<string | null>(null);
+  const [uiErr, setUiErr] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sync = () => {
+      setActiveSkin(readStoredUiSkin());
+      setCustomUi(readStoredCustomUi());
+    };
+    window.addEventListener(UI_SKIN_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(UI_SKIN_CHANGE_EVENT, sync);
+  }, []);
+
+  const handleSelectSkin = (id: UiSkinId) => {
+    setUiErr(null);
+    applyUiSkin(id);
+    setActiveSkin(id);
+    setUiNotice(id === 'custom' && customUi ? `已切换到自定义 UI「${customUi.name}」` : '已切换 UI 方案');
+  };
+
+  const handleImportUiText = (text: string, fileName?: string) => {
+    setUiErr(null);
+    setUiNotice(null);
+    try {
+      const parsed = parseCustomUiInput(text, fileName);
+      applyUiSkin('custom', parsed);
+      setActiveSkin('custom');
+      setCustomUi(parsed);
+      setRawUiCode('');
+      setUiNotice(`已接入并启用 UI 方案「${parsed.name}」`);
+    } catch (err) {
+      setUiErr(err instanceof Error ? err.message : '导入 UI 方案失败');
+    }
+  };
 
   const update = (id: string, patch: Partial<TextRule>) => {
     setTextRules(textRules.map((rule) => (rule.id === id ? { ...rule, ...patch } : rule)));
@@ -37,7 +84,146 @@ export const TextRulesPanel: React.FC = () => {
   const addRule = () => setTextRules([...textRules, makeRule()]);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
+      {/* ── UI 视觉方案 & 接入现成 UI ────────────────────────── */}
+      <SectionCard
+        title="UI 视觉方案与自定义接入"
+        icon={<Palette className="h-3.5 w-3.5 text-accent" />}
+        aside={
+          activeSkin === 'custom' && customUi ? (
+            <Badge tone="info">自定义：{customUi.name}</Badge>
+          ) : undefined
+        }
+        bodyClassName="space-y-3"
+      >
+        <div data-setting-anchor="ui-skins" className="space-y-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {BUILTIN_UI_SKINS.map((skin) => {
+              const selected = activeSkin === skin.id;
+              return (
+                <button
+                  key={skin.id}
+                  type="button"
+                  onClick={() => handleSelectSkin(skin.id)}
+                  className={`flex flex-col items-start gap-1.5 rounded-xl border p-2.5 text-left transition-colors cursor-pointer ${
+                    selected
+                      ? 'border-accent bg-accent-soft/35'
+                      : 'border-line bg-raised hover:border-line-strong'
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1.5">
+                    <span className="text-xs font-medium text-fg">{skin.name}</span>
+                    {selected && <Check className="h-3.5 w-3.5 shrink-0 text-accent" />}
+                  </div>
+                  <div className="flex items-center gap-1">
+                    {skin.swatches.map((hex) => (
+                      <span
+                        key={hex}
+                        className="h-3.5 w-3.5 rounded-full border border-line/60"
+                        style={{ backgroundColor: hex }}
+                      />
+                    ))}
+                  </div>
+                  <p className="text-[10px] leading-relaxed text-fg-muted">{skin.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+
+          {uiNotice && <Alert tone="success">{uiNotice}</Alert>}
+          {uiErr && <Alert tone="danger">{uiErr}</Alert>}
+
+          <div
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              const file = e.dataTransfer.files?.[0];
+              if (file) void file.text().then((t) => handleImportUiText(t, file.name));
+            }}
+            className="space-y-2 rounded-xl border border-dashed border-line bg-inset/50 p-2.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-medium text-fg">
+                接入现成 UI（导入 / 拖入 `.css` 或 `.json` 主题包）
+              </span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {customUi && (
+                  <Button
+                    size="xs"
+                    variant={activeSkin === 'custom' ? 'primary' : 'secondary'}
+                    onClick={() => handleSelectSkin('custom')}
+                  >
+                    启用「{customUi.name}」
+                  </Button>
+                )}
+                {customUi && (
+                  <Button
+                    size="xs"
+                    icon={<RotateCcw className="h-3 w-3" />}
+                    onClick={() => {
+                      applyUiSkin('default', null);
+                      setActiveSkin('default');
+                      setCustomUi(null);
+                      setUiNotice('已清除自定义 UI 并恢复默认方案');
+                    }}
+                  >
+                    重置
+                  </Button>
+                )}
+                <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-line bg-raised px-2 py-1 text-[11px] text-fg hover:bg-hover">
+                  <Upload className="h-3 w-3" />
+                  导入文件
+                  <input
+                    type="file"
+                    accept=".css,.json,.txt,text/css,application/json"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = '';
+                      if (file) void file.text().then((t) => handleImportUiText(t, file.name));
+                    }}
+                  />
+                </label>
+              </div>
+            </div>
+
+            <Textarea
+              rows={3}
+              value={rawUiCode}
+              onChange={(e) => setRawUiCode(e.target.value)}
+              placeholder={'支持粘贴 CSS 变量/样式，或 JSON 主题包；也可直接把 .css / .json 文件拖到此处\n例：--bg-surface: #071322; --accent: #06b6d4;'}
+            />
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[10px] text-fg-subtle">
+                外部脚本接口：<code>window.StarloreUI.applyTokens(...)</code> /{' '}
+                <code>setCustomCss(...)</code> / <code>importTheme(...)</code>
+              </span>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  size="xs"
+                  icon={<Copy className="h-3 w-3" />}
+                  onClick={() => {
+                    setRawUiCode(STARTER_CUSTOM_UI_JSON);
+                    setUiNotice('已填入示例主题包 JSON，可直接修改色值后点「应用」');
+                  }}
+                >
+                  填入示例模板
+                </Button>
+                <Button
+                  size="xs"
+                  variant="primary"
+                  disabled={!rawUiCode.trim()}
+                  onClick={() => handleImportUiText(rawUiCode)}
+                >
+                  应用自定义 UI
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </SectionCard>
+
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           按顺序执行：先按查找内容替换，再显示出来。只影响界面上的文字，存档与导出保持原文

@@ -169,6 +169,112 @@
   color-scheme: light;
 }
 
+/* ── UI 方案二：琥珀羊皮卷（暖棕胡桃木 / 复古米黄羊皮纸） ── */
+[data-ui-skin='parchment'] {
+  --bg-app: #110d0a;
+  --bg-surface: #18130e;
+  --bg-raised: #221b14;
+  --bg-inset: #130f0b;
+  --bg-hover: rgba(244, 234, 216, 0.07);
+  --line: rgba(235, 206, 162, 0.11);
+  --line-strong: rgba(235, 206, 162, 0.22);
+
+  --fg: #f4ead8;
+  --fg-muted: #c8b89f;
+  --fg-subtle: #8b7b65;
+
+  --accent: #d99b43;
+  --accent-hover: #eab05a;
+  --accent-soft: rgba(217, 155, 67, 0.16);
+  --accent-line: rgba(217, 155, 67, 0.42);
+
+  --bubble-user: linear-gradient(135deg, #b87b2d 0%, #9c5b24 100%);
+  --bubble-ai: #231c15;
+  --bubble-ai-fg: #f2e8d5;
+  --bubble-ai-line: rgba(235, 206, 162, 0.12);
+  --prose-action: #f3c478;
+  --prose-speech: #fff7e6;
+}
+
+[data-theme='light'][data-ui-skin='parchment'] {
+  --bg-app: #ece4d2;
+  --bg-surface: #f5efe0;
+  --bg-raised: #fbf7ec;
+  --bg-inset: #e8dec9;
+  --bg-hover: rgba(42, 33, 24, 0.05);
+  --line: rgba(74, 54, 32, 0.12);
+  --line-strong: rgba(74, 54, 32, 0.24);
+
+  --fg: #2a2118;
+  --fg-muted: #665542;
+  --fg-subtle: #96836e;
+
+  --accent: #a86418;
+  --accent-hover: #8f5310;
+  --accent-soft: rgba(168, 100, 24, 0.11);
+  --accent-line: rgba(168, 100, 24, 0.34);
+
+  --bubble-user: linear-gradient(135deg, #a86418 0%, #874b14 100%);
+  --bubble-ai: #fdfaf2;
+  --bubble-ai-fg: #2c2219;
+  --bubble-ai-line: rgba(74, 54, 32, 0.14);
+  --prose-action: #8b4d0f;
+  --prose-speech: #1d150e;
+}
+
+/* ── UI 方案三：樱花玻璃（深莓果夜空 / 樱云白粉） ────────── */
+[data-ui-skin='sakura'] {
+  --bg-app: #0d0911;
+  --bg-surface: #150f1b;
+  --bg-raised: #201729;
+  --bg-inset: #110c16;
+  --bg-hover: rgba(246, 234, 242, 0.06);
+  --line: rgba(244, 180, 212, 0.11);
+  --line-strong: rgba(244, 180, 212, 0.22);
+
+  --fg: #f7ecf3;
+  --fg-muted: #c9afc0;
+  --fg-subtle: #8b7183;
+
+  --accent: #ec6fa7;
+  --accent-hover: #f688b9;
+  --accent-soft: rgba(236, 111, 167, 0.16);
+  --accent-line: rgba(236, 111, 167, 0.42);
+
+  --bubble-user: linear-gradient(135deg, #db5491 0%, #a855f7 100%);
+  --bubble-ai: #22182b;
+  --bubble-ai-fg: #f5e9f1;
+  --bubble-ai-line: rgba(244, 180, 212, 0.12);
+  --prose-action: #fbcfe8;
+  --prose-speech: #ffffff;
+}
+
+[data-theme='light'][data-ui-skin='sakura'] {
+  --bg-app: #f7ebf1;
+  --bg-surface: #fdf7fa;
+  --bg-raised: #ffffff;
+  --bg-inset: #f4e6ee;
+  --bg-hover: rgba(45, 31, 43, 0.05);
+  --line: rgba(157, 78, 120, 0.12);
+  --line-strong: rgba(157, 78, 120, 0.24);
+
+  --fg: #2d1f2b;
+  --fg-muted: #6c5367;
+  --fg-subtle: #9d8297;
+
+  --accent: #db3e85;
+  --accent-hover: #c12b70;
+  --accent-soft: rgba(219, 62, 133, 0.1);
+  --accent-line: rgba(219, 62, 133, 0.34);
+
+  --bubble-user: linear-gradient(135deg, #db3e85 0%, #9b4dca 100%);
+  --bubble-ai: #ffffff;
+  --bubble-ai-fg: #2f202d;
+  --bubble-ai-line: rgba(157, 78, 120, 0.13);
+  --prose-action: #a62461;
+  --prose-speech: #1f141d;
+}
+
 /* 把令牌接进 Tailwind：bg-surface / text-fg-muted / border-line 这类类名直接可用 */
 @theme inline {
   --color-app: var(--bg-app);

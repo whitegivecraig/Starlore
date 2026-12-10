@@ -1,7 +1,7 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal, Volume2, X } from 'lucide-react';
 import type { Character } from '../types/index.ts';
-import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { detectEmotion, type EmotionTag } from '../utils/emotionSprite.ts';
 import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { Badge, IconButton } from './ui/index.ts';
@@ -17,6 +17,15 @@ interface StageDockProps {
   onEditStage?: () => void;
 }
 
+const EMOTION_OPTIONS: Array<{ id: EmotionTag; label: string }> = [
+  { id: 'neutral', label: '常规' },
+  { id: 'happy', label: '开心' },
+  { id: 'sad', label: '难过' },
+  { id: 'angry', label: '生气' },
+  { id: 'shy', label: '羞怯' },
+  { id: 'surprised', label: '惊讶' },
+];
+
 export const StageDock: React.FC<StageDockProps> = ({
   character,
   lastAssistantText,
@@ -26,15 +35,17 @@ export const StageDock: React.FC<StageDockProps> = ({
   onEditStage,
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
-  const emotion = useMemo(
+  const [previewEmotion, setPreviewEmotion] = useState<EmotionTag | null>(null);
+  const autoEmotion = useMemo(
     () => detectEmotion(lastAssistantText, mood),
     [lastAssistantText, mood]
   );
+  const emotion = previewEmotion ?? autoEmotion;
   const meta = useMemo(() => mapEmotionToStageParams(emotion), [emotion]);
-  const displayMood = mood?.trim() || meta.label;
+  const displayMood = previewEmotion ? `${meta.label}（试看）` : mood?.trim() || meta.label;
   const avatar = useMemo(
-    () => resolveEmotionAvatar(character, lastAssistantText, mood),
-    [character, lastAssistantText, mood]
+    () => character.emotionAvatars?.[emotion]?.trim() || character.avatar,
+    [character, emotion]
   );
 
   const emotionCount = useMemo(
@@ -158,6 +169,31 @@ export const StageDock: React.FC<StageDockProps> = ({
             <p className="line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
               {character.tagline || '随剧情对话自动感应角色情绪；可在「角色与面具」导入/AI 生成情绪立绘，或绑定 VRM/Live2D 模型。'}
             </p>
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <span className="text-[10px] text-fg-subtle">试看：</span>
+              {EMOTION_OPTIONS.map((opt) => {
+                const active = previewEmotion === opt.id;
+                const hasCustom = Boolean(character.emotionAvatars?.[opt.id]?.trim());
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setPreviewEmotion(active ? null : opt.id)}
+                    title={hasCustom ? `试看「${opt.label}」差分立绘` : `试看「${opt.label}」状态（未配专属图，将沿用主头像）`}
+                    className={cn(
+                      'rounded-md border px-1.5 py-0.5 text-[10px] leading-none transition-colors cursor-pointer',
+                      active
+                        ? 'border-accent-line bg-accent-soft font-medium text-accent'
+                        : hasCustom
+                          ? 'border-line bg-surface/80 text-fg-muted hover:text-fg'
+                          : 'border-line/60 bg-transparent text-fg-subtle hover:text-fg-muted'
+                    )}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
       )}

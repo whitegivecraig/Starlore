@@ -301,8 +301,10 @@ export interface ApiConfig {
   maxPromptChars?: number;
   /** 世界书总字数预算（含世界观总纲、普通命中条目与 @D 深度条目；默认 3600，0 表示不限制） */
   worldbookBudget?: number;
-  /** 关闭思考型模型的 reasoning（本地 llama.cpp / LM Studio 支持 reasoning_effort=none） */
+  /** 禁用思考型模型的 reasoning（本地 llama.cpp / LM Studio 支持 reasoning_effort=none） */
   disableThinking?: boolean;
+  /** 重新生成时最多保留的候选回复数（默认 1 表示直接覆盖原回复；0 表示不限制） */
+  maxSwipes?: number;
   /** 允许剧情随情节自动引入新人物，并自动登记成角色卡 */
   autoCast?: boolean;
   /** 空闲一段时间后 / 剧情累积足够长时，自动根据新对话微调角色卡 */

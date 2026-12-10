@@ -310,6 +310,42 @@ export const ApiPanel: React.FC = () => {
       {/* ── 常用生成与预算参数（直接可见） ───────────────────── */}
       <div data-setting-anchor="api-generation">
         <SectionCard title="常用生成与上下文预算" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
+          <div>
+            <span className="mb-1.5 block text-[11px] text-fg-muted">采样风格一键预设</span>
+            <div className="flex flex-wrap gap-1.5">
+              {[
+                {
+                  label: '细腻剧情',
+                  title: '均衡温度与低重复惩罚，适合日常长篇对话',
+                  patch: { temperature: 0.75, topP: 0.9, minP: 0.05, repetitionPenalty: 1.05, disableThinking: true },
+                },
+                {
+                  label: '严谨跑团',
+                  title: '低随机性，适合 TRPG 规则判定与逻辑推理',
+                  patch: { temperature: 0.4, topP: 0.85, minP: 0.08, repetitionPenalty: 1.05, disableThinking: false },
+                },
+                {
+                  label: '脑洞发散',
+                  title: '高创意度，适合开放式奇想与戏剧冲突',
+                  patch: { temperature: 1.05, topP: 0.95, minP: 0.03, repetitionPenalty: 1.08, disableThinking: true },
+                },
+                {
+                  label: '极速省流',
+                  title: '关闭思考并收紧上下文与单次回复长度，降低首字延迟与费用',
+                  patch: { temperature: 0.7, maxTokens: 1024, contextWindow: 14, disableThinking: true },
+                },
+              ].map((preset) => (
+                <Button
+                  key={preset.label}
+                  size="xs"
+                  title={preset.title}
+                  onClick={() => updateApiConfig(preset.patch)}
+                >
+                  {preset.label}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div className="grid gap-3 sm:grid-cols-3">
             <Field label={`创意度 (${apiConfig.temperature})`}>
               <Range
@@ -343,6 +379,21 @@ export const ApiPanel: React.FC = () => {
                 }
                 className="py-1.5"
               />
+            </Field>
+            <Field label="重生成保留候选数（Swipe）">
+              <Select
+                value={String(apiConfig.maxSwipes ?? 1)}
+                onChange={(e) => {
+                  const n = parseInt(e.target.value, 10);
+                  updateApiConfig({ maxSwipes: Number.isFinite(n) && n >= 0 ? n : 1 });
+                }}
+              >
+                <option value="1">1 条（默认，直接覆盖）</option>
+                <option value="2">最多 2 条（可左右切换）</option>
+                <option value="3">最多 3 条（可左右切换）</option>
+                <option value="5">最多 5 条（可左右切换）</option>
+                <option value="0">不限制（每次重抽都保留）</option>
+              </Select>
             </Field>
           </div>
 

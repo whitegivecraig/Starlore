@@ -4,12 +4,22 @@ import {
   ImagePlus,
   Loader2,
   Mic,
+  Monitor,
   RefreshCw,
+  Smartphone,
   Trash2,
+  Upload,
   Volume2,
+  X,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import { useSpeech } from '../../hooks/useSpeech.ts';
+import {
+  readBackdropConfig,
+  trySaveBackdropConfig,
+  type BackdropConfig,
+} from '../../utils/backdropPrefs.ts';
+import { blobToDataUrl, compressDataUrl } from '../../utils/imageTools.ts';
 import {
   estimateImageBytes,
   imageReady,
@@ -44,6 +54,40 @@ export const MediaPanel: React.FC = () => {
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [confirmClear, setConfirmClear] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [backdrop, setBackdrop] = useState<BackdropConfig>(() => readBackdropConfig());
+  const [backdropBusy, setBackdropBusy] = useState<'landscapeUrl' | 'portraitUrl' | 'fallbackUrl' | null>(null);
+  const [backdropErr, setBackdropErr] = useState<string | null>(null);
+
+  const updateBackdrop = (patch: Partial<BackdropConfig>) => {
+    setBackdrop((prev) => {
+      const { config, persisted } = trySaveBackdropConfig({ ...prev, ...patch });
+      if (!persisted) {
+        setBackdropErr('浏览器本地存储空间已满，背景仅在本次会话生效；可改用图片 URL 或清理旧配图后重试。');
+      } else {
+        setBackdropErr(null);
+      }
+      return config;
+    });
+  };
+
+  const handleUploadBackdrop = async (
+    slot: 'landscapeUrl' | 'portraitUrl' | 'fallbackUrl',
+    file?: File | null
+  ) => {
+    if (!file) return;
+    setBackdropErr(null);
+    setBackdropBusy(slot);
+    try {
+      const raw = await blobToDataUrl(file);
+      const maxEdge = slot === 'portraitUrl' ? 1440 : 1600;
+      const compressed = await compressDataUrl(raw, maxEdge);
+      updateBackdrop({ [slot]: compressed });
+    } catch (err) {
+      setBackdropErr(err instanceof Error ? err.message : '导入背景素材失败');
+    } finally {
+      setBackdropBusy(null);
+    }
+  };
   const { speak, stop, speakingId, loadingId, error: speechError } = useSpeech(
     mediaConfig,
     apiConfig
@@ -363,6 +407,155 @@ export const MediaPanel: React.FC = () => {
             })
           }
         />
+      </SectionCard>
+
+      {/* ── 自定义剧场背景素材（4:3 PC / 9:20 手机双端适配） ── */}
+      <SectionCard
+        title="剧场背景与双端素材（4:3 PC / 9:20 手机）"
+        icon={<ImagePlus className="h-3.5 w-3.5 text-accent" />}
+        bodyClassName="space-y-3"
+      >
+        <div data-setting-anchor="media-backdrop" className="space-y-3">
+          <p className="text-[11px] leading-relaxed text-fg-muted">
+            分别导入适合 PC 横屏（4:3）与手机竖屏（9:20）的背景壁纸，界面会按当前窗口比例自动切换；
+            图片会本地压缩后保存，不上传任何服务器。
+          </p>
+
+          {backdropErr && <Alert tone="danger">{backdropErr}</Alert>}
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {/* PC 4:3 */}
+            <div className="space-y-2 rounded-xl border border-line bg-inset/50 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                  <Monitor className="h-3.5 w-3.5 text-accent" />
+                  PC / 4:3 横屏素材
+                </span>
+                {backdrop.landscapeUrl && (
+                  <button
+                    type="button"
+                    onClick={() => updateBackdrop({ landscapeUrl: undefined })}
+                    className="rounded p-0.5 text-fg-subtle hover:text-danger cursor-pointer"
+                    aria-label="清空 PC 横屏素材"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-lg border border-dashed border-line bg-surface">
+                {backdrop.landscapeUrl ? (
+                  <img
+                    src={backdrop.landscapeUrl}
+                    alt="PC 4:3 背景预览"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-[11px] text-fg-subtle">
+                    4:3 横屏预览
+                  </div>
+                )}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-line bg-raised px-2 py-1 text-[11px] text-fg hover:bg-hover">
+                  <Upload className="h-3 w-3" />
+                  {backdropBusy === 'landscapeUrl' ? '处理中…' : '导入图片'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadBackdrop('landscapeUrl', f);
+                    }}
+                  />
+                </label>
+                <Input
+                  value={backdrop.landscapeUrl?.startsWith('data:') ? '' : backdrop.landscapeUrl ?? ''}
+                  onChange={(e) => updateBackdrop({ landscapeUrl: e.target.value })}
+                  placeholder={backdrop.landscapeUrl?.startsWith('data:') ? '已导入本地图片' : '或粘贴横屏图 URL'}
+                />
+              </div>
+            </div>
+
+            {/* 手机 9:20 */}
+            <div className="space-y-2 rounded-xl border border-line bg-inset/50 p-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                  <Smartphone className="h-3.5 w-3.5 text-accent" />
+                  手机 / 9:20 竖屏素材
+                </span>
+                {backdrop.portraitUrl && (
+                  <button
+                    type="button"
+                    onClick={() => updateBackdrop({ portraitUrl: undefined })}
+                    className="rounded p-0.5 text-fg-subtle hover:text-danger cursor-pointer"
+                    aria-label="清空手机竖屏素材"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+              <div className="flex justify-center rounded-lg border border-dashed border-line bg-surface py-1.5">
+                <div className="relative aspect-[9/20] h-36 overflow-hidden rounded-md border border-line/60 bg-inset">
+                  {backdrop.portraitUrl ? (
+                    <img
+                      src={backdrop.portraitUrl}
+                      alt="手机 9:20 背景预览"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center px-1 text-center text-[10px] text-fg-subtle">
+                      9:20 竖屏
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-lg border border-line bg-raised px-2 py-1 text-[11px] text-fg hover:bg-hover">
+                  <Upload className="h-3 w-3" />
+                  {backdropBusy === 'portraitUrl' ? '处理中…' : '导入图片'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      e.target.value = '';
+                      void handleUploadBackdrop('portraitUrl', f);
+                    }}
+                  />
+                </label>
+                <Input
+                  value={backdrop.portraitUrl?.startsWith('data:') ? '' : backdrop.portraitUrl ?? ''}
+                  onChange={(e) => updateBackdrop({ portraitUrl: e.target.value })}
+                  placeholder={backdrop.portraitUrl?.startsWith('data:') ? '已导入本地图片' : '或粘贴竖屏图 URL'}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <Field label={`遮罩浓度（${backdrop.overlayOpacity}%，保证文字清晰）`}>
+              <Range
+                min={35}
+                max={94}
+                step={1}
+                value={backdrop.overlayOpacity}
+                onChange={(e) => updateBackdrop({ overlayOpacity: Number(e.target.value) })}
+              />
+            </Field>
+            <Field label={`背景虚化（${backdrop.blurPx}px）`}>
+              <Range
+                min={0}
+                max={16}
+                step={1}
+                value={backdrop.blurPx}
+                onChange={(e) => updateBackdrop({ blurPx: Number(e.target.value) })}
+              />
+            </Field>
+          </div>
+        </div>
       </SectionCard>
 
       {/* ── 存储 ─────────────────────────────────────────── */}

@@ -1,13 +1,27 @@
 import React, { useRef, useState } from 'react';
-import { Download, Loader2, Puzzle, ShieldCheck, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
+import {
+  Copy,
+  Download,
+  Eye,
+  EyeOff,
+  Loader2,
+  Puzzle,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+  Wand2,
+} from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
-import type { StarloreExtension } from '../../types/index.ts';
+import type { ExtensionPermission, StarloreExtension } from '../../types/index.ts';
 import { generateExtensionFromContext } from '../../utils/extensionGenerator.ts';
 import {
+  ALL_EXTENSION_PERMISSIONS,
   BUILTIN_SAMPLE_EXTENSIONS,
   exportExtensionJson,
-  parseExtensionJson,
+  parseExtensionInput,
   PERMISSION_LABELS,
+  STARTER_EXTENSION_TEMPLATE,
 } from '../../utils/extensionRegistry.ts';
 import { SandboxFrame } from '../SandboxFrame.tsx';
 import { Alert, Badge, Button, EmptyState, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
@@ -36,21 +50,37 @@ export const ExtensionsPanel: React.FC = () => {
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiDraft, setAiDraft] = useState<StarloreExtension | null>(null);
   const [refineNote, setRefineNote] = useState('');
+  const [previewId, setPreviewId] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const handleImportFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList);
+    if (files.length === 0) return;
     setError(null);
     setNotice(null);
-    try {
-      const ext = parseExtensionJson(await file.text());
-      upsertExtension(ext);
-      setNotice(`已安装扩展「${ext.name}」`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '导入扩展失败');
+    const installedNames: string[] = [];
+    const failed: string[] = [];
+    for (const file of files) {
+      try {
+        const ext = parseExtensionInput(await file.text(), file.name);
+        upsertExtension(ext);
+        installedNames.push(ext.name);
+      } catch (err) {
+        failed.push(`${file.name}: ${err instanceof Error ? err.message : '导入失败'}`);
+      }
     }
+    if (installedNames.length > 0) {
+      setNotice(`已安装 ${installedNames.length} 个扩展：${installedNames.join('、')}`);
+    }
+    if (failed.length > 0) {
+      setError(failed.join('；'));
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = '';
+    await handleImportFiles(files);
   };
 
   const handleInstallRaw = () => {
@@ -59,12 +89,34 @@ export const ExtensionsPanel: React.FC = () => {
     setError(null);
     setNotice(null);
     try {
-      const ext = parseExtensionJson(text);
+      const ext = parseExtensionInput(text);
       upsertExtension(ext);
       setRawJson('');
       setNotice(`已安装扩展「${ext.name}」`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : '解析扩展 JSON 失败');
+      setError(err instanceof Error ? err.message : '解析扩展内容失败');
+    }
+  };
+
+  const togglePermission = (ext: StarloreExtension, perm: ExtensionPermission) => {
+    const has = ext.permissions.includes(perm);
+    const next = has
+      ? ext.permissions.filter((p) => p !== perm)
+      : [...ext.permissions, perm];
+    upsertExtension({
+      ...ext,
+      permissions: next,
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleCopyStarter = async () => {
+    try {
+      await navigator.clipboard.writeText(STARTER_EXTENSION_TEMPLATE);
+      setNotice('已复制最小 HTML 扩展模板到剪贴板');
+    } catch {
+      setRawJson(STARTER_EXTENSION_TEMPLATE);
+      setNotice('已把最小 HTML 扩展模板填入下方快速安装框');
     }
   };
 
@@ -128,8 +180,9 @@ export const ExtensionsPanel: React.FC = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".json,application/json"
-            aria-label="导入扩展 JSON"
+            multiple
+            accept=".json,.html,.htm,application/json,text/html"
+            aria-label="导入扩展 JSON 或 HTML"
             onChange={(e) => void handleImportFile(e)}
             className="hidden"
           />
@@ -147,7 +200,7 @@ export const ExtensionsPanel: React.FC = () => {
             icon={<Upload className="h-3.5 w-3.5" />}
             onClick={() => fileInputRef.current?.click()}
           >
-            导入 JSON
+            导入 JSON / HTML
           </Button>
         </div>
       </div>
@@ -155,6 +208,19 @@ export const ExtensionsPanel: React.FC = () => {
       <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
         沙盒隔离保护：扩展仅授予 <code>allow-scripts</code>，无法访问 API Key、本地存储或主站 DOM，且仅可使用其声明的权限。
       </Alert>
+
+      <div
+        onDragOver={(e) => e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          if (e.dataTransfer.files?.length) {
+            void handleImportFiles(e.dataTransfer.files);
+          }
+        }}
+        className="rounded-xl border border-dashed border-line bg-inset/40 px-3 py-2 text-center text-[11px] text-fg-muted transition-colors hover:border-accent-line"
+      >
+        把现成 <code>.json</code> / <code>.html</code> 扩展文件拖到这里即可批量安装（支持多选）
+      </div>
 
       {/* AI 一键生成专属扩展 */}
       <div className="space-y-2.5 rounded-xl border border-accent-line/60 bg-accent-soft/25 p-3">
@@ -289,6 +355,16 @@ export const ExtensionsPanel: React.FC = () => {
                     onChange={(checked) => toggleExtension(ext.id, checked)}
                     label=""
                   />
+                  <IconButton
+                    label={previewId === ext.id ? '收起实时预览' : '在当前页实时预览'}
+                    onClick={() => setPreviewId((cur) => (cur === ext.id ? null : ext.id))}
+                  >
+                    {previewId === ext.id ? (
+                      <EyeOff className="h-4 w-4 text-accent" />
+                    ) : (
+                      <Eye className="h-4 w-4" />
+                    )}
+                  </IconButton>
                   <IconButton label="导出扩展 JSON" onClick={() => handleExport(ext)}>
                     <Download className="h-4 w-4" />
                   </IconButton>
@@ -298,17 +374,46 @@ export const ExtensionsPanel: React.FC = () => {
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10px] text-fg-subtle">声明权限：</span>
-                {ext.permissions.map((perm) => (
-                  <Badge
-                    key={perm}
-                    tone={perm === 'directive:send' || perm === 'vars:write' ? 'warn' : 'info'}
-                  >
-                    {PERMISSION_LABELS[perm]?.label ?? perm}
-                  </Badge>
-                ))}
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[10px] text-fg-subtle">权限（点击切换）：</span>
+                {ALL_EXTENSION_PERMISSIONS.map((perm) => {
+                  const granted = ext.permissions.includes(perm);
+                  const meta = PERMISSION_LABELS[perm];
+                  return (
+                    <button
+                      key={perm}
+                      type="button"
+                      onClick={() => togglePermission(ext, perm)}
+                      title={`${meta.label}：${meta.desc}（点击${granted ? '收回' : '授予'}）`}
+                      className={`rounded-full border px-2 py-0.5 text-[10px] transition-colors cursor-pointer ${
+                        granted
+                          ? perm === 'directive:send' || perm === 'vars:write'
+                            ? 'border-warn-line bg-warn-soft text-warn-fg font-medium'
+                            : 'border-info-line bg-info-soft text-info-fg font-medium'
+                          : 'border-line bg-inset/50 text-fg-subtle line-through opacity-75 hover:opacity-100'
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
               </div>
+
+              {previewId === ext.id && (
+                <div className="rounded-lg border border-line bg-inset/40 p-2">
+                  <div className="mb-1 text-[10px] text-fg-subtle">
+                    沙盒实时预览（旁白指令在「本场档案」中可触发真实发送）
+                  </div>
+                  <SandboxFrame
+                    html={ext.html}
+                    title={ext.name}
+                    permissions={ext.permissions}
+                    onSendDirective={(text) =>
+                      setNotice(`预览捕获到旁白指令：「${text}」（已在当前沙盒放行，实际对话请在「本场档案」中点击）`)
+                    }
+                  />
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -316,18 +421,50 @@ export const ExtensionsPanel: React.FC = () => {
 
       <details className="rounded-xl border border-line bg-inset/50 px-3 py-2">
         <summary className="cursor-pointer text-[11px] text-fg-muted">
-          粘贴扩展 JSON 快速安装
+          粘贴扩展 JSON / HTML 代码快速安装
         </summary>
         <div className="mt-2 space-y-2">
           <Textarea
             rows={4}
             value={rawJson}
             onChange={(e) => setRawJson(e.target.value)}
-            placeholder='{"name":"我的扩展","permissions":["vars:read"],"html":"<div>Hello</div>"}'
+            placeholder={'支持两种格式：\n1) JSON：{"name":"我的扩展","permissions":["vars:read"],"html":"<div>Hello</div>"}\n2) 单文件 HTML：<title>我的面板</title><div>...</div>'}
           />
           <div className="flex justify-end">
             <Button size="xs" variant="primary" onClick={handleInstallRaw} disabled={!rawJson.trim()}>
               安装扩展
+            </Button>
+          </div>
+        </div>
+      </details>
+
+      <details className="rounded-xl border border-line bg-inset/50 px-3 py-2">
+        <summary className="cursor-pointer text-[11px] text-fg-muted">
+          插件 SDK 与适配说明（window.Starlore / 兼容垫片）
+        </summary>
+        <div className="mt-2 space-y-2 text-[11px] leading-relaxed text-fg-muted">
+          <p>
+            支持导入单文件 <code>.html</code>、Starlore 标准 JSON，或拆分字段 JSON（
+            <code>name/display_name + template/style/script</code>）。
+          </p>
+          <ul className="list-disc space-y-1 pl-4 text-[11px]">
+            <li>
+              变量读写：<code>Starlore.getVars()</code> / <code>Starlore.setVar(k, v)</code> /{' '}
+              <code>Starlore.updateVars(patch)</code> / <code>Starlore.onVarsChange(fn)</code>
+            </li>
+            <li>
+              会话与主题：<code>Starlore.getSessionInfo(fn?)</code>（支持回调与 Promise，含好感度{' '}
+              <code>affection</code> 与 <code>mood</code>）、<code>Starlore.getTheme()</code> /{' '}
+              <code>onThemeChange(fn)</code>
+            </li>
+            <li>
+              旁白指令与兼容垫片：<code>Starlore.sendDirective(text)</code>（同时提供{' '}
+              <code>triggerSlash</code>、<code>getVariables</code>、<code>setVariable</code> 兼容别名，受权限白名单管控）
+            </li>
+          </ul>
+          <div className="flex justify-end">
+            <Button size="xs" icon={<Copy className="h-3 w-3" />} onClick={() => void handleCopyStarter()}>
+              复制最小 HTML 模板
             </Button>
           </div>
         </div>

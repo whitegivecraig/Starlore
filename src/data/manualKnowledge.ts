@@ -1,5 +1,6 @@
 import type { SettingsTabId } from '../utils/agentWorkbench.ts';
 import { buildWeightedQueryTokens, scoreBm25, tokenize } from '../utils/bm25.ts';
+import { fuzzyCharScore, normalizeFuzzyQuery } from '../utils/fuzzyText.ts';
 
 /**
  * 内置使用手册知识库。
@@ -244,6 +245,15 @@ export const MANUAL_SLICES: ManualSlice[] = [
     tab: 'memory',
   },
   {
+    id: 'affection-scene',
+    title: '好感度与场景状态档案',
+    category: '剧情与记忆',
+    keywords: '好感度 心情 情绪 关系 场景状态 本场档案 状态栏 变量 追踪',
+    content:
+      '顶部状态栏展示主角当前好感度分值与心情；点击「本场档案」可查看在场人物好感详情、自定义变量与阶段目标，并随时开关好感度追踪。',
+    tab: 'characters',
+  },
+  {
     id: 'long-memory',
     title: '五段式长期摘要',
     category: '剧情与记忆',
@@ -485,26 +495,78 @@ const QUESTION_TOKENS = new Set([
 
 /**
  * 检索手册：返回得分最高的 Top-K 条（默认 4，控制在 3~5 的 Token 预算内）。
- * 查询为空或没有任何词命中时返回空数组，不硬凑结果。
+ * 先走同义词归一化 + BM25，若零命中再启用轻量字符级模糊兜底，确保常见错别字也能召回。
  */
 export function searchManual(query: string, topK = 4): ManualSearchResult[] {
-  const text = query.trim();
-  if (!text || topK <= 0) return [];
+  const raw = query.trim();
+  if (!raw || topK <= 0) return [];
+  const text = normalizeFuzzyQuery(raw);
 
   const queryWeights = buildWeightedQueryTokens(text);
-  if (queryWeights.size === 0) return [];
-  for (const token of queryWeights.keys()) {
-    if (QUESTION_TOKENS.has(token)) queryWeights.set(token, 0.15);
+  const index = getIndex();
+
+  if (queryWeights.size > 0) {
+    for (const token of queryWeights.keys()) {
+      if (QUESTION_TOKENS.has(token)) queryWeights.set(token, 0.15);
+    }
+
+    const scores = scoreBm25(index, queryWeights);
+    const hits: ManualSearchResult[] = [];
+    index.forEach((item, i) => {
+      const score = scores[i];
+      if (score <= 0) return;
+      hits.push({
+        id: item.slice.id,
+        title: item.slice.title,
+        content: item.slice.content,
+        category: item.slice.category,
+        score,
+        tab: item.slice.tab,
+        anchor: item.slice.anchor,
+      });
+    });
+
+    if (hits.length > 0) {
+      const topScore = Math.max(...hits.map((h) => h.score));
+      // 若仅命中低权疑问词（如「怎么/什么」），再补跑一次字符级模糊兜底以免错过错字词条
+      if (topScore >= 0.8) {
+        hits.sort((a, b) => b.score - a.score);
+        return hits.slice(0, topK);
+      }
+      for (const item of index) {
+        const fScore = Math.max(
+          fuzzyCharScore(text, item.slice.title) * 2,
+          fuzzyCharScore(text, item.slice.keywords) * 1.3
+        );
+        if (fScore <= 0) continue;
+        const existing = hits.find((h) => h.id === item.slice.id);
+        if (existing) {
+          existing.score += fScore;
+        } else {
+          hits.push({
+            id: item.slice.id,
+            title: item.slice.title,
+            content: item.slice.content,
+            category: item.slice.category,
+            score: fScore,
+            tab: item.slice.tab,
+            anchor: item.slice.anchor,
+          });
+        }
+      }
+      hits.sort((a, b) => b.score - a.score);
+      return hits.slice(0, topK);
+    }
   }
 
-  const index = getIndex();
-  const scores = scoreBm25(index, queryWeights);
-
-  const hits: ManualSearchResult[] = [];
-  index.forEach((item, i) => {
-    const score = scores[i];
-    if (score <= 0) return;
-    hits.push({
+  // 兜底：BM25 零命中（例如 1~2 字错别字）时按标题/关键词做字符级模糊打分
+  const fuzzyHits: ManualSearchResult[] = [];
+  for (const item of index) {
+    const titleScore = fuzzyCharScore(text, item.slice.title) * 2;
+    const kwScore = fuzzyCharScore(text, item.slice.keywords) * 1.3;
+    const score = Math.max(titleScore, kwScore);
+    if (score <= 0) continue;
+    fuzzyHits.push({
       id: item.slice.id,
       title: item.slice.title,
       content: item.slice.content,
@@ -513,10 +575,10 @@ export function searchManual(query: string, topK = 4): ManualSearchResult[] {
       tab: item.slice.tab,
       anchor: item.slice.anchor,
     });
-  });
+  }
 
-  hits.sort((a, b) => b.score - a.score);
-  return hits.slice(0, topK);
+  fuzzyHits.sort((a, b) => b.score - a.score);
+  return fuzzyHits.slice(0, topK);
 }
 
 /** 按 id 取单条手册，用于界面展示引用来源 */

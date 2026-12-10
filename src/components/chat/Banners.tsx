@@ -3,6 +3,7 @@ import {
   BookOpen,
   ChevronRight,
   EyeOff,
+  Layers,
   RefreshCw,
   Route,
   ScrollText,
@@ -14,6 +15,7 @@ import type { Character } from '../../types/index.ts';
 import { isLocalBaseUrl } from '../../utils/llmClient.ts';
 import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
+import type { SidecarHintReason } from '../../utils/sidecarHint.ts';
 import type { SettingsTab } from './types.ts';
 
 /* ── 顶部提示条 ─────────────────────────────────────────── */
@@ -26,15 +28,20 @@ export const DemoBanner: React.FC<{
   <button
     type="button"
     onClick={() => onOpenSettings('api')}
-    className="flex shrink-0 items-center justify-between gap-2 border-b border-warn-line bg-warn-soft px-3 py-1.5 text-left transition-colors hover:brightness-110 cursor-pointer"
+    className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-warn-line bg-warn-soft px-3 py-1.5 text-left transition-colors hover:brightness-110 cursor-pointer"
   >
-    <span className="flex items-center gap-1.5 text-xs text-warn-fg">
+    <span className="flex min-w-0 items-center gap-1.5 text-xs text-warn-fg">
       <Sparkles className="h-3.5 w-3.5 shrink-0" />
-      {isLocalBaseUrl(baseUrl)
-        ? `还没连上本地服务（${baseUrl.replace(/^https?:\/\//, '')}）：启动 LM Studio 的 Local Server 后会自动识别模型`
-        : '当前为本地演示模式，可先体验界面；点击此处配置 API Key 接入真实模型'}
+      <span className="truncate">
+        {isLocalBaseUrl(baseUrl)
+          ? `还没连上本地服务（${baseUrl.replace(/^https?:\/\//, '')}）：启动后自动识别模型`
+          : '当前为离线演示模式，可先体验界面'}
+      </span>
     </span>
-    <ChevronRight className="h-4 w-4 shrink-0 text-warn-fg" />
+    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-warn-line bg-raised/70 px-2 py-0.5 text-[11px] font-medium text-warn-fg">
+      {isLocalBaseUrl(baseUrl) ? '检查连接' : '30 秒接入'}
+      <ChevronRight className="h-3 w-3" />
+    </span>
   </button>
 );
 
@@ -126,21 +133,40 @@ export const ContextNotice: React.FC<{ omittedCount: number; contextWindow: numb
   </div>
 );
 
-/** 边打字边预览会激活哪些世界书条目 */
-export const LiveWorldbookStrip: React.FC<{ titles: string[] }> = ({ titles }) => (
-  <div className="flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
-    <span className="flex shrink-0 items-center gap-1 text-[11px] text-warn-fg">
-      <BookOpen className="h-3 w-3" />
-      已激活世界书:
-    </span>
-    {titles.map((title) => (
-      <span
-        key={title}
-        className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
+/** 边打字边预览会激活哪些世界书条目，以及记忆接力可解释入口 */
+export const LiveWorldbookStrip: React.FC<{
+  titles: string[];
+  omittedCount?: number;
+  onOpenInspector?: () => void;
+}> = ({ titles, omittedCount = 0, onOpenInspector }) => (
+  <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
+    {titles.length > 0 && (
+      <>
+        <span className="flex shrink-0 items-center gap-1 text-[11px] text-warn-fg">
+          <BookOpen className="h-3 w-3" />
+          已激活世界书:
+        </span>
+        {titles.map((title) => (
+          <span
+            key={title}
+            className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
+          >
+            {title}
+          </span>
+        ))}
+      </>
+    )}
+    {omittedCount > 0 && onOpenInspector && (
+      <button
+        type="button"
+        onClick={onOpenInspector}
+        title="查看本轮上下文透视与被摘要/RAG 接力的历史片段"
+        className="ml-auto flex shrink-0 items-center gap-1 rounded-full border border-info-line bg-info-soft px-2 py-0.5 text-[11px] text-info-fg transition-colors hover:brightness-110 cursor-pointer"
       >
-        {title}
-      </span>
-    ))}
+        <Layers className="h-3 w-3" />
+        记忆接力 +{omittedCount}
+      </button>
+    )}
   </div>
 );
 
@@ -165,6 +191,10 @@ interface NoticeStackProps {
   summaryNotice: string | null;
   onDismissSummary: () => void;
   onViewSummary: () => void;
+  /** 长剧情旁路模型推荐提示 */
+  sidecarHint?: SidecarHintReason | null;
+  onDismissSidecarHint?: () => void;
+  onConfigureSidecar?: () => void;
   storageError: string | null;
   onExport: () => void;
   error: { title: string; hint: string } | null;
@@ -193,6 +223,9 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
   summaryNotice,
   onDismissSummary,
   onViewSummary,
+  sidecarHint = null,
+  onDismissSidecarHint,
+  onConfigureSidecar,
   storageError,
   onExport,
   error,
@@ -203,7 +236,7 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
   onEditResend,
   isStreaming,
 }) => (
-  <div className="space-y-1.5 px-3 pb-2 empty:hidden">
+  <div className="relative z-10 space-y-1.5 px-3 pb-2 empty:hidden">
     {castNotice && (
       <Alert
         tone="success"
@@ -296,6 +329,27 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
         }
       >
         {summaryNotice}
+      </Alert>
+    )}
+
+    {sidecarHint && onConfigureSidecar && onDismissSidecarHint && (
+      <Alert
+        tone="info"
+        icon={<Sparkles className="mt-px h-3.5 w-3.5 shrink-0" />}
+        action={
+          <div className="flex items-center gap-1">
+            <Button size="xs" variant="info" onClick={onConfigureSidecar}>
+              去配置
+            </Button>
+            <IconButton label="关闭提示" onClick={onDismissSidecarHint} variant="info">
+              <X className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        }
+      >
+        {sidecarHint === 'auto-summary'
+          ? '长剧情已开启自动摘要，绑定一个免费/本地小模型专门处理摘要和记忆整理，可明显降低主模型消耗。'
+          : '对话已超 30 轮，绑定一个免费/本地小模型作「旁路模型」并配合自动摘要与记忆整理，可明显降低主模型消耗。'}
       </Alert>
     )}
 

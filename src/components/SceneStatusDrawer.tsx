@@ -12,6 +12,7 @@ interface SceneStatusDrawerProps {
   matchedEntries: string[];
   onClose: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  onSendDirective?: (text: string) => void;
 }
 
 export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
@@ -19,6 +20,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
   matchedEntries,
   onClose,
   onOpenSettings,
+  onSendDirective,
 }) => {
   const {
     activeSession,
@@ -244,6 +246,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
               html={ext.html}
               title={ext.name}
               permissions={ext.permissions}
+              onSendDirective={onSendDirective}
             />
           </SectionCard>
         ))}

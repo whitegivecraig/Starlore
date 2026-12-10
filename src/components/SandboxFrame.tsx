@@ -1,7 +1,38 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore.ts';
 import type { ExtensionPermission } from '../types/index.ts';
+import { readCharacterAffection } from '../utils/affection.ts';
 import { hasExtensionPermission } from '../utils/extensionRegistry.ts';
+
+function readHostTheme(): 'light' | 'dark' {
+  return typeof document !== 'undefined' &&
+    document.documentElement.getAttribute('data-theme') === 'light'
+    ? 'light'
+    : 'dark';
+}
+
+function themeCssTokens(theme: 'light' | 'dark') {
+  const isLight = theme === 'light';
+  const fallback = {
+    theme,
+    fg: isLight ? '#1e293b' : '#e2e8f0',
+    muted: isLight ? '#64748b' : '#94a3b8',
+    border: isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)',
+    surface: isLight ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.45)',
+  };
+  if (typeof document === 'undefined' || typeof getComputedStyle !== 'function') {
+    return fallback;
+  }
+  const cs = getComputedStyle(document.documentElement);
+  const pick = (name: string, fb: string) => cs.getPropertyValue(name).trim() || fb;
+  return {
+    theme,
+    fg: pick('--fg', fallback.fg),
+    muted: pick('--fg-muted', fallback.muted),
+    border: pick('--line', fallback.border),
+    surface: pick('--bg-raised', fallback.surface),
+  };
+}
 
 interface SandboxFrameProps {
   html: string;
@@ -37,12 +68,20 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     const canSendDirective = hasExtensionPermission(permissions, 'directive:send');
 
     const variablesRef = useRef(activeSession?.variables ?? {});
+    const mainAffection = readCharacterAffection(
+      activeSession?.variables ?? {},
+      activeCharacter.name,
+      activeCharacter
+    );
     const sessionInfoRef = useRef({
       sessionId: activeSession.id,
       title: activeSession.title,
       characterName: activeCharacter.name,
       personaName: activePersona.name,
       messageCount: activeSession.messages.length,
+      affection: mainAffection.score,
+      mood: mainAffection.mood,
+      theme: readHostTheme(),
     });
 
     useEffect(() => {
@@ -52,6 +91,9 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
         characterName: activeCharacter.name,
         personaName: activePersona.name,
         messageCount: activeSession.messages.length,
+        affection: mainAffection.score,
+        mood: mainAffection.mood,
+        theme: readHostTheme(),
       };
     }, [
       activeSession.id,
@@ -59,7 +101,31 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       activeSession.messages.length,
       activeCharacter.name,
       activePersona.name,
+      mainAffection.score,
+      mainAffection.mood,
     ]);
+
+    useEffect(() => {
+      if (typeof document === 'undefined') return;
+      const syncTheme = () => {
+        const tokens = themeCssTokens(readHostTheme());
+        sessionInfoRef.current = { ...sessionInfoRef.current, theme: tokens.theme };
+        iframeRef.current?.contentWindow?.postMessage(
+          { type: 'starlore-theme-sync', id: frameId, ...tokens },
+          '*'
+        );
+      };
+      const obs = new MutationObserver(syncTheme);
+      obs.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ['data-theme', 'data-ui-skin'],
+      });
+      window.addEventListener('starlore-ui-skin-change', syncTheme);
+      return () => {
+        obs.disconnect();
+        window.removeEventListener('starlore-ui-skin-change', syncTheme);
+      };
+    }, [frameId]);
 
     useEffect(() => {
       variablesRef.current = activeSession?.variables ?? {};
@@ -157,45 +223,80 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     ]);
 
     const srcDoc = useMemo(() => {
-      const isLight =
-        typeof document !== 'undefined' &&
-        document.documentElement.getAttribute('data-theme') === 'light';
-      const fg = isLight ? '#1e293b' : '#e2e8f0';
-      const muted = isLight ? '#64748b' : '#94a3b8';
-      const border = isLight ? 'rgba(15,23,42,0.12)' : 'rgba(255,255,255,0.12)';
-      const surface = isLight ? 'rgba(255,255,255,0.75)' : 'rgba(15,23,42,0.45)';
+      const initialTokens = themeCssTokens(readHostTheme());
+      const isLight = initialTokens.theme === 'light';
+      const { fg, muted, border, surface } = initialTokens;
 
       const bridgeScript = `<script>
 (function() {
   var id = ${JSON.stringify(frameId)};
+  var perms = ${JSON.stringify({
+    varsRead: canReadVars,
+    varsWrite: canWriteVars,
+    sessionRead: canReadSession,
+    directiveSend: canSendDirective,
+  })};
   var cachedVars = {};
+  var cachedTheme = ${JSON.stringify(initialTokens.theme)};
   var listeners = [];
   var sessionListeners = [];
-  window.Starlore = {
-    getVars: function() { return Object.assign({}, cachedVars); },
+  var sessionResolvers = [];
+  var themeListeners = [];
+  function warnPerm(perm, action) {
+    try { console.warn('[Starlore Sandbox] 缺少权限 "' + perm + '"，已拦截 ' + action); } catch(e) {}
+  }
+  var api = {
+    permissions: Object.assign({}, perms),
+    getTheme: function() { return cachedTheme; },
+    onThemeChange: function(fn) {
+      if (typeof fn === 'function') themeListeners.push(fn);
+    },
+    getVars: function() {
+      if (!perms.varsRead) { warnPerm('vars:read', 'getVars'); return {}; }
+      return Object.assign({}, cachedVars);
+    },
+    getVariables: function() { return api.getVars(); },
     setVar: function(key, value) {
-      if (typeof key !== 'string') return;
-      if (typeof value !== 'string' && typeof value !== 'number') return;
+      if (!perms.varsWrite) { warnPerm('vars:write', 'setVar'); return false; }
+      if (typeof key !== 'string') return false;
+      if (typeof value !== 'string' && typeof value !== 'number') return false;
       cachedVars[key] = value;
       window.parent.postMessage({ type: 'starlore-var-set', id: id, key: key, value: value }, '*');
+      return true;
     },
+    setVariable: function(key, value) { return api.setVar(key, value); },
     updateVars: function(patch) {
-      if (!patch || typeof patch !== 'object') return;
+      if (!perms.varsWrite) { warnPerm('vars:write', 'updateVars'); return false; }
+      if (!patch || typeof patch !== 'object') return false;
       Object.assign(cachedVars, patch);
       window.parent.postMessage({ type: 'starlore-vars-patch', id: id, patch: patch }, '*');
+      return true;
     },
     onVarsChange: function(fn) {
       if (typeof fn === 'function') listeners.push(fn);
     },
     getSessionInfo: function(fn) {
+      if (!perms.sessionRead) {
+        warnPerm('session:read', 'getSessionInfo');
+        return Promise.resolve(null);
+      }
       if (typeof fn === 'function') sessionListeners.push(fn);
-      window.parent.postMessage({ type: 'starlore-session-request', id: id }, '*');
+      return new Promise(function(resolve) {
+        sessionResolvers.push(resolve);
+        window.parent.postMessage({ type: 'starlore-session-request', id: id }, '*');
+      });
     },
     sendDirective: function(text) {
-      if (typeof text !== 'string' || !text.trim()) return;
+      if (!perms.directiveSend) { warnPerm('directive:send', 'sendDirective'); return false; }
+      if (typeof text !== 'string' || !text.trim()) return false;
       window.parent.postMessage({ type: 'starlore-directive-send', id: id, text: text.trim() }, '*');
-    }
+      return true;
+    },
+    triggerSlash: function(cmd) { return api.sendDirective(cmd); }
   };
+  window.Starlore = api;
+  if (typeof window.getVariables !== 'function') window.getVariables = api.getVariables;
+  if (typeof window.triggerSlash !== 'function') window.triggerSlash = api.triggerSlash;
   window.addEventListener('message', function(ev) {
     if (!ev.data || ev.data.id !== id) return;
     if (ev.data.type === 'starlore-vars-sync') {
@@ -204,6 +305,21 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     } else if (ev.data.type === 'starlore-session-sync') {
       var info = ev.data.info || {};
       sessionListeners.forEach(function(fn) { try { fn(Object.assign({}, info)); } catch(e) {} });
+      while (sessionResolvers.length) {
+        var r = sessionResolvers.shift();
+        try { r(Object.assign({}, info)); } catch(e) {}
+      }
+    } else if (ev.data.type === 'starlore-theme-sync') {
+      cachedTheme = ev.data.theme || 'dark';
+      var root = document.documentElement;
+      if (root && root.style) {
+        root.style.colorScheme = cachedTheme;
+        if (ev.data.fg) root.style.setProperty('--fg', ev.data.fg);
+        if (ev.data.muted) root.style.setProperty('--fg-muted', ev.data.muted);
+        if (ev.data.border) root.style.setProperty('--border', ev.data.border);
+        if (ev.data.surface) root.style.setProperty('--surface', ev.data.surface);
+      }
+      themeListeners.forEach(function(fn) { try { fn(cachedTheme); } catch(e) {} });
     }
   });
   function postHeight() {
@@ -260,7 +376,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
 </head>
 <body>${html}${bridgeScript}</body>
 </html>`;
-    }, [html, frameId]);
+    }, [html, frameId, canReadVars, canWriteVars, canReadSession, canSendDirective]);
 
     return (
       <iframe

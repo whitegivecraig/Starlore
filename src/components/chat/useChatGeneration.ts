@@ -532,9 +532,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
 
     const historyBefore = activeSession.messages.slice(0, idx);
     const lastUser = [...historyBefore].reverse().find((m) => m.role === 'user');
+    const maxSwipes = apiConfig.maxSwipes ?? 1;
+    const currentSwipes = activeSession.messages[idx].swipes?.length || 1;
+    const addAsSwipe = maxSwipes === 0 || currentSwipes < maxSwipes;
 
-    // 先占一个新的 swipe 位
-    updateMessageContent(activeSession.id, msgId, '...', true);
+    // 默认 1 条直接覆盖；开启多候选且未达上限时追加 swipe
+    updateMessageContent(activeSession.id, msgId, '...', addAsSwipe);
     await runGeneration(historyBefore, msgId, true, lastUser?.content || '继续剧情', {
       responder:
         replyAsId === AUTO_REPLY

@@ -5,6 +5,7 @@ import type {
   Worldbook,
   WorldbookEntry,
 } from '../types/index.ts';
+import { normalizeFuzzyQuery } from './fuzzyText.ts';
 import { uid } from './id.ts';
 import { makeRule, ruleError, type TextRule } from './regexRules.ts';
 import { ENTER_KEY_SYNC_EVENT } from './workbenchEvents.ts';
@@ -630,12 +631,20 @@ export function validatePlan(raw: unknown): AgentPlan {
 
 // ───────────────────────────── 离线兜底 ─────────────────────────────
 
-const THEME_DARK_RE = /深色|暗色|夜间|黑夜|\bdark\b/i;
-const THEME_LIGHT_RE = /浅色|亮色|日间|白天|\blight\b/i;
+const THEME_DARK_RE = /深色|暗色|夜间|黑夜|暗黑|\bdark\b/i;
+const THEME_LIGHT_RE = /浅色|亮色|日间|白天|明亮|\blight\b/i;
 const ENTER_NEWLINE_RE = /回车.{0,6}换行|换行.{0,6}回车|enter.{0,6}换行/i;
 const ENTER_SEND_RE = /回车.{0,6}发送|发送.{0,6}回车|enter.{0,6}发送/i;
 const READ_ON_RE = /(开启|打开|启用|开一下).{0,8}朗读|朗读.{0,6}(开启|打开|启用)/;
 const READ_OFF_RE = /(关闭|关掉|停用|别|不要).{0,8}朗读|朗读.{0,6}(关闭|关掉|停用)/;
+const SUMMARY_ON_RE = /(开启|打开|启用|开一下).{0,8}(自动摘要|自动总结)|(自动摘要|自动总结).{0,6}(开启|打开|启用)/;
+const SUMMARY_OFF_RE = /(关闭|关掉|停用).{0,8}(自动摘要|自动总结)|(自动摘要|自动总结).{0,6}(关闭|关掉|停用)/;
+const RAG_ON_RE = /(开启|打开|启用|开一下).{0,8}(rag|历史记忆|记忆检索)|(rag|历史记忆|记忆检索).{0,6}(开启|打开|启用)/i;
+const RAG_OFF_RE = /(关闭|关掉|停用).{0,8}(rag|历史记忆|记忆检索)|(rag|历史记忆|记忆检索).{0,6}(关闭|关掉|停用)/i;
+const THINKING_OFF_RE = /(关闭|关掉|禁用|停用).{0,8}(思考|推理)|(思考|推理).{0,6}(关闭|关掉|禁用|停用)/;
+const THINKING_ON_RE = /(开启|打开|启用).{0,8}(思考|推理)|(思考|推理).{0,6}(开启|打开|启用)/;
+const AFFECTION_ON_RE = /(开启|打开|启用).{0,8}(好感度|情绪追踪)|(好感度|情绪追踪).{0,6}(开启|打开|启用)/;
+const AFFECTION_OFF_RE = /(关闭|关掉|停用).{0,8}(好感度|情绪追踪)|(好感度|情绪追踪).{0,6}(关闭|关掉|停用)/;
 const TRPG_COC_RE = /coc|克苏鲁/i;
 const TRPG_DND_RE = /dnd|d20|龙与地下城/i;
 const TRPG_CUSTOM_RE = /通用骰子|自由投骰/i;
@@ -646,14 +655,14 @@ const MORE_IMAGINATIVE_RE = /更有(想象力|创意|发散)|脑洞.{0,4}(大|�
 const MORE_RIGOROUS_RE = /更(严谨|保守|稳定|收敛)|别那么(跳|发散)/;
 
 const TAB_KEYWORDS: Array<{ tab: SettingsTabId; re: RegExp }> = [
-  { tab: 'characters', re: /登场角色|角色卡|角色面板|建卡/ },
+  { tab: 'characters', re: /登场角色|角色卡|角色面板|建卡|立绘/ },
   { tab: 'worldbooks', re: /世界书|世界观|词条/ },
   { tab: 'personas', re: /面具|身份|persona/i },
   { tab: 'plot', re: /剧情玩法|大纲|阶段目标|跑团设置/ },
   { tab: 'memory', re: /剧情记忆|摘要|总结|rag|embedding/i },
   { tab: 'preset', re: /预设|编排|提示词预设/ },
-  { tab: 'text', re: /正文|正则|清洗/ },
-  { tab: 'api', re: /接口|模型|api\s*key|温度|上下文长度/i },
+  { tab: 'text', re: /正文|正则|清洗|字号|排版/ },
+  { tab: 'api', re: /接口|模型|旁路|api\s*key|温度|上下文长度|中转|代理|余额/i },
   { tab: 'media', re: /生图|语音|朗读|tts|画风/i },
   { tab: 'extensions', re: /扩展|插件|沙盒/ },
   { tab: 'sync', re: /同步|备份|导入导出/ },
@@ -705,6 +714,7 @@ export function planOffline(input: string, ctx: PlanContext = {}): AgentPlan {
     plan.reply = '想调什么设置？可以直接说，比如「把主题换成浅色」「开启自动朗读」。';
     return plan;
   }
+  const normalized = normalizeFuzzyQuery(text);
 
   const push = (raw: unknown) => {
     const res = validateAction(raw);
@@ -713,52 +723,76 @@ export function planOffline(input: string, ctx: PlanContext = {}): AgentPlan {
   };
   const said = (parts: string[]) => parts.join('、');
 
-  if (wants(text, THEME_DARK_RE) && !THEME_LIGHT_RE.test(text)) {
+  if (wants(normalized, THEME_DARK_RE) && !THEME_LIGHT_RE.test(normalized)) {
     push({ type: 'update_ui_prefs', patch: { theme: 'dark' } });
-  } else if (wants(text, THEME_LIGHT_RE) && !THEME_DARK_RE.test(text)) {
+  } else if (wants(normalized, THEME_LIGHT_RE) && !THEME_DARK_RE.test(normalized)) {
     push({ type: 'update_ui_prefs', patch: { theme: 'light' } });
   }
 
-  if (wants(text, ENTER_NEWLINE_RE)) {
+  if (wants(normalized, ENTER_NEWLINE_RE)) {
     push({ type: 'update_ui_prefs', patch: { enterKeyMode: 'newline' } });
-  } else if (wants(text, ENTER_SEND_RE)) {
+  } else if (wants(normalized, ENTER_SEND_RE)) {
     push({ type: 'update_ui_prefs', patch: { enterKeyMode: 'send' } });
   }
 
-  if (wants(text, READ_ON_RE)) {
+  if (wants(normalized, READ_ON_RE)) {
     push({ type: 'update_media_config', patch: { 'voice.autoRead': true } });
-  } else if (wants(text, READ_OFF_RE)) {
+  } else if (wants(normalized, READ_OFF_RE)) {
     push({ type: 'update_media_config', patch: { 'voice.autoRead': false } });
   }
 
-  if (wants(text, TRPG_OFF_RE)) {
+  if (wants(normalized, SUMMARY_ON_RE)) {
+    push({ type: 'update_api_config', patch: { autoSummary: true } });
+  } else if (wants(normalized, SUMMARY_OFF_RE)) {
+    push({ type: 'update_api_config', patch: { autoSummary: false } });
+  }
+
+  if (wants(normalized, RAG_ON_RE)) {
+    push({ type: 'update_api_config', patch: { enableRag: true } });
+  } else if (wants(normalized, RAG_OFF_RE)) {
+    push({ type: 'update_api_config', patch: { enableRag: false } });
+  }
+
+  if (wants(normalized, THINKING_OFF_RE)) {
+    push({ type: 'update_api_config', patch: { disableThinking: true } });
+  } else if (wants(normalized, THINKING_ON_RE)) {
+    push({ type: 'update_api_config', patch: { disableThinking: false } });
+  }
+
+  if (wants(normalized, AFFECTION_ON_RE)) {
+    push({ type: 'update_session_settings', patch: { trackAffection: true } });
+  } else if (wants(normalized, AFFECTION_OFF_RE)) {
+    push({ type: 'update_session_settings', patch: { trackAffection: false } });
+  }
+
+  if (wants(normalized, TRPG_OFF_RE)) {
     push({ type: 'update_session_settings', patch: { 'plot.trpgPreset': 'none' } });
-  } else if (wants(text, TRPG_COC_RE)) {
+  } else if (wants(normalized, TRPG_COC_RE)) {
     push({ type: 'update_session_settings', patch: { 'plot.trpgPreset': 'coc7' } });
-  } else if (wants(text, TRPG_DND_RE)) {
+  } else if (wants(normalized, TRPG_DND_RE)) {
     push({ type: 'update_session_settings', patch: { 'plot.trpgPreset': 'dnd5e' } });
-  } else if (wants(text, TRPG_CUSTOM_RE)) {
+  } else if (wants(normalized, TRPG_CUSTOM_RE)) {
     push({ type: 'update_session_settings', patch: { 'plot.trpgPreset': 'custom' } });
   }
 
-  if (wants(text, SOLO_RE) && !MULTI_RE.test(text)) {
+  if (wants(normalized, SOLO_RE) && !MULTI_RE.test(normalized)) {
     push({ type: 'update_session_settings', patch: { sceneMode: 'solo' } });
-  } else if (wants(text, MULTI_RE) && !SOLO_RE.test(text)) {
+  } else if (wants(normalized, MULTI_RE) && !SOLO_RE.test(normalized)) {
     push({ type: 'update_session_settings', patch: { sceneMode: 'multi' } });
   }
 
   // 相对调整需要读当前值，交给在线引擎；离线只做绝对意图
-  if (MORE_IMAGINATIVE_RE.test(text) || MORE_RIGOROUS_RE.test(text)) {
+  if (MORE_IMAGINATIVE_RE.test(normalized) || MORE_RIGOROUS_RE.test(normalized)) {
     plan.reply = '「更发散 / 更严谨」这类相对调整需要读取当前参数，请配置接口后由在线引擎处理。';
   }
 
-  if (/故事图|剧情图|关系图/.test(text)) {
+  if (/故事图|剧情图|关系图/.test(normalized)) {
     push({ type: 'toggle_view', view: 'storyGraph' });
-  } else if (/剧场|舞台/.test(text)) {
+  } else if (/剧场|舞台/.test(normalized)) {
     push({ type: 'toggle_view', view: 'theater' });
-  } else {
-    const hitTab = TAB_KEYWORDS.find((k) => k.re.test(text));
-    if (hitTab && /(打开|跳转|去|进入|看看|设置)/.test(text)) {
+  } else if (plan.actions.length === 0) {
+    const hitTab = TAB_KEYWORDS.find((k) => k.re.test(normalized));
+    if (hitTab && /(打开|跳转|去|进入|看看|设置|配置|在哪|怎么调|想改|调整|管理)/.test(normalized)) {
       push({ type: 'open_settings_tab', tab: hitTab.tab });
     }
   }
