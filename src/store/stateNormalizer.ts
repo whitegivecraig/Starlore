@@ -91,11 +91,14 @@ function mergeNewPresets<T extends { id: string }>(
   presets: T[],
   seeded: Set<string>
 ): T[] {
-  if (!existing?.length) {
+  // 存档可能被外部工具改坏（例如把数组写成字符串/对象），这里必须先收敛成数组，
+  // 否则 `existing.map` 会在启动时直接抛错，用户看到的是整页白屏。
+  const current = Array.isArray(existing) ? existing.filter((item) => item && typeof item.id === 'string') : [];
+  if (!current.length) {
     presets.forEach((p) => seeded.add(p.id));
     return presets;
   }
-  const existingIds = new Set(existing.map((item) => item.id));
+  const existingIds = new Set(current.map((item) => item.id));
   const additions: T[] = [];
   for (const preset of presets) {
     if (existingIds.has(preset.id)) {
@@ -107,7 +110,7 @@ function mergeNewPresets<T extends { id: string }>(
     }
     seeded.add(preset.id);
   }
-  return additions.length > 0 ? [...existing, ...additions] : existing;
+  return additions.length > 0 ? [...current, ...additions] : current;
 }
 
 export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {

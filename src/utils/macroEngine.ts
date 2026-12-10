@@ -82,31 +82,29 @@ export function replaceMacros(text: string, ctx: MacroContext): string {
       return items[Math.floor(Math.random() * items.length)];
     })
     .replace(/\{\{roll(?:::|:|\s+)([^}]+)\}\}/gi, (_, expr: string) => rollDice(expr))
-    .replace(/\{\{getvar::([^}]+)\}\}/gi, (_, key: string) => {
-      const v = vars[key.trim()];
-      return v === undefined ? '' : String(v);
-    })
-    .replace(/\{\{setvar::([^:}]+)::([^}]*)\}\}/gi, (_, key: string, val: string) => {
-      vars[key.trim()] = parseVarValue(val);
-      return '';
-    })
-    .replace(/\{\{addvar::([^:}]+)::([^}]*)\}\}/gi, (_, key: string, delta: string) => {
-      const k = key.trim();
-      const cur = Number(vars[k] ?? 0) || 0;
-      const d = Number(delta.trim()) || 0;
-      vars[k] = cur + d;
-      return '';
-    })
-    .replace(/\{\{incvar::([^}]+)\}\}/gi, (_, key: string) => {
-      const k = key.trim();
-      const next = (Number(vars[k] ?? 0) || 0) + 1;
-      vars[k] = next;
-      return String(next);
-    })
-    .replace(/\{\{decvar::([^}]+)\}\}/gi, (_, key: string) => {
-      const k = key.trim();
-      const next = (Number(vars[k] ?? 0) || 0) - 1;
-      vars[k] = next;
+    // 变量宏按出现顺序单遍求值：`{{setvar::hp::10}}{{getvar::hp}}` 必须先写后读，
+    // 分多条 replace 串行处理会让 getvar 永远读到旧值（甚至空串）。
+    .replace(/\{\{(getvar|setvar|addvar|incvar|decvar)::([\s\S]*?)\}\}/gi, (_, op: string, body: string) => {
+      const kind = op.toLowerCase();
+      const sepIdx = body.indexOf('::');
+      const key = (sepIdx >= 0 ? body.slice(0, sepIdx) : body).trim();
+      if (!key) return '';
+      if (kind === 'getvar') {
+        const v = vars[key];
+        return v === undefined ? '' : String(v);
+      }
+      if (kind === 'setvar') {
+        vars[key] = parseVarValue(sepIdx >= 0 ? body.slice(sepIdx + 2) : '');
+        return '';
+      }
+      if (kind === 'addvar') {
+        const cur = Number(vars[key] ?? 0) || 0;
+        const delta = Number((sepIdx >= 0 ? body.slice(sepIdx + 2) : '').trim()) || 0;
+        vars[key] = cur + delta;
+        return '';
+      }
+      const next = (Number(vars[key] ?? 0) || 0) + (kind === 'incvar' ? 1 : -1);
+      vars[key] = next;
       return String(next);
     });
 }

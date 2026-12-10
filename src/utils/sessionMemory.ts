@@ -27,12 +27,15 @@ const SHARED_MAX_SESSIONS = 4;
 
 export function normalizeSummary(raw: Partial<SessionSummary> | null | undefined): SessionSummary | null {
   if (!raw || typeof raw.content !== 'string' || !raw.content.trim()) return null;
+  // 索引一律收敛为非负整数：负数或小数会让「待总结区间」算错，甚至把消息切反
+  const safeIndex = (value: unknown, fallback: number): number =>
+    Number.isInteger(value) && (value as number) >= 0 ? (value as number) : fallback;
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : `sum-${Date.now()}`,
     sessionId: raw.sessionId || '',
-    fromIndex: Number.isInteger(raw.fromIndex) ? raw.fromIndex! : 0,
-    toIndex: Number.isInteger(raw.toIndex) ? raw.toIndex! : raw.messageCount || 0,
-    messageCount: Number.isInteger(raw.messageCount) ? raw.messageCount! : raw.toIndex || 0,
+    fromIndex: safeIndex(raw.fromIndex, 0),
+    toIndex: safeIndex(raw.toIndex, safeIndex(raw.messageCount, 0)),
+    messageCount: safeIndex(raw.messageCount, safeIndex(raw.toIndex, 0)),
     content: raw.content.trim(),
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     source: raw.source === 'manual' ? 'manual' : 'auto',

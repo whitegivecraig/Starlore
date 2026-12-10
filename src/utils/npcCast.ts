@@ -187,16 +187,23 @@ export function parsePlaceMarkers(text: string): ParsedPlace[] {
   let m: RegExpExecArray | null;
   while ((m = PLACE_MARKER.exec(normalized)) !== null) {
     const tag = (m[1] || '').trim();
-    const parts = (m[2] || '')
+    // 去掉正文开头的冒号：`【新地点：】` 会被正则把冒号当正文吞进来，
+    // 不剥掉就会登记出一个名字叫「：」的垃圾地点。
+    const body = (m[2] || '').replace(/^[\s:：]+/, '');
+    const rawParts = body
       .split(/[|｜]/)
-      .map((s) => s.replace(/^[\s·•\-—、]+|[\s·•\-—]+$/g, '').trim())
-      .filter(Boolean);
-    const name = parts[0]?.replace(/[（(][^）)]*[）)]$/, '').trim();
-    if (!name || name.length > 20 || seen.has(name)) continue;
+      .map((s) => s.replace(/^[\s·•\-—、]+|[\s·•\-—]+$/g, '').trim());
+    // 首字段为空说明标记本身没写名字（如 `【新地点：|描述】`），直接丢弃，
+    // 不能 filter(Boolean) 后再取首项，否则描述会被错当成名字。
+    const rawName = rawParts[0] ?? '';
+    if (!rawName) continue;
+    const parts = rawParts.slice(1).filter(Boolean);
+    const name = rawName.replace(/[（(][^）)]*[）)]$/, '').trim();
+    if (!name || name.length > 20 || /^[：:|\s]+$/.test(name) || seen.has(name)) continue;
     seen.add(name);
 
     let category = categoryFromTag(tag);
-    let rest = parts.slice(1);
+    let rest = parts;
     if (rest[0] && LORE_CATEGORY_RE.test(rest[0])) {
       category = rest[0];
       rest = rest.slice(1);
