@@ -30,6 +30,7 @@ import {
 import { SetupWizard } from './SetupWizard.tsx';
 import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
+import { ApiProfileBar } from './ApiProfileBar.tsx';
 
 const API_PRESETS: Array<{
   label: string;
@@ -61,10 +62,17 @@ export const ApiPanel: React.FC = () => {
     balance: storedBalance,
     setBalance,
     updateApiConfig,
+    createApiProfile,
+    selectApiProfile,
+    renameCurrentApiProfile,
+    removeApiProfile,
   } = useAppStore();
-  const [models, setModels] = useState<string[]>([]);
+  const [modelState, setModelState] = useState<{ baseUrl: string; list: string[] }>({
+    baseUrl: '',
+    list: [],
+  });
   const [loadingModels, setLoadingModels] = useState(false);
-  const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [statusState, setStatusState] = useState<{ baseUrl: string; text: string } | null>(null);
   const [errState, setErrState] = useState<{
     baseUrl: string;
     message: string;
@@ -75,6 +83,11 @@ export const ApiPanel: React.FC = () => {
   const [wizardOpen, setWizardOpen] = useState(
     () => !apiConfig.apiKey.trim() && !isLocalBaseUrl(apiConfig.baseUrl)
   );
+
+  // 模型列表与状态提示按接口地址归属：切换配置档后旧接口的列表不会串到新接口
+  const models = modelState.baseUrl === apiConfig.baseUrl ? modelState.list : [];
+  const statusMsg =
+    statusState && statusState.baseUrl === apiConfig.baseUrl ? statusState.text : null;
 
   // 余额只对查询时的那个接口有效，切换接口后不再展示
   const balance =
@@ -97,27 +110,30 @@ export const ApiPanel: React.FC = () => {
   };
 
   const handleFetchModels = async () => {
+    const baseUrl = apiConfig.baseUrl;
     setLoadingModels(true);
-    setStatusMsg(null);
+    setStatusState(null);
     try {
       const list = await fetchAvailableModels(
-        apiConfig.baseUrl,
+        baseUrl,
         apiConfig.apiKey,
         apiConfig.proxyUrl,
         apiConfig.proxyToken
       );
-      setModels(list);
+      setModelState({ baseUrl, list });
       if (!apiConfig.model.trim() && list.length > 0) {
         const picked = list.find((id) => /qwen/i.test(id)) ?? list[0];
         updateApiConfig({ model: picked });
-        setStatusMsg(`已连接，自动选用「${picked}」`);
+        setStatusState({ baseUrl, text: `已连接，自动选用「${picked}」` });
         return;
       }
-      setStatusMsg(
-        list.length > 0 ? `成功获取 ${list.length} 个可用模型` : '接口连接成功，但未返回模型列表'
-      );
+      setStatusState({
+        baseUrl,
+        text:
+          list.length > 0 ? `成功获取 ${list.length} 个可用模型` : '接口连接成功，但未返回模型列表',
+      });
     } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : '拉取模型失败');
+      setStatusState({ baseUrl, text: err instanceof Error ? err.message : '拉取模型失败' });
     } finally {
       setLoadingModels(false);
     }
@@ -129,7 +145,7 @@ export const ApiPanel: React.FC = () => {
         <SetupWizard
           onApply={(patch, message) => {
             updateApiConfig(patch);
-            setStatusMsg(message);
+            setStatusState({ baseUrl: patch.baseUrl ?? apiConfig.baseUrl, text: message });
             setErrState(null);
             setWizardOpen(false);
           }}
@@ -152,6 +168,14 @@ export const ApiPanel: React.FC = () => {
           ) : undefined
         }
       >
+        <ApiProfileBar
+          config={apiConfig}
+          onSwitch={selectApiProfile}
+          onCreate={createApiProfile}
+          onRename={renameCurrentApiProfile}
+          onDelete={removeApiProfile}
+        />
+
         <div>
           <span className="mb-1.5 block text-[11px] text-fg-muted">常用接口快速填入</span>
           <div className="flex flex-wrap gap-1.5">

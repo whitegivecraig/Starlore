@@ -13,6 +13,7 @@ import type {
   SessionSummary,
   UserPersona,
 } from '../types/index.ts';
+import { ensureApiProfiles } from '../utils/apiProfiles.ts';
 import { uid } from '../utils/id.ts';
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
 import { normalizeSummary } from '../utils/sessionMemory.ts';
@@ -121,10 +122,10 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     parsed.activeSessionId && sessions.some((s) => s.id === parsed.activeSessionId)
       ? parsed.activeSessionId
       : sessions[0].id;
-  const apiConfig: ApiConfig = {
+  const apiConfig: ApiConfig = ensureApiProfiles({
     ...DEFAULT_API_CONFIG,
     ...(parsed.apiConfig || {}),
-  };
+  });
   // 旧版默认值是 OpenAI 且用户从没填过 key，说明没真正配置过：
   // 跟随新版默认值切到本地服务（LM Studio），免得用户以为还是演示模式
   if (

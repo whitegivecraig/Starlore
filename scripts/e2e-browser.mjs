@@ -9,6 +9,7 @@
  *   4. AI 管家一句话离线改配置（切换浅色主题 + 开启自动朗读）并预览应用
  *   5. 刷新页面验证持久化（主题、新建存档、导入的世界书均留存）
  *   6. 打开上下文透视台验证「花费估算与省流诊断」渲染无报错
+ *   7. 接口配置档：另存多档 → 切换互不污染 → 刷新后仍在
  *
  * 用法：
  *   npm run build && npm run test:e2e
@@ -281,7 +282,7 @@ try {
     `return document.querySelector('#root')?.children.length > 0 && !!document.querySelector('button[aria-label*="AI 管家"]');`,
     'app initial mount'
   );
-  console.log('[e2e] 1/6 首屏挂载正常');
+  console.log('[e2e] 1/7 首屏挂载正常');
 
   // 2. 新建会话
   await cdp.eval(`(() => {
@@ -298,7 +299,7 @@ try {
   );
   assert(createdSessionTitle === true, 'failed to create new session');
   await sleep(250);
-  console.log('[e2e] 2/6 新建剧情存档成功');
+  console.log('[e2e] 2/7 新建剧情存档成功');
 
   // 3. 导入世界书 JSON（真实 <input type="file"> 上传）
   const clickedWb = await cdp.eval(`(() => {
@@ -331,7 +332,7 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(200);
-  console.log('[e2e] 3/6 导入世界书 JSON 成功');
+  console.log('[e2e] 3/7 导入世界书 JSON 成功');
 
   // 4. AI 管家一句话改配置 + 应用
   await cdp.eval(`(() => {
@@ -364,7 +365,7 @@ try {
     'light theme applied'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
-  console.log('[e2e] 4/6 AI 管家离线解析并应用浅色主题成功');
+  console.log('[e2e] 4/7 AI 管家离线解析并应用浅色主题成功');
 
   // 5. 刷新验证持久化
   await cdp.call('Page.reload', { ignoreCache: false });
@@ -384,7 +385,7 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(150);
-  console.log('[e2e] 5/6 刷新页面持久化验证通过');
+  console.log('[e2e] 5/7 刷新页面持久化验证通过');
 
   // 6. 上下文透视台（花费诊断台）检查
   await cdp.eval(`(() => {
@@ -397,7 +398,95 @@ try {
     'context inspector cost diagnostics'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭上下文透视"]')?.click()`);
-  console.log('[e2e] 6/6 上下文透视与花费诊断台渲染通过');
+  console.log('[e2e] 6/7 上下文透视与花费诊断台渲染通过');
+
+  // 7. 接口配置档：另存一档 → 改模型 → 切回验证各档互不污染 → 刷新持久化
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('接口配置档') && !!document.querySelector('select[aria-label="切换接口配置档"]');`,
+    'api profile bar'
+  );
+  // 用真实接口地址与 Key 建立基线，避免本地模型自动识别改写模型名
+  await cdp.eval(`(() => {
+    const set = (el, value) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, value);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    set(document.querySelector('input[type="url"]'), 'https://api.deepseek.com/v1');
+    set(document.querySelector('input[type="password"]'), 'sk-e2e-a');
+    set(document.querySelector('input[placeholder^="留空会自动识别"]'), 'deepseek-chat');
+  })()`);
+  await sleep(250);
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('另存为新档'));
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('input[aria-label="新档位名称"]');`,
+    'new profile name input'
+  );
+  await cdp.eval(`(() => {
+    const inp = document.querySelector('input[aria-label="新档位名称"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, 'E2E第二档');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+    document.querySelector('button[aria-label="保存"]')?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.querySelector('select[aria-label="切换接口配置档"]')?.options.length === 2;`,
+    'second api profile created'
+  );
+  await cdp.eval(`(() => {
+    const inp = document.querySelector('input[placeholder^="留空会自动识别"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, 'e2e-second-model');
+    inp.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await sleep(200);
+  await cdp.eval(`(() => {
+    const sel = document.querySelector('select[aria-label="切换接口配置档"]');
+    sel.value = sel.options[0].value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.querySelector('input[placeholder^="留空会自动识别"]')?.value === 'deepseek-chat';`,
+    'switch back restores first profile model'
+  );
+  await cdp.eval(`(() => {
+    const sel = document.querySelector('select[aria-label="切换接口配置档"]');
+    sel.value = sel.options[1].value;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.querySelector('input[placeholder^="留空会自动识别"]')?.value === 'e2e-second-model';`,
+    'switch forward restores second profile model'
+  );
+  // 状态落盘有 600ms 防抖，等写完再刷新
+  await sleep(900);
+  await cdp.call('Page.reload', { ignoreCache: false });
+  await waitForExpr(
+    cdp,
+    `return document.querySelector('#root')?.children.length > 0;`,
+    'app remount after profile reload'
+  );
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `const sel = document.querySelector('select[aria-label="切换接口配置档"]');
+     return sel?.options.length === 2 && document.querySelector('input[placeholder^="留空会自动识别"]')?.value === 'e2e-second-model';`,
+    'api profiles persisted after reload'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  console.log('[e2e] 7/7 接口配置档创建/切换/持久化通过');
 
   assert(
     cdp.pageErrors.length === 0,

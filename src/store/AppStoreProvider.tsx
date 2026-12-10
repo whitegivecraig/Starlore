@@ -14,6 +14,14 @@ import type {
   Worldbook,
 } from '../types/index.ts';
 import type { BalanceResult } from '../utils/balanceClient.ts';
+import {
+  deleteApiProfile,
+  ensureApiProfiles,
+  mirrorActiveProfile,
+  renameApiProfile,
+  saveApiProfile,
+  switchApiProfile,
+} from '../utils/apiProfiles.ts';
 // 只取类型：运行时实现已改为按需 import，避免 syncBundle 进首屏主包
 import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
 import type { SyncDelta } from '../utils/syncDelta.ts';
@@ -104,7 +112,7 @@ function defaultState(): PersistedState {
     sessions: [firstSession],
     summaries: [],
     activeSessionId: firstSession.id,
-    apiConfig: DEFAULT_API_CONFIG,
+    apiConfig: ensureApiProfiles(DEFAULT_API_CONFIG),
     mediaConfig: DEFAULT_MEDIA_CONFIG,
     balance: null,
     textRules: [],
@@ -751,7 +759,36 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // ── Config & Sync ──────────────────────────────────────
   const updateApiConfig = useCallback(
     (patch: Partial<ApiConfig>) =>
-      commitState((prev) => ({ ...prev, apiConfig: { ...prev.apiConfig, ...patch } })),
+      commitState((prev) => {
+        const next = { ...prev.apiConfig, ...patch };
+        // 专门的档位管理 action 不走镜像，避免把档位列表当成当前档位的字段写回去
+        const isProfilePatch = 'profiles' in patch || 'activeProfileId' in patch;
+        return { ...prev, apiConfig: isProfilePatch ? next : mirrorActiveProfile(next) };
+      }),
+    [commitState]
+  );
+
+  const createApiProfile = useCallback(
+    (name?: string) =>
+      commitState((prev) => ({ ...prev, apiConfig: saveApiProfile(prev.apiConfig, name) })),
+    [commitState]
+  );
+
+  const selectApiProfile = useCallback(
+    (id: string) =>
+      commitState((prev) => ({ ...prev, apiConfig: switchApiProfile(prev.apiConfig, id) })),
+    [commitState]
+  );
+
+  const renameCurrentApiProfile = useCallback(
+    (id: string, name: string) =>
+      commitState((prev) => ({ ...prev, apiConfig: renameApiProfile(prev.apiConfig, id, name) })),
+    [commitState]
+  );
+
+  const removeApiProfile = useCallback(
+    (id: string) =>
+      commitState((prev) => ({ ...prev, apiConfig: deleteApiProfile(prev.apiConfig, id) })),
     [commitState]
   );
 
@@ -906,6 +943,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       upsertPersona,
       deletePersona,
       updateApiConfig,
+      createApiProfile,
+      selectApiProfile,
+      renameCurrentApiProfile,
+      removeApiProfile,
       setTextRules,
       updateMediaConfig,
       setBalance,
@@ -961,6 +1002,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       upsertPersona,
       deletePersona,
       updateApiConfig,
+      createApiProfile,
+      selectApiProfile,
+      renameCurrentApiProfile,
+      removeApiProfile,
       setTextRules,
       updateMediaConfig,
       setBalance,

@@ -163,6 +163,12 @@ export interface AppStoreContextValue extends PersistedState {
   upsertPersona: (persona: UserPersona) => void;
   deletePersona: (personaId: string) => void;
   updateApiConfig: (patch: Partial<ApiConfig>) => void;
+  /** 把当前接口参数另存为一档（可同时保留多个 DeepSeek / OpenAI 中转） */
+  createApiProfile: (name?: string) => void;
+  /** 切换到指定配置档：自动保存当前编辑，并整组载入目标档位 */
+  selectApiProfile: (id: string) => void;
+  renameCurrentApiProfile: (id: string, name: string) => void;
+  removeApiProfile: (id: string) => void;
   /** 整体替换正文规则列表（面板里增删改后统一提交） */
   setTextRules: (rules: TextRule[]) => void;
   upsertExtension: (ext: StarloreExtension) => void;

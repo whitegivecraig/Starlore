@@ -1,6 +1,7 @@
 import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG, PRESET_PERSONAS } from '../data/presets.ts';
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { ChatSession, SessionSummary } from '../types/index.ts';
+import { ensureApiProfiles } from './apiProfiles.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { aeadOpen, aeadSeal } from './chacha.ts';
@@ -89,7 +90,7 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
           .filter((s): s is SessionSummary => !!s)
       : [],
     activeSessionId: raw.activeSessionId || raw.sessions[0].id,
-    apiConfig: { ...DEFAULT_API_CONFIG, ...(raw.apiConfig || {}) },
+    apiConfig: ensureApiProfiles({ ...DEFAULT_API_CONFIG, ...(raw.apiConfig || {}) }),
     mediaConfig: {
       image: { ...DEFAULT_MEDIA_CONFIG.image, ...(raw.mediaConfig?.image || {}) },
       voice: { ...DEFAULT_MEDIA_CONFIG.voice, ...(raw.mediaConfig?.voice || {}) },

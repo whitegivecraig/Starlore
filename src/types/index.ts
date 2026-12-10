@@ -346,6 +346,25 @@ export interface ApiConfig {
   /** [实验性] 世界书 Token 预算（仅开启 experimentalTokenBudget 时生效，默认 1800，0 表示不限制） */
   worldbookTokenBudget?: number;
   systemDirective: string;
+  /**
+   * 已保存的接口配置档：可同时保留多个 DeepSeek / OpenAI 兼容接口（不同 Key、不同中转），
+   * 顶层字段始终是当前生效档位的镜像，运行时代码无需改动。
+   */
+  profiles?: ApiProfile[];
+  /** 当前生效的配置档 ID；为空时按第一档处理 */
+  activeProfileId?: string;
+}
+
+/** 单个接口配置档的字段（不含 profiles / activeProfileId，避免自嵌套） */
+export type ApiConnection = Omit<ApiConfig, 'profiles' | 'activeProfileId'>;
+
+/** 一个可命名的接口配置档，密钥同样只保存在本机 */
+export interface ApiProfile {
+  id: string;
+  name: string;
+  config: ApiConnection;
+  createdAt?: number;
+  updatedAt?: number;
 }
 
 /** 生图接口配置（OpenAI 兼容的 /images/generations） */
