@@ -16,7 +16,7 @@ import type {
 import { ensureApiProfiles } from '../utils/apiProfiles.ts';
 import { uid } from '../utils/id.ts';
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
-import { normalizeSummary } from '../utils/sessionMemory.ts';
+import { normalizeSummary, resolveSummaryCharLimit } from '../utils/sessionMemory.ts';
 import type { PersistedState } from './useAppStore.ts';
 
 export function numOrNow(value: number | undefined, fallback: number): number {
@@ -129,6 +129,8 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     ...DEFAULT_API_CONFIG,
     ...(parsed.apiConfig || {}),
   });
+  // 摘要字数上限收敛到合法区间：脏数据或旧版本缺省都回落到默认值
+  apiConfig.summaryCharLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
   // 旧版默认值是 OpenAI 且用户从没填过 key，说明没真正配置过：
   // 跟随新版默认值切到本地服务（LM Studio），免得用户以为还是演示模式
   if (

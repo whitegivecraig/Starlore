@@ -103,30 +103,36 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       const controller = new AbortController();
       controllerRef.current = controller;
       try {
-        const content = await summarizeSession({
+        const draft = await summarizeSession({
           apiConfig: s.apiConfig,
           session,
           character: main,
           cast,
           previousSummary: stats.latest,
           messages: stats.messages,
+          fromIndex: stats.firstIndex,
           signal: controller.signal,
         });
         if (controller.signal.aborted || latest.current.activeSession.id !== session.id) return;
         s.addSummary({
           sessionId: session.id,
-          fromIndex: stats.fromIndex,
-          toIndex: stats.toIndex,
-          messageCount: stats.toIndex,
-          content,
+          fromIndex: draft.fromIndex,
+          toIndex: draft.toIndex,
+          messageCount: draft.toIndex,
+          content: draft.content,
           source: 'auto',
           shareable: true,
         });
         failure.current = null;
-        setNoticeState({
-          sessionId: session.id,
-          text: `已自动总结最近 ${stats.count} 条新剧情，长期记忆已更新`,
-        });
+        // 增量水位：这一轮只覆盖了预算内的部分，剩下的下一轮接着推进
+        const remaining = session.messages
+          .slice(draft.toIndex)
+          .filter((m) => m.content.trim()).length;
+        const progress =
+          `已自动总结 ${draft.covered} 条新剧情` +
+          (remaining > 0 ? `，还有 ${remaining} 条待总结` : '') +
+          (draft.truncated ? '（模型长度上限内已尽量精简，可在设置里手动补全）' : '，长期记忆已更新');
+        setNoticeState({ sessionId: session.id, text: progress });
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           failure.current = { sessionId: session.id, at: Date.now() };

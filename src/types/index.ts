@@ -317,6 +317,8 @@ export interface ApiConfig {
   autoSummary?: boolean;
   /** 距上次总结累积多少条新消息就自动总结（默认 30） */
   autoSummaryMessages?: number;
+  /** 单份长期摘要的字数上限（默认 3000，可调 1200~6000）：调大记得更细，但每次生成都会多带 Token */
+  summaryCharLimit?: number;
   /** 自定义余额查询接口（留空则按厂商自动识别） */
   balanceUrl?: string;
   /** 多端同步中转服务地址（Cloudflare Worker 等，留空使用离线压缩码或提示配置） */

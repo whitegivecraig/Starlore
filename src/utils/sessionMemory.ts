@@ -8,6 +8,7 @@ import type {
   Worldbook,
 } from '../types/index.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
+import type { requestChatCompletion } from './llmClient.ts';
 import { stripNpcMarkers } from './npcCast.ts';
 import { stripPlotProgress } from './plotPlan.ts';
 import { stripSpeakerMarker } from './speakerMarker.ts';
@@ -20,10 +21,213 @@ import { stripSpeakerMarker } from './speakerMarker.ts';
  */
 
 const DIALOGUE_CHAR_BUDGET = 9000;
+/** 单条消息进摘要提示词的字数上限，超出只取开头（避免一条长文吃光整批预算） */
+const MESSAGE_CHAR_LIMIT = 500;
 const SUMMARY_CHAR_LIMIT = 3000;
+/** 用户可调的摘要字数上限：太小记不住细节，太大每次生成都要多带 Token */
+export const SUMMARY_CHAR_LIMIT_MIN = 1200;
+export const SUMMARY_CHAR_LIMIT_MAX = 6000;
+
+/** 把用户设置的字数上限收敛到合法区间（缺省或脏数据一律回落到 3000） */
+export function resolveSummaryCharLimit(value?: number | null): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) {
+    return SUMMARY_CHAR_LIMIT;
+  }
+  return Math.min(SUMMARY_CHAR_LIMIT_MAX, Math.max(SUMMARY_CHAR_LIMIT_MIN, Math.round(value)));
+}
 const SHARED_SUMMARY_LIMIT = 900;
 const SHARED_TOTAL_BUDGET = 2600;
 const SHARED_MAX_SESSIONS = 4;
+/** 摘要请求的输出预算：旧摘要要整段保留，预算必须随它一起长 */
+const SUMMARY_MIN_TOKENS = 2600;
+/** 多数兼容接口（GLM / Qwen 等）单次输出上限在 4096，超过会直接 400 */
+const SUMMARY_MAX_TOKENS = 4096;
+
+/**
+ * 计算本次总结的 max_tokens。
+ * 固定 1400 时，第二轮起「旧摘要 + 新剧情」必然写不完，输出会被 length 掐断；
+ * 这里按摘要字数上限与旧摘要长度给足空间，并留出重试扩容的余量。
+ */
+export function summaryTokenBudget(
+  previousSummary?: string | null,
+  charLimit = SUMMARY_CHAR_LIMIT
+): number {
+  const limit = resolveSummaryCharLimit(charLimit);
+  const prevChars = previousSummary?.length ?? 0;
+  const needed = Math.ceil(limit * 0.9) + Math.ceil(prevChars * 0.25);
+  return Math.min(SUMMARY_MAX_TOKENS, Math.max(SUMMARY_MIN_TOKENS, needed));
+}
+
+/**
+ * 按行边界裁剪摘要，避免 slice 把句子/标题劈成两半。
+ * 硬切最常丢掉的正是最后一段【世界变化】，这里至少保证切在完整的一行之后。
+ */
+export function clipSummaryText(text: string, limit = SUMMARY_CHAR_LIMIT): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= limit) return trimmed;
+  const head = trimmed.slice(0, Math.max(0, limit - 1));
+  const floor = limit * 0.5;
+  const newlineCut = Math.max(head.lastIndexOf('\n\n'), head.lastIndexOf('\n'));
+  const sentenceCut = Math.max(
+    head.lastIndexOf('。'),
+    head.lastIndexOf('！'),
+    head.lastIndexOf('？')
+  );
+  let kept: string;
+  if (newlineCut > floor) kept = head.slice(0, newlineCut);
+  // 没有换行可退时退到句号边界，别把一句话劈开
+  else if (sentenceCut > floor) kept = head.slice(0, sentenceCut + 1);
+  else kept = head;
+  const body = kept.trimEnd() || head.trimEnd();
+  return `${body}…`;
+}
+
+/** 去掉末尾没写完的半句话（模型被 length 截断时最后一行往往只有半截） */
+function trimTrailingFragment(text: string): string {
+  const trimmed = text.trimEnd();
+  if (!trimmed) return '';
+  if (/[。！？…”』」）)\n]$/.test(trimmed)) return trimmed;
+  const idx = Math.max(
+    trimmed.lastIndexOf('。'),
+    trimmed.lastIndexOf('！'),
+    trimmed.lastIndexOf('？'),
+    trimmed.lastIndexOf('…'),
+    trimmed.lastIndexOf('\n')
+  );
+  return idx >= 0 ? trimmed.slice(0, idx + 1) : '';
+}
+
+/** 被截断时丢掉残缺的末段，而不是把半句话写进长期记忆 */
+function dropIncompleteTail(parts: string[]): string[] {
+  if (parts.length === 0) return parts;
+  const last = parts[parts.length - 1];
+  const newlineAt = last.lastIndexOf('\n');
+  const head = newlineAt >= 0 ? last.slice(0, newlineAt + 1) : '';
+  const body = trimTrailingFragment(last.slice(newlineAt + 1));
+  if (!body.trim()) return parts.slice(0, -1);
+  return [...parts.slice(0, -1), `${head}${body}`];
+}
+
+function partTitle(part: string): string {
+  return part.match(/^【([^】]+)】/)?.[1] ?? '';
+}
+
+function partBody(part: string): string {
+  const at = part.indexOf('\n');
+  return (at >= 0 ? part.slice(at + 1) : '').trim();
+}
+
+/** 把一段正文裁到 cap 以内，尽量切在换行或句号上，绝不劈开半句话 */
+function clipSentence(text: string, cap: number): string {
+  const body = text.trim();
+  if (body.length <= cap) return body;
+  const head = body.slice(0, Math.max(0, cap - 1));
+  const floor = cap * 0.4;
+  const newlineCut = Math.max(head.lastIndexOf('\n\n'), head.lastIndexOf('\n'));
+  const sentenceCut = Math.max(
+    head.lastIndexOf('。'),
+    head.lastIndexOf('！'),
+    head.lastIndexOf('？')
+  );
+  let kept = head;
+  if (newlineCut > floor) kept = head.slice(0, newlineCut);
+  else if (sentenceCut > floor) kept = head.slice(0, sentenceCut + 1);
+  const out = kept.trimEnd() || head.trimEnd();
+  return `${out}…`;
+}
+
+/**
+ * 把解析出的五段装配成最终摘要：超长时**按比例分配每段预算**后各自裁剪，
+ * 而不是从头硬切——硬切会整段丢掉【世界变化】，且每次丢多少全看切点落在哪。
+ * 这样五段标题永远齐全，长度也稳定在预算附近。
+ */
+export function fitSummarySections(parts: string[], charLimit = SUMMARY_CHAR_LIMIT): string {
+  const limit = resolveSummaryCharLimit(charLimit);
+  const ordered = SECTIONS.map((s) => parts.find((p) => partTitle(p) === s)).filter(
+    (p): p is string => !!p
+  );
+  const extras = parts.filter((p) => !(SECTIONS as readonly string[]).includes(partTitle(p)));
+  const all = [...ordered, ...extras];
+  if (all.length === 0) return '';
+  const joined = all.join('\n\n');
+  if (joined.length <= limit) return joined;
+
+  const overhead =
+    all.reduce((sum, p) => sum + partTitle(p).length + 2, 0) + 2 * (all.length - 1);
+  const budget = Math.max(200, limit - overhead);
+  const bodies = all.map(partBody);
+  const totalBody = bodies.reduce((sum, b) => sum + b.length, 0) || 1;
+  // 按各段实际长度占比分配，短段不浪费、长段不会被整段砍掉
+  const caps = bodies.map((b) => Math.floor((b.length / totalBody) * budget));
+  // 极短的段给个保底，差额从最长的那段里扣回来，总长仍不超预算
+  const MIN_SECTION = 60;
+  for (let i = 0; i < caps.length; i += 1) {
+    if (bodies[i].length <= caps[i] || caps[i] >= MIN_SECTION) continue;
+    const need = Math.min(MIN_SECTION, bodies[i].length) - caps[i];
+    const donor = caps.indexOf(Math.max(...caps));
+    if (donor !== i && caps[donor] - need >= MIN_SECTION) {
+      caps[donor] -= need;
+      caps[i] += need;
+    }
+  }
+  return all
+    .map((p, i) => `【${partTitle(p)}】\n${clipSentence(bodies[i], caps[i])}`)
+    .join('\n\n');
+}
+
+/** 合并补写回来的段落：同标题替换，新标题追加，最后按五段顺序排好 */
+function mergeSummaryParts(base: string[], extra: string[]): string[] {
+  const map = new Map<string, string>();
+  for (const part of [...base, ...extra]) {
+    const title = partTitle(part);
+    if (!title) continue;
+    const body = partBody(part);
+    if (!body) continue;
+    const prev = map.get(title);
+    if (!prev) map.set(title, body);
+    // 模型偶尔会把已经写好的段再抄一遍，别把正文重复塞进记忆
+    else if (!prev.includes(body)) map.set(title, `${prev}\n${body}`);
+  }
+  const merged = [...map.entries()].map(([title, body]) => `【${title}】\n${body}`);
+  return merged.sort((a, b) => {
+    const ia = SECTIONS.indexOf(partTitle(a) as SummarySection);
+    const ib = SECTIONS.indexOf(partTitle(b) as SummarySection);
+    return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+  });
+}
+
+/** 宽松解析：截断时丢掉残缺末段，但不因段数不足直接报错（留给补写） */
+function parseSummaryParts(raw: string, truncated = false): string[] {
+  let parts = sectionsFromJson(raw, 0) ?? parseTextSections(raw, 0);
+  if (truncated) parts = dropIncompleteTail(parts);
+  return parts;
+}
+
+/** 还差哪几段（按五段固定顺序） */
+function missingSections(parts: string[]): SummarySection[] {
+  const have = new Set(parts.map(partTitle));
+  return SECTIONS.filter((s) => !have.has(s));
+}
+
+/** 补写请求：把已写好的段落和新剧情一起给它，只让它补缺失的段 */
+function buildCompletionPrompt(
+  parts: string[],
+  dialogue: string,
+  missing: SummarySection[]
+): string {
+  return [
+    '【已写好的摘要（不要重复这些段）】',
+    parts.length > 0 ? parts.join('\n\n') : '（还没有任何段落）',
+    '',
+    '【本次新剧情】',
+    dialogue,
+    '',
+    `上一次输出被长度上限截断，现在只补写这些缺失的段：${missing
+      .map((m) => `【${m}】`)
+      .join('')}`,
+    '每段 2–4 条短句，只输出这些段，不要输出其他标题、解释或代码块。',
+  ].join('\n');
+}
 
 export function normalizeSummary(raw: Partial<SessionSummary> | null | undefined): SessionSummary | null {
   if (!raw || typeof raw.content !== 'string' || !raw.content.trim()) return null;
@@ -63,10 +267,14 @@ export function pendingSummaryStats(session: ChatSession, summaries: SessionSumm
     Math.max(latest?.toIndex ?? 1, 1),
     session.messages.length
   );
-  const messages = session.messages.slice(fromIndex).filter((m) => m.content.trim());
+  const slice = session.messages.slice(fromIndex);
+  // 开头的空消息会被过滤掉，记录真正第一条有正文的位置，水位才不会算偏
+  const firstOffset = slice.findIndex((m) => m.content.trim());
+  const messages = slice.filter((m) => m.content.trim());
   return {
     latest,
     fromIndex,
+    firstIndex: fromIndex + (firstOffset >= 0 ? firstOffset : 0),
     toIndex: session.messages.length,
     messages,
     count: messages.length,
@@ -77,27 +285,40 @@ function oneLine(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-/** 把要总结的剧情压到预算内，保留最近的消息 */
-function formatMessages(messages: ChatMessage[]): string {
+/**
+ * 把要总结的剧情压到预算内：从**最旧**的一条开始按时间顺序喂给模型，
+ * 并回传真正覆盖到的条数（consumed）。
+ *
+ * 旧实现从最新往回取、把整段区间都标记成已总结——批里超预算的早期消息
+ * 会永久丢失。现在只推进到喂进去的位置，剩下的留给下一轮增量继续。
+ */
+function formatMessages(messages: ChatMessage[]): { text: string; consumed: number } {
   const lines: string[] = [];
   let used = 0;
-  for (const msg of [...messages].reverse()) {
+  let consumed = 0;
+  for (let i = 0; i < messages.length; i += 1) {
+    const msg = messages[i];
     const clean = oneLine(
       stripPlotProgress(stripNpcMarkers(stripSpeakerMarker(msg.content, true).clean, true))
     );
-    if (!clean || clean === '...') continue;
+    // 空消息 / 纯省略号没有信息量，但水位照样推进，免得卡住后面的剧情
+    if (!clean || clean === '...') {
+      consumed = i + 1;
+      continue;
+    }
     const who =
       msg.kind === 'directive'
         ? '旁白指令'
         : msg.role === 'user'
           ? `用户·${msg.personaName || '我'}`
           : `剧情·${msg.speakerName || '角色'}`;
-    const line = `[${who}] ${clean.slice(0, 500)}`;
-    if (used + line.length > DIALOGUE_CHAR_BUDGET) break;
-    lines.unshift(line);
-    used += line.length;
+    const line = `[${who}] ${clean.slice(0, MESSAGE_CHAR_LIMIT)}`;
+    if (lines.length > 0 && used + line.length > DIALOGUE_CHAR_BUDGET) break;
+    lines.push(line);
+    used += line.length + 1;
+    consumed = i + 1;
   }
-  return lines.join('\n');
+  return { text: lines.join('\n'), consumed };
 }
 
 const SECTIONS = ['角色与人设锚点', '关系现状', '关键事件', '未解决悬念', '世界变化'] as const;
@@ -265,7 +486,9 @@ function sectionsFromJson(raw: string, depth: number): string[] | null {
   return bucket.size > 0 ? toParts() : null;
 }
 
-const SYSTEM_PROMPT = `你是长篇角色扮演的「记忆管理员」。你会收到一份旧摘要和之后的新剧情，请把它们合并成一份能长期保真的摘要。
+function buildSummarySystemPrompt(charLimit: number): string {
+  const target = Math.max(600, Math.round(charLimit * 0.66));
+  return `你是长篇角色扮演的「记忆管理员」。你会收到一份旧摘要和之后的新剧情，请把它们合并成一份能长期保真的摘要。
 【输出格式】只用中文，严格按下面五个标题分段输出，不输出解释、代码块或多余标题：
 【角色与人设锚点】
 【关系现状】
@@ -279,22 +502,37 @@ const SYSTEM_PROMPT = `你是长篇角色扮演的「记忆管理员」。你会
 - 未解决悬念：仍未揭开的谜团、尚未兑现的约定、正在进行的行动。
 - 世界变化：世界、势力、地点的状态变化。没有变化就写「无重要变化」。
 - 旧摘要里的信息必须保留，除非新剧情明确推翻；新剧情里的新事实要补进去。
+- 全文控制在 ${target} 字以内（五段合计），每段 3–6 条短句：宁可精炼，也不要写到一半被长度上限截断。
 - 不要写「后来」「之后」这类旁白，不要写你正在做什么。`;
+}
+
+/** 首次输出被 length 截断后的重试补充要求：强制压短，确保五段齐全 */
+function buildCompactHint(charLimit: number): string {
+  const target = Math.max(400, Math.round(charLimit * 0.4));
+  return `
+
+【重要补充】上一次输出还没写完就被模型长度上限截断了。这次请大幅压缩：每段 2–4 条短句、全文 ${target} 字以内，五个标题必须全部出现，尤其不能漏掉【世界变化】。宁可少写细节，也不要再次截断。`;
+}
 
 /**
  * 解析模型摘要输出：优先 JSON（含 code fence 包裹），其次宽松五段式文本。
  * 兼容 **【关键事件】** / ## 关键事件 / [关键事件] 等标题变体。
  * 少于 3 段时抛错，并带上原始输出片段便于定位模型到底返回了什么。
+ * truncated 为 true 时说明本次输出被 max_tokens 掐断，会丢掉残缺末段再解析。
  */
-export function parseSessionSummary(raw: string): string {
-  const parts = sectionsFromJson(raw, 0) ?? parseTextSections(raw, 0);
+export function parseSessionSummary(
+  raw: string,
+  truncated = false,
+  charLimit = SUMMARY_CHAR_LIMIT
+): string {
+  const parts = parseSummaryParts(raw, truncated);
   if (parts.length < 3) {
     const preview = raw.replace(/\s+/g, ' ').trim().slice(0, 300) || '（空输出）';
     throw new Error(
       `模型没有按摘要格式返回，本次总结已跳过（旧记忆未改动）。原始输出：${preview}`
     );
   }
-  return parts.join('\n\n').slice(0, SUMMARY_CHAR_LIMIT);
+  return fitSummarySections(parts, charLimit);
 }
 
 export interface SummarizeParams {
@@ -304,7 +542,22 @@ export interface SummarizeParams {
   cast?: Character[];
   previousSummary?: SessionSummary | null;
   messages: ChatMessage[];
+  /** messages[0] 在存档 messages 里的绝对下标（默认 0），用于回传本次覆盖到的区间 */
+  fromIndex?: number;
   signal?: AbortSignal;
+  /** 测试注入用：替换底层非流式请求 */
+  requester?: typeof requestChatCompletion;
+}
+
+export interface SessionSummaryDraft {
+  content: string;
+  /** 输出是否在扩容重试后仍被 max_tokens 截断（已丢弃残缺末段） */
+  truncated: boolean;
+  /** 本次实际覆盖的消息区间（左闭右开），调用方应原样写进摘要的 fromIndex / toIndex */
+  fromIndex: number;
+  toIndex: number;
+  /** 本次覆盖的新消息条数（含无正文的占位消息） */
+  covered: number;
 }
 
 export async function summarizeSession({
@@ -314,9 +567,18 @@ export async function summarizeSession({
   cast = [],
   previousSummary,
   messages,
+  fromIndex = 0,
   signal,
-}: SummarizeParams): Promise<string> {
+  requester,
+}: SummarizeParams): Promise<SessionSummaryDraft> {
   const named = [character?.name, ...cast.map((c) => c.name)].filter(Boolean).join('、');
+  const { text: dialogue, consumed } = formatMessages(messages);
+  if (!dialogue.trim()) {
+    throw new Error('这段剧情没有可总结的对话内容');
+  }
+  const charLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
+  const systemPrompt = buildSummarySystemPrompt(charLimit);
+  const base = Math.max(0, fromIndex);
   const userContent = [
     `存档名称：${session.title}`,
     named ? `已知人物：${named}` : '',
@@ -325,23 +587,81 @@ export async function summarizeSession({
       ? `【旧摘要（请合并，不要重复输出一遍旧剧情）】\n${previousSummary.content}`
       : '（这是本存档第一次总结，没有旧摘要。）',
     '',
-    `【上次总结之后的新剧情】\n${formatMessages(messages)}`,
+    `【上次总结之后的新剧情】\n${dialogue}`,
   ]
     .filter(Boolean)
     .join('\n');
 
-  const raw = await requestTaskChatCompletion({
-    apiConfig,
-    task: 'summary',
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: userContent },
-    ] as OpenAIMessage[],
-    signal,
-    maxTokens: 1400,
-    temperature: 0.3,
-  });
-  return parseSessionSummary(raw);
+  let budget = summaryTokenBudget(previousSummary?.content, charLimit);
+  let raw = '';
+  let truncated = false;
+  // 被 length 截断时最多再试一次：先扩预算，再叠加「必须压短」的要求
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    let finishReason = '';
+    raw = await requestTaskChatCompletion({
+      apiConfig,
+      task: 'summary',
+      messages: [
+        { role: 'system', content: attempt === 0 ? systemPrompt : `${systemPrompt}${buildCompactHint(charLimit)}` },
+        { role: 'user', content: userContent },
+      ] as OpenAIMessage[],
+      signal,
+      maxTokens: budget,
+      temperature: 0.3,
+      requester,
+      onFinishReason: (reason) => {
+        finishReason = reason;
+      },
+    });
+    truncated = finishReason === 'length';
+    if (!truncated || signal?.aborted) break;
+    budget = Math.min(SUMMARY_MAX_TOKENS, budget + 1200);
+  }
+
+  // 输出长度每次都不一样，光靠给足 max_tokens 治不好「这次截得多、下次截得少」：
+  // 缺哪段就只补哪段，补回来再合并，保证五段齐全且长度稳定。
+  let parts = parseSummaryParts(raw, truncated);
+  let missing = missingSections(parts);
+  for (let round = 0; round < 2 && missing.length > 0; round += 1) {
+    if (signal?.aborted) break;
+    let extraFinish = '';
+    const extraRaw = await requestTaskChatCompletion({
+      apiConfig,
+      task: 'summary',
+      messages: [
+        { role: 'system', content: systemPrompt },
+        { role: 'user', content: buildCompletionPrompt(parts, dialogue, missing) },
+      ] as OpenAIMessage[],
+      signal,
+      maxTokens: Math.min(SUMMARY_MAX_TOKENS, 1600),
+      temperature: 0.3,
+      requester,
+      onFinishReason: (reason) => {
+        extraFinish = reason;
+      },
+    });
+    parts = mergeSummaryParts(parts, parseSummaryParts(extraRaw, extraFinish === 'length'));
+    const nextMissing = missingSections(parts);
+    // 补写没带来任何新段落就别再烧钱了
+    if (nextMissing.length >= missing.length) break;
+    missing = nextMissing;
+  }
+
+  if (parts.length < 3) {
+    const preview = raw.replace(/\s+/g, ' ').trim().slice(0, 300) || '（空输出）';
+    throw new Error(
+      `模型没有按摘要格式返回，本次总结已跳过（旧记忆未改动）。原始输出：${preview}`
+    );
+  }
+
+  return {
+    content: fitSummarySections(parts, charLimit),
+    // 只有补写后仍缺段才算「不完整」；缺段已补齐时对调用方就是完整摘要
+    truncated: missing.length > 0,
+    fromIndex: base,
+    toIndex: base + consumed,
+    covered: consumed,
+  };
 }
 
 function extractSectionBody(content: string, title: string): string {
@@ -414,7 +734,8 @@ export function buildArcHistoryDigest(
 export function foldOlderSummaries(
   summaries: SessionSummary[],
   sessionId: string,
-  keepRecent = 2
+  keepRecent = 2,
+  charLimit = SUMMARY_CHAR_LIMIT
 ): { archive: Omit<SessionSummary, 'id' | 'createdAt'> | null; removeIds: string[] } {
   const own = summaries
     .filter((s) => s.sessionId === sessionId && s.content.trim())
@@ -461,7 +782,7 @@ export function foldOlderSummaries(
       fromIndex: toFold[0].fromIndex,
       toIndex: latestFolded.toIndex,
       messageCount: latestFolded.messageCount,
-      content: contentParts.join('\n\n').slice(0, SUMMARY_CHAR_LIMIT),
+      content: clipSummaryText(contentParts.join('\n\n'), resolveSummaryCharLimit(charLimit)),
       source: 'auto',
       shareable: toFold.some((s) => s.shareable !== false),
     },

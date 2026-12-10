@@ -12,10 +12,13 @@ import {
   foldOlderSummaries,
   latestSummaryOf,
   pendingSummaryStats,
+  resolveSummaryCharLimit,
   resolvedWorldbookId,
+  SUMMARY_CHAR_LIMIT_MAX,
+  SUMMARY_CHAR_LIMIT_MIN,
   summarizeSession,
 } from '../../utils/sessionMemory.ts';
-import { Alert, Badge, Button, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
+import { Alert, Badge, Button, Field, IconButton, Input, Range, Switch, Textarea } from '../ui/index.ts';
 
 /**
  * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。
@@ -66,6 +69,7 @@ export const MemoryPanel: React.FC = () => {
   const cast = (activeSession.castIds ?? [])
     .map((id) => characters.find((c) => c.id === id))
     .filter((c): c is NonNullable<typeof c> => !!c && c.id !== main?.id);
+  const summaryLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
 
   const handleSummarize = async () => {
     if (busy) return;
@@ -77,7 +81,7 @@ export const MemoryPanel: React.FC = () => {
     const usePending = fresh.count > 0;
     const messages = usePending ? fresh.messages : activeSession.messages.slice(-12);
     const fromIndex = usePending
-      ? fresh.fromIndex
+      ? fresh.firstIndex
       : Math.max(0, activeSession.messages.length - messages.length);
     if (messages.length === 0) {
       setError('这段剧情还没有可总结的对话');
@@ -87,24 +91,35 @@ export const MemoryPanel: React.FC = () => {
     setNotice(null);
     setError(null);
     try {
-      const content = await summarizeSession({
+      const draft = await summarizeSession({
         apiConfig,
         session: activeSession,
         character: main,
         cast,
         previousSummary: fresh.latest,
         messages,
+        fromIndex,
       });
+      // 待总结队列走增量水位；「重总结最近 12 条」时旧摘要本就覆盖到末尾，区间仍算到最新一条
+      const rangeEnd = usePending ? draft.toIndex : activeSession.messages.length;
       addSummary({
         sessionId: activeSession.id,
-        fromIndex,
-        toIndex: activeSession.messages.length,
-        messageCount: activeSession.messages.length,
-        content,
+        fromIndex: draft.fromIndex,
+        toIndex: rangeEnd,
+        messageCount: rangeEnd,
+        content: draft.content,
         source: 'manual',
         shareable: true,
       });
-      setNotice('总结完成：新的长期记忆会在下一次回复开始生效');
+      // 增量：一次只覆盖预算内的剧情，剩下的提示用户再点一次继续
+      const remaining = usePending
+        ? activeSession.messages.slice(draft.toIndex).filter((m) => m.content.trim()).length
+        : 0;
+      setNotice(
+        `总结完成：已覆盖 ${draft.covered} 条剧情` +
+          (remaining > 0 ? `，还有 ${remaining} 条待总结，可再次点击继续` : '') +
+          (draft.truncated ? '（模型长度上限内已尽量精简）' : '，新的长期记忆会在下一次回复开始生效')
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : '总结失败');
     } finally {
@@ -206,7 +221,12 @@ export const MemoryPanel: React.FC = () => {
               <Button
                 size="xs"
                 onClick={() => {
-                  const { archive, removeIds } = foldOlderSummaries(summaries, activeSession.id, 2);
+                  const { archive, removeIds } = foldOlderSummaries(
+                    summaries,
+                    activeSession.id,
+                    2,
+                    summaryLimit
+                  );
                   if (!archive || removeIds.length === 0) return;
                   for (const id of removeIds) deleteSummary(id);
                   addSummary(archive);
@@ -238,6 +258,27 @@ export const MemoryPanel: React.FC = () => {
           自动总结在「设置 → 模型与数据 → 生成参数」里开关，默认每攒 30 条新消息、且你停下来之后自动跑一次。
         </p>
 
+        <div className="rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[11px] font-medium text-fg">摘要字数上限</span>
+            <span className="text-[11px] tabular-nums text-fg-muted">{summaryLimit} 字</span>
+          </div>
+          <Range
+            min={SUMMARY_CHAR_LIMIT_MIN}
+            max={SUMMARY_CHAR_LIMIT_MAX}
+            step={200}
+            value={summaryLimit}
+            onChange={(e) => updateApiConfig({ summaryCharLimit: Number(e.target.value) })}
+            className="mt-1.5"
+            aria-label="摘要字数上限"
+          />
+          <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
+            单份长期记忆最多保留多少字（{SUMMARY_CHAR_LIMIT_MIN}–{SUMMARY_CHAR_LIMIT_MAX}）。
+            调大能记住更多细节，但每次生成都会多带 Token；调小更省上下文，久远的细枝末节会被压掉。
+            五段标题始终保留，超出部分按比例裁剪。
+          </p>
+        </div>
+
         {own.length === 0 ? (
           <p className="rounded-[var(--radius-control)] border border-dashed border-line px-3 py-3 text-[11px] text-fg-subtle">
             还没有摘要。点「立即总结」把这段剧情变成长期记忆。
@@ -257,6 +298,7 @@ export const MemoryPanel: React.FC = () => {
                   <span className="text-fg-subtle">
                     {summary.source === 'manual' ? '手动总结' : '自动总结'}
                   </span>
+                  <span className="tabular-nums text-fg-subtle">{summary.content.length} 字</span>
                   <label className="ml-auto flex items-center gap-1 cursor-pointer">
                     <input
                       type="checkbox"

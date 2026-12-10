@@ -232,6 +232,8 @@ export async function requestChatCompletion(params: {
   signal?: AbortSignal;
   maxTokens?: number;
   temperature?: number;
+  /** 结束原因回调：length 表示被 max_tokens 截断，后台任务可据此重试或标记 */
+  onFinishReason?: (reason: string) => void;
 }): Promise<string> {
   const { apiConfig, messages, signal } = params;
   const protocol = resolveProtocol(apiConfig);
@@ -293,7 +295,9 @@ export async function requestChatCompletion(params: {
     throw new Error(`API 请求失败 (${res.status}): ${detail || res.statusText}`);
   }
   const data = (await res.json()) as Record<string, unknown>;
-  return extractNonStreamText(protocol, data).text;
+  const { text, finishReason } = extractNonStreamText(protocol, data);
+  if (finishReason) params.onFinishReason?.(finishReason);
+  return text;
 }
 
 export async function fetchAvailableModels(

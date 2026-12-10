@@ -110,6 +110,8 @@ export async function requestTaskChatCompletion(params: {
   maxTokens?: number;
   signal?: AbortSignal;
   requester?: typeof requestChatCompletion;
+  /** 结束原因回调：length 表示被 max_tokens 截断，调用方可据此扩容重试 */
+  onFinishReason?: (reason: string) => void;
 }): Promise<string> {
   const callLlm = params.requester ?? requestChatCompletion;
   const resolved = resolveSidecarApiConfig(params.apiConfig, params.task);
@@ -121,6 +123,7 @@ export async function requestTaskChatCompletion(params: {
       temperature: params.temperature,
       maxTokens: params.maxTokens,
       signal: params.signal,
+      onFinishReason: params.onFinishReason,
     });
   } catch (err) {
     if (!resolved.usingSidecar || !resolved.fallbackToPrimary || isAbortError(err)) {
@@ -139,6 +142,7 @@ export async function requestTaskChatCompletion(params: {
       temperature: params.temperature,
       maxTokens: params.maxTokens,
       signal: params.signal,
+      onFinishReason: params.onFinishReason,
     });
   }
 }
