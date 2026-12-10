@@ -172,14 +172,23 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
         <SectionCard
           title="好感度变化记录"
           icon={<History className="h-3.5 w-3.5 text-accent" />}
-          aside={
-            affectionHistory.length > 0 ? (
-              <div className="flex items-center gap-1.5">
+          bodyClassName="space-y-2"
+        >
+          {affectionHistory.length === 0 ? (
+            <EmptyState
+              icon={<History className="h-4 w-4" />}
+              title="暂无好感度变化"
+              hint="剧情推进时 AI 更新好感或心情后，这里会按消息逐条记录；重生成、删消息或分支回滚会自动同步。"
+            />
+          ) : (
+            <>
+              {/* 筛选与复制单独占一行：塞进卡片标题右侧会把下拉框压窄、按钮文字挤成竖排 */}
+              <div className="flex items-center gap-2">
                 <Select
                   aria-label="筛选好感度记录人物"
                   value={historyFilter}
                   onChange={(e) => setHistoryFilter(e.target.value)}
-                  className="h-6 w-24 px-1.5 py-0 text-[10px]"
+                  className="min-w-0 flex-1"
                 >
                   <option value="all">全部人物</option>
                   {people.map((person) => (
@@ -192,6 +201,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                   size="xs"
                   variant="ghost"
                   icon={<Copy className="h-3 w-3" />}
+                  className="shrink-0 whitespace-nowrap"
                   onClick={() => {
                     void copyText(formatAffectionHistory(filteredHistory)).then((ok) => {
                       setCopyFeedback(ok ? '已复制' : '复制失败');
@@ -201,18 +211,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                   {copyFeedback ?? '复制'}
                 </Button>
               </div>
-            ) : null
-          }
-          bodyClassName="space-y-2"
-        >
-          {affectionHistory.length === 0 ? (
-            <EmptyState
-              icon={<History className="h-4 w-4" />}
-              title="暂无好感度变化"
-              hint="剧情推进时 AI 更新好感或心情后，这里会按消息逐条记录；重生成、删消息或分支回滚会自动同步。"
-            />
-          ) : (
-            <>
+
               {affectionSummaries.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {affectionSummaries.map((summary) => {
