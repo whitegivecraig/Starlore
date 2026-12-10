@@ -6,7 +6,7 @@
 
 ## 一、快速搭建本地开发环境
 
-前置要求：**Node.js >= 22**（项目使用 Node 24 原生 TypeScript 测试支持，无需额外测试框架）。
+前置要求：**Node.js >= 22.18**（项目直接使用 Node 原生 TypeScript 类型剥离运行 `.ts` 测试，无需额外测试框架；22.18 起该能力默认开启）
 
 ```bash
 git clone https://github.com/whitegivecraig/textai.git
