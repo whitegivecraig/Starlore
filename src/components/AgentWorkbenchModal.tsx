@@ -9,8 +9,8 @@ import {
   TriangleAlert,
   Wand2,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
-import { Alert, Badge, Button, IconButton, Input, Modal } from './ui';
+import { useAppStore } from '../store/useAppStore.ts';
+import { Alert, Badge, Button, IconButton, Input, Modal } from './ui/index.ts';
 import {
   applyActions,
   captureSnapshot,

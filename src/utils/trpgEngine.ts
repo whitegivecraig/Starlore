@@ -1,4 +1,4 @@
-import type { TrpgRulePreset } from '../types';
+import type { TrpgRulePreset } from '../types/index.ts';
 
 export interface RollResult {
   expression: string;

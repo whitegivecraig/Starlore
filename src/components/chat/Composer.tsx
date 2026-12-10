@@ -11,12 +11,12 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import type { Character, UserPersona } from '../../types';
-import { useEnterBehavior } from '../../hooks/useEnterBehavior';
-import { AvatarInline } from '../Avatar';
-import { Alert, Button, IconButton } from '../ui';
-import { cn } from '../ui/cn';
-import { AUTO_REPLY } from './types';
+import type { Character, UserPersona } from '../../types/index.ts';
+import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
+import { AvatarInline } from '../Avatar.tsx';
+import { Alert, Button, IconButton } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
+import { AUTO_REPLY } from './types.ts';
 
 interface VoiceInputState {
   recording: boolean;

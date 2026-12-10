@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
-import { useAppStore } from '../../store/useAppStore';
-import { buildPromptMessages, resolveSceneMode, type BuiltPromptResult } from '../../utils/promptBuilder';
-import { latestSummaryOf, localMemoryText, worldMemoryText } from '../../utils/sessionMemory';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { buildPromptMessages, resolveSceneMode, type BuiltPromptResult } from '../../utils/promptBuilder.ts';
+import { latestSummaryOf, localMemoryText, worldMemoryText } from '../../utils/sessionMemory.ts';
 
 /**
  * 本轮上下文透视的数据源。

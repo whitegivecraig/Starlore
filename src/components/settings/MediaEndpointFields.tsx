@@ -8,8 +8,8 @@ import {
   modelsFor,
   vendorById,
   type MediaKind,
-} from '../../utils/mediaProviders';
-import { Alert, Button, Field, Input, Select } from '../ui';
+} from '../../utils/mediaProviders.ts';
+import { Alert, Button, Field, Input, Select } from '../ui/index.ts';
 
 const KIND_LABEL: Record<MediaKind, string> = {
   image: '生图',

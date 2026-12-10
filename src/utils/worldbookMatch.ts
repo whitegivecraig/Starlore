@@ -1,4 +1,4 @@
-import type { Worldbook, WorldbookEntry } from '../types';
+import type { Worldbook, WorldbookEntry } from '../types/index.ts';
 
 /**
  * 世界书触发引擎

@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Download, ExternalLink, Sparkles } from 'lucide-react';
-import { snoozeUpdate, type UpdateInfo } from '../utils/appUpdater';
-import { Badge, Button, Modal } from './ui';
+import { snoozeUpdate, type UpdateInfo } from '../utils/appUpdater.ts';
+import { Badge, Button, Modal } from './ui/index.ts';
 
 interface UpdateModalProps {
   info: UpdateInfo | null;

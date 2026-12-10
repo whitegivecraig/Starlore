@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
-import { cn } from './cn';
-import { IconButton } from './Button';
+import { cn } from './cn.ts';
+import { IconButton } from './Button.tsx';
 
 /** Esc 关闭：所有浮层共用，避免每个弹窗各写一遍 */
 const useEscape = (open: boolean, onClose: () => void, enabled = true) => {

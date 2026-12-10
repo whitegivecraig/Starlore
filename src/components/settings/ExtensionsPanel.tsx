@@ -1,16 +1,16 @@
 import React, { useRef, useState } from 'react';
 import { Download, Loader2, Puzzle, ShieldCheck, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import type { StarloreExtension } from '../../types';
-import { generateExtensionFromContext } from '../../utils/extensionGenerator';
+import { useAppStore } from '../../store/useAppStore.ts';
+import type { StarloreExtension } from '../../types/index.ts';
+import { generateExtensionFromContext } from '../../utils/extensionGenerator.ts';
 import {
   BUILTIN_SAMPLE_EXTENSIONS,
   exportExtensionJson,
   parseExtensionJson,
   PERMISSION_LABELS,
-} from '../../utils/extensionRegistry';
-import { SandboxFrame } from '../SandboxFrame';
-import { Alert, Badge, Button, EmptyState, IconButton, Input, Switch, Textarea } from '../ui';
+} from '../../utils/extensionRegistry.ts';
+import { SandboxFrame } from '../SandboxFrame.tsx';
+import { Alert, Badge, Button, EmptyState, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
 
 const EXTENSION_PRESETS = [
   'TRPG 状态卡：显示 HP/SAN/金币 与常用 1d20/1d100 检定快捷按钮',

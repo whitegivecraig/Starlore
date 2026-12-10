@@ -14,13 +14,13 @@ import type {
   VoiceConfig,
   VoiceProfile,
   Worldbook,
-} from '../types';
-import type { ParsedNpc, ParsedPlace } from '../utils/npcCast';
-import type { ImportedCharacter } from '../utils/cardImport';
-import type { TextRule } from '../utils/regexRules';
-import type { ParsedImport, StoryDraft } from '../utils/importAssets';
-import type { BalanceResult } from '../utils/balanceClient';
-import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle';
+} from '../types/index.ts';
+import type { ParsedNpc, ParsedPlace } from '../utils/npcCast.ts';
+import type { ImportedCharacter } from '../utils/cardImport.ts';
+import type { TextRule } from '../utils/regexRules.ts';
+import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
+import type { BalanceResult } from '../utils/balanceClient.ts';
+import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
 
 /** 可撤销的删除快照（不写进 localStorage，只在内存里留 6 秒） */
 export type PendingDelete =

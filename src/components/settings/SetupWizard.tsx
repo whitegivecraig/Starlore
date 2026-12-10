@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Cpu, KeyRound, Sparkles, Wifi } from 'lucide-react';
-import type { ApiConfig, LlmProtocol } from '../../types';
-import { fetchAvailableModels } from '../../utils/llmClient';
-import { Alert, Button, SectionCard } from '../ui';
+import type { ApiConfig, LlmProtocol } from '../../types/index.ts';
+import { fetchAvailableModels } from '../../utils/llmClient.ts';
+import { Alert, Button, SectionCard } from '../ui/index.ts';
 
 interface SetupWizardProps {
   onApply: (patch: Partial<ApiConfig>, message: string) => void;

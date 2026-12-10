@@ -1,4 +1,4 @@
-import type { ApiConfig } from '../types';
+import type { ApiConfig } from '../types/index.ts';
 
 export function trimUrl(url: string): string {
   return url.trim().replace(/\/+$/, '');

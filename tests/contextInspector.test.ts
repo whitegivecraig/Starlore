@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ApiConfig, Character, ChatMessage, UserPersona, Worldbook } from '../src/types';
+import type { ApiConfig, Character, ChatMessage, UserPersona, Worldbook } from '../src/types/index.ts';
 import { buildPromptMessages } from '../src/utils/promptBuilder.ts';
 
 const character: Character = {

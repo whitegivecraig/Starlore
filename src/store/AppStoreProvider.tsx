@@ -5,17 +5,17 @@ import {
   PRESET_CHARACTERS,
   PRESET_PERSONAS,
   PRESET_WORLDBOOKS,
-} from '../data/presets';
+} from '../data/presets.ts';
 import type {
   ApiConfig,
   Character,
   UserPersona,
   VoiceProfile,
   Worldbook,
-} from '../types';
-import type { BalanceResult } from '../utils/balanceClient';
+} from '../types/index.ts';
+import type { BalanceResult } from '../utils/balanceClient.ts';
 // 只取类型：运行时实现已改为按需 import，避免 syncBundle 进首屏主包
-import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle';
+import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
 import {
   hasLocalOverflowed,
   loadIdbSnapshot,
@@ -24,7 +24,7 @@ import {
   markLocalOverflowed,
   saveLocalSnapshot,
   saveShardedState,
-} from '../utils/persistStore';
+} from '../utils/persistStore.ts';
 import {
   getNativeVaultInfo,
   getLinkedBackupDirectoryName,
@@ -36,28 +36,28 @@ import {
   requestBrowserPersistence,
   saveShardedNativeVault,
   type VaultMetaPayload,
-} from '../utils/localVault';
+} from '../utils/localVault.ts';
 import {
   getOpfsVaultInfo,
   isOpfsAvailable,
   loadOpfsVaultState,
   saveShardedOpfsVault,
-} from '../utils/opfsVault';
-import type { ChatSession, StarloreExtension } from '../types';
+} from '../utils/opfsVault.ts';
+import type { ChatSession, StarloreExtension } from '../types/index.ts';
 import {
   deleteCharacterInState,
   importCharactersInState,
   registerStoryCharactersInState,
   setCharacterVoiceProfileInState,
   upsertCharacterInState,
-} from './domains/characterActions';
+} from './domains/characterActions.ts';
 import {
   addSummaryInState,
   deletePersonaInState,
   deleteSummaryInState,
   updateSummaryInState,
   upsertPersonaInState,
-} from './domains/personaAndSummaryActions';
+} from './domains/personaAndSummaryActions.ts';
 import {
   appendMessageInState,
   branchSessionInState,
@@ -74,24 +74,24 @@ import {
   switchMessageSwipeInState,
   updateMessageContentInState,
   updateSessionVariablesInState,
-} from './domains/sessionActions';
+} from './domains/sessionActions.ts';
 import {
   deleteWorldbookInState,
   importWorldbooksInState,
   registerWorldbookPlacesInState,
   upsertWorldbookInState,
-} from './domains/worldbookActions';
+} from './domains/worldbookActions.ts';
 import {
   buildInitialSession,
   normalizePersistedState,
   parsePersistedState,
-} from './stateNormalizer';
+} from './stateNormalizer.ts';
 import {
   AppStoreContext,
   type AppStoreContextValue,
   type PendingDelete,
   type PersistedState,
-} from './useAppStore';
+} from './useAppStore.ts';
 
 function defaultState(): PersistedState {
   const firstSession = buildInitialSession(PRESET_CHARACTERS[0], PRESET_PERSONAS[0]);
@@ -813,20 +813,20 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   // syncBundle 只在同步/备份时用，按需加载以免拖进首屏主包
   const exportSyncBundle = useCallback(
     async (includeImages = true): Promise<SyncBundle> => {
-      const { buildSyncBundle } = await import('../utils/syncBundle');
+      const { buildSyncBundle } = await import('../utils/syncBundle.ts');
       return buildSyncBundle(latestState.current, includeImages);
     },
     []
   );
 
   const exportAllData = useCallback(async () => {
-    const { buildSyncBundle } = await import('../utils/syncBundle');
+    const { buildSyncBundle } = await import('../utils/syncBundle.ts');
     return JSON.stringify(buildSyncBundle(latestState.current, true), null, 2);
   }, []);
 
   const applySyncBundle = useCallback(
     async (bundle: SyncBundle, options: SyncImportOptions = { mode: 'overwrite' }) => {
-      const { mergePersistedState } = await import('../utils/syncBundle');
+      const { mergePersistedState } = await import('../utils/syncBundle.ts');
       commitState((prev) => mergePersistedState(prev, bundle.state, options));
     },
     [commitState]
@@ -834,7 +834,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
 
   const importAllData = useCallback(
     async (jsonStr: string, options: SyncImportOptions = { mode: 'overwrite' }) => {
-      const { mergePersistedState, parseSyncInput } = await import('../utils/syncBundle');
+      const { mergePersistedState, parseSyncInput } = await import('../utils/syncBundle.ts');
       const parsed = parseSyncInput(jsonStr);
       if (!parsed.ok) {
         return { ok: false, error: parsed.error };

@@ -1,15 +1,15 @@
 import React, { useState } from 'react';
 import { Plus, Sparkles, Trash2 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore } from '../../store/useAppStore.ts';
 import {
   RULE_TEMPLATES,
   applyTextRules,
   makeRule,
   ruleError,
   type TextRule,
-} from '../../utils/regexRules';
-import { MessageContent } from '../MessageContent';
-import { Alert, Button, EmptyState, IconButton, Input, Textarea } from '../ui';
+} from '../../utils/regexRules.ts';
+import { MessageContent } from '../MessageContent.tsx';
+import { Alert, Button, EmptyState, IconButton, Input, Textarea } from '../ui/index.ts';
 
 const PREVIEW_TEXT = [
   '*她挑了挑眉*，把杯子推过来。',

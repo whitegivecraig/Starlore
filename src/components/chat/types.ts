@@ -1,5 +1,5 @@
-import type { ChatMessage } from '../../types';
-import type { Responder } from '../../utils/promptBuilder';
+import type { ChatMessage } from '../../types/index.ts';
+import type { Responder } from '../../utils/promptBuilder.ts';
 
 /** 设置弹窗的分类：放在这里避免设置面板反过来依赖聊天组件 */
 export type SettingsTab =

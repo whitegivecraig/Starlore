@@ -1,6 +1,6 @@
-import type { SessionSummary, UserPersona } from '../../types';
-import { uid } from '../../utils/id';
-import type { PersistedState } from '../useAppStore';
+import type { SessionSummary, UserPersona } from '../../types/index.ts';
+import { uid } from '../../utils/id.ts';
+import type { PersistedState } from '../useAppStore.ts';
 
 export function upsertPersonaInState(prev: PersistedState, persona: UserPersona): PersistedState {
   const exists = prev.personas.some((p) => p.id === persona.id);

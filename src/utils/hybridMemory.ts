@@ -1,4 +1,4 @@
-import type { ApiConfig, ChatMessage, OpenAIMessage } from '../types';
+import type { ApiConfig, ChatMessage, OpenAIMessage } from '../types/index.ts';
 import {
   getWebSessionEmbeddings,
   makeEmbeddingKey,

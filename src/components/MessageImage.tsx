@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Download, X } from 'lucide-react';
-import { IconButton } from './ui';
-import type { MessageImage as MessageImageType } from '../types';
+import { IconButton } from './ui/index.ts';
+import type { MessageImage as MessageImageType } from '../types/index.ts';
 
 /** 气泡里的配图：点击开大图，高度受限，不抢正文的注意力 */
 export const MessageImageCard: React.FC<{

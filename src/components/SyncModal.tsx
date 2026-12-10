@@ -11,22 +11,22 @@ import {
   Upload,
   Wifi,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore.ts';
 import {
   encodeOfflineSyncCode,
   summarizeSyncBundle,
   type SyncBundle,
   type SyncImportMode,
-} from '../utils/syncBundle';
+} from '../utils/syncBundle.ts';
 import {
   pingRelay,
   probeLanRelay,
   resolveSyncInput,
   uploadSyncBundle,
-} from '../utils/syncClient';
-import { copyText } from '../utils/clipboard';
+} from '../utils/syncClient.ts';
+import { copyText } from '../utils/clipboard.ts';
 import { buildSyncShareUrl } from '../utils/syncUrl.ts';
-import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui';
+import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui/index.ts';
 
 export type SyncModalMode = 'export' | 'import';
 

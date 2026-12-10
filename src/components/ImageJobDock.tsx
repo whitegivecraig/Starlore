@@ -1,7 +1,7 @@
 import React from 'react';
 import { AlertTriangle, Check, ImagePlus, Loader2, RotateCcw, X } from 'lucide-react';
-import { Button, IconButton } from './ui';
-import type { MessageImage } from '../types';
+import { Button, IconButton } from './ui/index.ts';
+import type { MessageImage } from '../types/index.ts';
 
 /**
  * 后台配图任务。生图接口动辄十几二十秒，让用户盯着弹窗等不合理：

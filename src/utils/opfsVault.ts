@@ -5,8 +5,8 @@
  * - 启动时若 IndexedDB 丢失或比 OPFS 旧，自动从 OPFS 抢救恢复。
  */
 
-import type { PersistedState } from '../store/useAppStore';
-import type { ChatSession } from '../types';
+import type { PersistedState } from '../store/useAppStore.ts';
+import type { ChatSession } from '../types/index.ts';
 import { buildVaultMeta, type VaultMetaPayload } from './localVault.ts';
 
 const OPFS_ROOT_DIR = 'starlore-vault';

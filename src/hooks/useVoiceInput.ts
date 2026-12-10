@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiConfig, VoiceConfig } from '../types';
-import { formatMediaError, transcribeAudio } from '../utils/mediaClient';
+import type { ApiConfig, VoiceConfig } from '../types/index.ts';
+import { formatMediaError, transcribeAudio } from '../utils/mediaClient.ts';
 
 interface VoiceInputOptions {
   voice: VoiceConfig;

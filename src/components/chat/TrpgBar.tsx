@@ -1,8 +1,8 @@
 import React, { useState } from 'react';
 import { Dices, Send, X } from 'lucide-react';
-import type { PendingCheckRequest } from '../../utils/trpgEngine';
-import { rollDiceExpression } from '../../utils/trpgEngine';
-import { Button } from '../ui';
+import type { PendingCheckRequest } from '../../utils/trpgEngine.ts';
+import { rollDiceExpression } from '../../utils/trpgEngine.ts';
+import { Button } from '../ui/index.ts';
 
 const QUICK_DICE: { label: string; expr: string; title: string }[] = [
   { label: '1d20', expr: '1d20', title: '投 1d20' },

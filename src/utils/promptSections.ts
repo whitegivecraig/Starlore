@@ -1,4 +1,4 @@
-import type { Character, PlotPlan } from '../types';
+import type { Character, PlotPlan } from '../types/index.ts';
 import { buildAffectionPrompt } from './affection.ts';
 import type { VariableMap } from './macroEngine.ts';
 import { normalizePlotPlan } from './plotPlan.ts';

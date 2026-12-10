@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { ChevronRight, GitBranch } from 'lucide-react';
-import type { ApiConfig, LlmProtocol, SidecarConfig, SidecarTaskType } from '../../types';
-import { fetchAvailableModels, requestChatCompletion } from '../../utils/llmClient';
+import type { ApiConfig, LlmProtocol, SidecarConfig, SidecarTaskType } from '../../types/index.ts';
+import { fetchAvailableModels, requestChatCompletion } from '../../utils/llmClient.ts';
 import {
   ALL_SIDECAR_TASKS,
   SIDECAR_TASK_LABELS,
   resolveSidecarApiConfig,
-} from '../../utils/sidecarClient';
-import { Alert, Button, Field, Input, SectionCard, Select, Switch } from '../ui';
+} from '../../utils/sidecarClient.ts';
+import { Alert, Button, Field, Input, SectionCard, Select, Switch } from '../ui/index.ts';
 
 interface SidecarConfigSectionProps {
   apiConfig: ApiConfig;

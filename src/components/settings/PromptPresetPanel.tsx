@@ -9,8 +9,8 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { uid } from '../../utils/id';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { uid } from '../../utils/id.ts';
 import {
   BUILTIN_PRESET_TEMPLATES,
   DEFAULT_PROMPT_BLOCKS,
@@ -20,8 +20,8 @@ import {
   parsePromptPresetJson,
   type BuiltinPresetTemplateId,
   type PromptBlock,
-} from '../../utils/promptPreset';
-import { Alert, Badge, Button, IconButton, Input, Textarea } from '../ui';
+} from '../../utils/promptPreset.ts';
+import { Alert, Badge, Button, IconButton, Input, Textarea } from '../ui/index.ts';
 
 export const PromptPresetPanel: React.FC = () => {
   const { apiConfig, updateApiConfig } = useAppStore();

@@ -1,4 +1,4 @@
-import type { Character, Worldbook, WorldbookEntry } from '../types';
+import type { Character, Worldbook, WorldbookEntry } from '../types/index.ts';
 import { blobToDataUrl } from './imageTools.ts';
 import { makeRule, type TextRule } from './regexRules.ts';
 

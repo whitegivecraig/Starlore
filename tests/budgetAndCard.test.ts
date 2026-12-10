@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ApiConfig, Character, ChatMessage, UserPersona, Worldbook } from '../src/types';
+import type { ApiConfig, Character, ChatMessage, UserPersona, Worldbook } from '../src/types/index.ts';
 import { exportTavernCardJson } from '../src/utils/cardExport.ts';
 import {
   estimateTokens,

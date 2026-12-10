@@ -3,7 +3,7 @@ import type {
   Character,
   StarloreExtension,
   Worldbook,
-} from '../types';
+} from '../types/index.ts';
 import { parseExtensionJson } from './extensionRegistry.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 

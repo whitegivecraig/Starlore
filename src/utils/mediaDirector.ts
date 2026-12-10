@@ -1,7 +1,7 @@
-import type { ApiConfig, Character, VoiceProfile, Worldbook } from '../types';
-import { isLocalBaseUrl } from './llmClient';
-import { requestTaskChatCompletion } from './sidecarClient';
-import { buildImagePrompt, sceneTextForImage } from './mediaClient';
+import type { ApiConfig, Character, VoiceProfile, Worldbook } from '../types/index.ts';
+import { isLocalBaseUrl } from './llmClient.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
+import { buildImagePrompt, sceneTextForImage } from './mediaClient.ts';
 
 /**
  * 媒体导演：生图和朗读都不该由用户手动拼提示词，而是让软件先读懂角色卡与当前剧情，

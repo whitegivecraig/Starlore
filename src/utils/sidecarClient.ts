@@ -1,4 +1,4 @@
-import type { ApiConfig, OpenAIMessage, SidecarTaskType } from '../types';
+import type { ApiConfig, OpenAIMessage, SidecarTaskType } from '../types/index.ts';
 import { requestChatCompletion } from './llmClient.ts';
 
 export const ALL_SIDECAR_TASKS: SidecarTaskType[] = [

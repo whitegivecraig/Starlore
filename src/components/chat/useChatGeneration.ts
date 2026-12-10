@@ -1,33 +1,33 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useAppStore } from '../../store/useAppStore';
+import { useAppStore } from '../../store/useAppStore.ts';
 import {
   buildPromptMessages,
   resolveSceneMode,
   type Responder,
-} from '../../utils/promptBuilder';
+} from '../../utils/promptBuilder.ts';
 import {
   formatApiError,
   isLocalBaseUrl,
   resolveLocalModel,
   streamChatCompletion,
   streamDemoReply,
-} from '../../utils/llmClient';
-import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers } from '../../utils/npcCast';
-import { parsePlotProgress, stripPlotProgress } from '../../utils/plotPlan';
-import { extractVariableUpdates, stripStreamingVariableTags } from '../../utils/macroEngine';
+} from '../../utils/llmClient.ts';
+import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers } from '../../utils/npcCast.ts';
+import { parsePlotProgress, stripPlotProgress } from '../../utils/plotPlan.ts';
+import { extractVariableUpdates, stripStreamingVariableTags } from '../../utils/macroEngine.ts';
 import {
   latestSummaryOf,
   localMemoryText,
   worldMemoryText,
-} from '../../utils/sessionMemory';
-import { dedupeContinuation } from '../../utils/continuation';
+} from '../../utils/sessionMemory.ts';
+import { dedupeContinuation } from '../../utils/continuation.ts';
 import {
   inferSpeakerFromBody,
   parseSpeakerMarker,
   stripSpeakerMarker,
-} from '../../utils/speakerMarker';
-import type { ChatMessage, Character } from '../../types';
-import type { RagSnippet } from '../../utils/ragMemory';
+} from '../../utils/speakerMarker.ts';
+import type { ChatMessage, Character } from '../../types/index.ts';
+import type { RagSnippet } from '../../utils/ragMemory.ts';
 import {
   buildAutoResponder,
   buildMainResponder,
@@ -35,9 +35,9 @@ import {
   resolveResponderByName as resolveResponderByNameHelper,
   resolveResponderFromMessage,
   resolveTheaterTurnPlan,
-} from './generationHelpers';
-import type { SpeechProfile } from '../../hooks/useSpeech';
-import { AUTO_REPLY, type GenerationAttempt } from './types';
+} from './generationHelpers.ts';
+import type { SpeechProfile } from '../../hooks/useSpeech.ts';
+import { AUTO_REPLY, type GenerationAttempt } from './types.ts';
 
 type Speak = (params: {
   id: string;
@@ -295,7 +295,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     let precomputedRagHits: RagSnippet[] | undefined;
     if (apiConfig.enableRag !== false && approxOmitted > 0) {
       // 混合检索（含 SQLite FTS5 与向量缓存）只在真的需要召回时才加载，不进首屏主包
-      const { retrieveHybridHistory } = await import('../../utils/hybridMemory');
+      const { retrieveHybridHistory } = await import('../../utils/hybridMemory.ts');
       precomputedRagHits = await retrieveHybridHistory({
         sessionId: activeSession.id,
         allMessages: historyForPrompt,

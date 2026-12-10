@@ -1,4 +1,4 @@
-import type { OpenAIMessage } from '../types';
+import type { OpenAIMessage } from '../types/index.ts';
 import { buildWeightedQueryTokens, scoreBm25, tokenize } from './bm25.ts';
 
 /**

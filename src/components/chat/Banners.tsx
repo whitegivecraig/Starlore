@@ -10,11 +10,11 @@ import {
   Users,
   X,
 } from 'lucide-react';
-import type { Character } from '../../types';
-import { isLocalBaseUrl } from '../../utils/llmClient';
-import { AvatarInline } from '../Avatar';
-import { Alert, Button, IconButton } from '../ui';
-import type { SettingsTab } from './types';
+import type { Character } from '../../types/index.ts';
+import { isLocalBaseUrl } from '../../utils/llmClient.ts';
+import { AvatarInline } from '../Avatar.tsx';
+import { Alert, Button, IconButton } from '../ui/index.ts';
+import type { SettingsTab } from './types.ts';
 
 /* ── 顶部提示条 ─────────────────────────────────────────── */
 

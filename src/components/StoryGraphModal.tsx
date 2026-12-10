@@ -8,18 +8,18 @@ import {
   Layers,
   MapPin,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
-import { downloadTextFile, safeFileName } from '../utils/exportMarkdown';
-import { latestSummaryOf } from '../utils/sessionMemory';
+import { useAppStore } from '../store/useAppStore.ts';
+import { downloadTextFile, safeFileName } from '../utils/exportMarkdown.ts';
+import { latestSummaryOf } from '../utils/sessionMemory.ts';
 import {
   buildSessionBranchTree,
   buildSessionTimeline,
   diffSessions,
   exportStoryReportHtml,
   type StoryTreeNode,
-} from '../utils/storyGraph';
-import { Badge, Button, EmptyState, Modal, Select } from './ui';
-import { cn } from './ui/cn';
+} from '../utils/storyGraph.ts';
+import { Badge, Button, EmptyState, Modal, Select } from './ui/index.ts';
+import { cn } from './ui/cn.ts';
 
 interface StoryGraphModalProps {
   open: boolean;

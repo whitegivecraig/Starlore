@@ -17,7 +17,7 @@ import type {
   UserPersona,
   Worldbook,
   WorldbookEntry,
-} from '../types';
+} from '../types/index.ts';
 
 /**
  * 通用导入解析器

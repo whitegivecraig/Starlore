@@ -1,10 +1,10 @@
-import type { CardRefineMeta, Character, VoiceProfile, Worldbook } from '../../types';
-import { markManualEdit } from '../../utils/cardRefineState';
-import type { ImportedCharacter } from '../../utils/cardImport';
-import { uid } from '../../utils/id';
-import { npcToCharacter, type ParsedNpc } from '../../utils/npcCast';
-import { uniqueImportedName } from '../stateNormalizer';
-import type { PersistedState } from '../useAppStore';
+import type { CardRefineMeta, Character, VoiceProfile, Worldbook } from '../../types/index.ts';
+import { markManualEdit } from '../../utils/cardRefineState.ts';
+import type { ImportedCharacter } from '../../utils/cardImport.ts';
+import { uid } from '../../utils/id.ts';
+import { npcToCharacter, type ParsedNpc } from '../../utils/npcCast.ts';
+import { uniqueImportedName } from '../stateNormalizer.ts';
+import type { PersistedState } from '../useAppStore.ts';
 
 export function upsertCharacterInState(
   prev: PersistedState,

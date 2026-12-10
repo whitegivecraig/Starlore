@@ -1,20 +1,20 @@
 import React, { useRef, useState } from 'react';
 import { Compass, Loader2, Plus, Upload, Users, WandSparkles } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { uid } from '../../utils/id';
-import { generateCharacterFromDescription } from '../../utils/characterGenerator';
-import { refineCharacterCard } from '../../utils/cardRefiner';
-import { isRealDialogue, pendingRefineStats } from '../../utils/cardRefineState';
-import { parseImportFile } from '../../utils/importAssets';
-import { exportTavernCardJson, exportTavernCardPng } from '../../utils/cardExport';
-import { buildImagePrompt } from '../../utils/mediaClient';
-import { directPortrait, inferVoiceProfile, type SceneDirection } from '../../utils/mediaDirector';
-import { Alert, Button } from '../ui';
-import { DiscoverModal } from '../DiscoverModal';
-import type { Character } from '../../types';
-import { CharacterEditorForm } from './CharacterEditorForm';
-import { CharacterGenerateView } from './CharacterGenerateView';
-import { CharacterRow } from './CharacterRow';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { uid } from '../../utils/id.ts';
+import { generateCharacterFromDescription } from '../../utils/characterGenerator.ts';
+import { refineCharacterCard } from '../../utils/cardRefiner.ts';
+import { isRealDialogue, pendingRefineStats } from '../../utils/cardRefineState.ts';
+import { parseImportFile } from '../../utils/importAssets.ts';
+import { exportTavernCardJson, exportTavernCardPng } from '../../utils/cardExport.ts';
+import { buildImagePrompt } from '../../utils/mediaClient.ts';
+import { directPortrait, inferVoiceProfile, type SceneDirection } from '../../utils/mediaDirector.ts';
+import { Alert, Button } from '../ui/index.ts';
+import { DiscoverModal } from '../DiscoverModal.tsx';
+import type { Character } from '../../types/index.ts';
+import { CharacterEditorForm } from './CharacterEditorForm.tsx';
+import { CharacterGenerateView } from './CharacterGenerateView.tsx';
+import { CharacterRow } from './CharacterRow.tsx';
 
 interface CharactersPanelProps {
   onCloseModal: () => void;

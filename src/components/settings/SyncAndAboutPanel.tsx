@@ -13,10 +13,10 @@ import {
   Sparkles,
   Upload,
 } from 'lucide-react';
-import type { SyncModalMode } from '../SyncModal';
-import { useEnterBehavior } from '../../hooks/useEnterBehavior';
-import { useAppStore } from '../../store/useAppStore';
-import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater';
+import type { SyncModalMode } from '../SyncModal.tsx';
+import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater.ts';
 import {
   exportStateAsBlob,
   getBrowserPersistenceStatus,
@@ -32,17 +32,17 @@ import {
   unlinkBackupDirectory,
   type BrowserPersistenceStatus,
   type NativeVaultInfo,
-} from '../../utils/localVault';
-import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault';
-import { readImportFile } from '../../utils/importAssets';
-import { lazyWithRetry } from '../../utils/lazyRetry';
-import { Alert, Badge, Button, SectionCard } from '../ui';
+} from '../../utils/localVault.ts';
+import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault.ts';
+import { readImportFile } from '../../utils/importAssets.ts';
+import { lazyWithRetry } from '../../utils/lazyRetry.ts';
+import { Alert, Badge, Button, SectionCard } from '../ui/index.ts';
 
 const SyncModal = lazyWithRetry(() =>
-  import('../SyncModal').then((m) => ({ default: m.SyncModal }))
+  import('../SyncModal.tsx').then((m) => ({ default: m.SyncModal }))
 );
 const UpdateModal = lazyWithRetry(() =>
-  import('../UpdateModal').then((m) => ({ default: m.UpdateModal }))
+  import('../UpdateModal.tsx').then((m) => ({ default: m.UpdateModal }))
 );
 
 export const SyncAndAboutPanel: React.FC = () => {

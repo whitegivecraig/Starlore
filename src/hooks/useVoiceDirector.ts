@@ -1,12 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore.ts';
 import {
   canUseDirectorModel,
   characterSignature,
   inferVoiceProfile,
-} from '../utils/mediaDirector';
-import type { Character, VoiceProfile } from '../types';
-import type { SpeechProfile } from './useSpeech';
+} from '../utils/mediaDirector.ts';
+import type { Character, VoiceProfile } from '../types/index.ts';
+import type { SpeechProfile } from './useSpeech.ts';
 
 /**
  * 朗读前先问一句「这个人该怎么说话」。

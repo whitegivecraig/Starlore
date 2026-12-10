@@ -1,4 +1,4 @@
-import type { ChatMessage, Worldbook } from '../types';
+import type { ChatMessage, Worldbook } from '../types/index.ts';
 
 export interface LocationCardStatus {
   /** 当前识别到的地点名称；无记录时为 null */

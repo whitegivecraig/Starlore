@@ -1,4 +1,4 @@
-import type { CardRefineMeta, ChatMessage, Character, ChatSession } from '../types';
+import type { CardRefineMeta, ChatMessage, Character, ChatSession } from '../types/index.ts';
 
 /**
  * 角色卡「自动优化」的水位线计算。

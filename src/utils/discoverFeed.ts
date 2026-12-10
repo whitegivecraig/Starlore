@@ -1,6 +1,6 @@
 import type { ImportedCharacter } from './cardImport.ts';
 import { uid } from './id.ts';
-import type { Worldbook } from '../types';
+import type { Worldbook } from '../types/index.ts';
 
 export interface DiscoverFeedEntryInput {
   title: string;

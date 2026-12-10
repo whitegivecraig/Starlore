@@ -1,6 +1,6 @@
-import type { ApiConfig, VoiceConfig, VoiceProfile } from '../types';
-import { authHeaders, readErrorDetail, resolveEndpoint, trimUrl } from './mediaHttp';
-import { defaultModelFor, detectVendor, mapVoiceForVendor } from './mediaProviders';
+import type { ApiConfig, VoiceConfig, VoiceProfile } from '../types/index.ts';
+import { authHeaders, readErrorDetail, resolveEndpoint, trimUrl } from './mediaHttp.ts';
+import { defaultModelFor, detectVendor, mapVoiceForVendor } from './mediaProviders.ts';
 
 /** 单次朗读最多读这么多字，避免一长段把接口的 input 上限撑爆 */
 const MAX_SPEECH_CHARS = 4000;

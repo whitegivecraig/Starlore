@@ -1,4 +1,4 @@
-import type { ApiConfig, LlmProtocol, OpenAIMessage } from '../types';
+import type { ApiConfig, LlmProtocol, OpenAIMessage } from '../types/index.ts';
 
 export function resolveProtocol(apiConfig: Pick<ApiConfig, 'protocol' | 'baseUrl'>): LlmProtocol {
   if (apiConfig.protocol === 'anthropic' || apiConfig.protocol === 'gemini') {

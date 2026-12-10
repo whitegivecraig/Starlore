@@ -1,11 +1,11 @@
-import type { ChatMessage, ChatSession, MessageImage, UserPersona } from '../../types';
-import type { ParsedImport, StoryDraft } from '../../utils/importAssets';
-import { uid } from '../../utils/id';
-import { normalizePlotPlan } from '../../utils/plotPlan';
-import { buildInitialSession, numOrNow } from '../stateNormalizer';
-import type { PendingDelete, PersistedState } from '../useAppStore';
-import { importCharactersInState } from './characterActions';
-import { importWorldbooksInState } from './worldbookActions';
+import type { ChatMessage, ChatSession, MessageImage, UserPersona } from '../../types/index.ts';
+import type { ParsedImport, StoryDraft } from '../../utils/importAssets.ts';
+import { uid } from '../../utils/id.ts';
+import { normalizePlotPlan } from '../../utils/plotPlan.ts';
+import { buildInitialSession, numOrNow } from '../stateNormalizer.ts';
+import type { PendingDelete, PersistedState } from '../useAppStore.ts';
+import { importCharactersInState } from './characterActions.ts';
+import { importWorldbooksInState } from './worldbookActions.ts';
 
 export function createSessionInState(
   prev: PersistedState,

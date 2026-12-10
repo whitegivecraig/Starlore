@@ -1,4 +1,4 @@
-import type { Character, Worldbook, WorldbookEntry } from '../types';
+import type { Character, Worldbook, WorldbookEntry } from '../types/index.ts';
 
 /**
  * 导出标准 SillyTavern / TavernAI 角色卡（V2/V3 兼容 JSON 与 PNG）

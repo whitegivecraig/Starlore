@@ -10,8 +10,8 @@
  *    - 导出 JSON 备份采用分片 Blob 拼接，绕开 V8 512MB 单字符串长度限制。
  */
 
-import type { PersistedState } from '../store/useAppStore';
-import type { ChatSession } from '../types';
+import type { PersistedState } from '../store/useAppStore.ts';
+import type { ChatSession } from '../types/index.ts';
 
 export interface NativeVaultSnapshot {
   ts: number;

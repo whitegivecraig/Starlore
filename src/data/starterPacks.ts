@@ -1,4 +1,4 @@
-import type { DiscoverCardItem } from '../utils/discoverFeed';
+import type { DiscoverCardItem } from '../utils/discoverFeed.ts';
 
 /**
  * 100% 原创开源示例角色包（MIT 协议，纯文本 + Emoji 占位，不含任何外部图片或第三方同人设定）

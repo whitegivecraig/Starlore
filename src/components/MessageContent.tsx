@@ -1,9 +1,9 @@
 import React, { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
-import { splitContentSegments, tokenizeInline } from '../utils/messageParser';
-import { InlineErrorBoundary } from './ErrorBoundary';
-import { SandboxFrame } from './SandboxFrame';
-import { cn } from './ui/cn';
+import { splitContentSegments, tokenizeInline } from '../utils/messageParser.ts';
+import { InlineErrorBoundary } from './ErrorBoundary.tsx';
+import { SandboxFrame } from './SandboxFrame.tsx';
+import { cn } from './ui/cn.ts';
 
 interface MessageContentProps {
   content: string;

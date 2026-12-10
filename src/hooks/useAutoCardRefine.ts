@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore';
-import type { CardRefineMeta, Character } from '../types';
+import { useAppStore } from '../store/useAppStore.ts';
+import type { CardRefineMeta, Character } from '../types/index.ts';
 import {
   cardBaseline,
   isRelevantToCharacter,
   pendingRefineStats,
-} from '../utils/cardRefineState';
-import { isRealDialogue } from '../utils/cardRefineState';
-import { refinePersonaNotes } from '../utils/personaAi';
-import { generateCharacterCard } from '../utils/npcCast';
-import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock';
+} from '../utils/cardRefineState.ts';
+import { isRealDialogue } from '../utils/cardRefineState.ts';
+import { refinePersonaNotes } from '../utils/personaAi.ts';
+import { generateCharacterCard } from '../utils/npcCast.ts';
+import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
 
 interface AutoCardRefineOptions {
   /** 聊天回复正在流式输出时不打扰模型 */
@@ -148,7 +148,7 @@ export function useAutoCardRefine({
         controllerRef.current = controller;
         try {
           // 卡片优化只在后台空闲时跑，按需加载
-          const { refineCharacterCard } = await import('../utils/cardRefiner');
+          const { refineCharacterCard } = await import('../utils/cardRefiner.ts');
           const { patch, usedDialogue } = await refineCharacterCard({
             character,
             apiConfig: s.apiConfig,

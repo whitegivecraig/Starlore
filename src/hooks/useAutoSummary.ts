@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore';
-import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock';
-import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory';
+import { useAppStore } from '../store/useAppStore.ts';
+import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
+import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory.ts';
 
 interface AutoSummaryOptions {
   isStreaming: boolean;

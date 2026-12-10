@@ -6,7 +6,7 @@ import type {
   PlotPlan,
   UserPersona,
   Worldbook,
-} from '../types';
+} from '../types/index.ts';
 import {
   applyWorldbookGlobalLoreBudget,
   applyWorldbookGlobalLoreTokenBudget,

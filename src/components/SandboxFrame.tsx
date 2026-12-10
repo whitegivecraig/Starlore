@@ -1,7 +1,7 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore';
-import type { ExtensionPermission } from '../types';
-import { hasExtensionPermission } from '../utils/extensionRegistry';
+import { useAppStore } from '../store/useAppStore.ts';
+import type { ExtensionPermission } from '../types/index.ts';
+import { hasExtensionPermission } from '../utils/extensionRegistry.ts';
 
 interface SandboxFrameProps {
   html: string;

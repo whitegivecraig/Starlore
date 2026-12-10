@@ -1,4 +1,4 @@
-import type { ApiConfig } from '../types';
+import type { ApiConfig } from '../types/index.ts';
 
 /**
  * API 余额查询

@@ -1,43 +1,43 @@
 import React, { Suspense, useMemo, useRef, useState } from 'react';
 import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
-import type { SettingsTab } from './chat/types';
-import { PanelErrorBoundary } from './ErrorBoundary';
-import { lazyWithRetry } from '../utils/lazyRetry';
-import { Modal, Tabs, type TabItem } from './ui';
-import { cn } from './ui/cn';
+import type { SettingsTab } from './chat/types.ts';
+import { PanelErrorBoundary } from './ErrorBoundary.tsx';
+import { lazyWithRetry } from '../utils/lazyRetry.ts';
+import { Modal, Tabs, type TabItem } from './ui/index.ts';
+import { cn } from './ui/cn.ts';
 
 const CharactersPanel = lazyWithRetry(() =>
-  import('./settings/CharactersPanel').then((m) => ({ default: m.CharactersPanel }))
+  import('./settings/CharactersPanel.tsx').then((m) => ({ default: m.CharactersPanel }))
 );
 const WorldbooksPanel = lazyWithRetry(() =>
-  import('./settings/WorldbooksPanel').then((m) => ({ default: m.WorldbooksPanel }))
+  import('./settings/WorldbooksPanel.tsx').then((m) => ({ default: m.WorldbooksPanel }))
 );
 const PersonasPanel = lazyWithRetry(() =>
-  import('./settings/PersonasPanel').then((m) => ({ default: m.PersonasPanel }))
+  import('./settings/PersonasPanel.tsx').then((m) => ({ default: m.PersonasPanel }))
 );
 const PlotPanel = lazyWithRetry(() =>
-  import('./settings/PlotPanel').then((m) => ({ default: m.PlotPanel }))
+  import('./settings/PlotPanel.tsx').then((m) => ({ default: m.PlotPanel }))
 );
 const MemoryPanel = lazyWithRetry(() =>
-  import('./settings/MemoryPanel').then((m) => ({ default: m.MemoryPanel }))
+  import('./settings/MemoryPanel.tsx').then((m) => ({ default: m.MemoryPanel }))
 );
 const PromptPresetPanel = lazyWithRetry(() =>
-  import('./settings/PromptPresetPanel').then((m) => ({ default: m.PromptPresetPanel }))
+  import('./settings/PromptPresetPanel.tsx').then((m) => ({ default: m.PromptPresetPanel }))
 );
 const TextRulesPanel = lazyWithRetry(() =>
-  import('./settings/TextRulesPanel').then((m) => ({ default: m.TextRulesPanel }))
+  import('./settings/TextRulesPanel.tsx').then((m) => ({ default: m.TextRulesPanel }))
 );
 const ApiPanel = lazyWithRetry(() =>
-  import('./settings/ApiPanel').then((m) => ({ default: m.ApiPanel }))
+  import('./settings/ApiPanel.tsx').then((m) => ({ default: m.ApiPanel }))
 );
 const MediaPanel = lazyWithRetry(() =>
-  import('./settings/MediaPanel').then((m) => ({ default: m.MediaPanel }))
+  import('./settings/MediaPanel.tsx').then((m) => ({ default: m.MediaPanel }))
 );
 const ExtensionsPanel = lazyWithRetry(() =>
-  import('./settings/ExtensionsPanel').then((m) => ({ default: m.ExtensionsPanel }))
+  import('./settings/ExtensionsPanel.tsx').then((m) => ({ default: m.ExtensionsPanel }))
 );
 const SyncAndAboutPanel = lazyWithRetry(() =>
-  import('./settings/SyncAndAboutPanel').then((m) => ({ default: m.SyncAndAboutPanel }))
+  import('./settings/SyncAndAboutPanel.tsx').then((m) => ({ default: m.SyncAndAboutPanel }))
 );
 
 const PanelFallback = () => (

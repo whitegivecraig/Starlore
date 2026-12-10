@@ -1,8 +1,8 @@
 import React from 'react';
 import { ChevronRight, Sliders } from 'lucide-react';
-import { DEFAULT_API_CONFIG } from '../../data/presets';
-import type { ApiConfig } from '../../types';
-import { Button, Field, Range, SectionCard, Switch, Textarea } from '../ui';
+import { DEFAULT_API_CONFIG } from '../../data/presets.ts';
+import type { ApiConfig } from '../../types/index.ts';
+import { Button, Field, Range, SectionCard, Switch, Textarea } from '../ui/index.ts';
 
 interface ApiAdvancedSectionProps {
   apiConfig: ApiConfig;

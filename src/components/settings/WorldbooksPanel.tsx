@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Check, Loader2, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { uid } from '../../utils/id';
-import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui';
-import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets';
-import type { Worldbook, WorldbookEntry } from '../../types';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { uid } from '../../utils/id.ts';
+import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
+import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets.ts';
+import type { Worldbook, WorldbookEntry } from '../../types/index.ts';
 
 type EntryFilter = 'all' | '地点' | '物品' | '势力' | '规则' | 'always';
 

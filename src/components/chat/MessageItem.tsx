@@ -15,11 +15,11 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import type { ChatMessage, MessageImage } from '../../types';
-import { MessageContent } from '../MessageContent';
-import { MessageImageCard } from '../MessageImage';
-import { Badge, Button, IconButton, Textarea } from '../ui';
-import { cn } from '../ui/cn';
+import type { ChatMessage, MessageImage } from '../../types/index.ts';
+import { MessageContent } from '../MessageContent.tsx';
+import { MessageImageCard } from '../MessageImage.tsx';
+import { Badge, Button, IconButton, Textarea } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
 
 export type BubbleVariant = 'user' | 'other-user' | 'directive' | 'ai' | 'cast';
 

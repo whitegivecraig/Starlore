@@ -1,4 +1,4 @@
-import type { VoiceProfile } from '../types';
+import type { VoiceProfile } from '../types/index.ts';
 
 /**
  * 生图 / 朗读 / 识别三家能力各自可以指向不同接口，但用户脑子里想的是「供应商」。

@@ -1,13 +1,13 @@
 import React, { useRef, useState } from 'react';
 import { ImagePlus, Loader2, Sparkles, Trash2, Upload, Wand2 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import type { Character } from '../../types';
-import type { EmotionTag } from '../../utils/emotionSprite';
-import { blobToDataUrl, compressDataUrl } from '../../utils/imageTools';
-import { buildImagePrompt, generateImage } from '../../utils/mediaImage';
-import { AvatarInline } from '../Avatar';
-import { Alert, Button, Input } from '../ui';
-import { cn } from '../ui/cn';
+import { useAppStore } from '../../store/useAppStore.ts';
+import type { Character } from '../../types/index.ts';
+import type { EmotionTag } from '../../utils/emotionSprite.ts';
+import { blobToDataUrl, compressDataUrl } from '../../utils/imageTools.ts';
+import { buildImagePrompt, generateImage } from '../../utils/mediaImage.ts';
+import { AvatarInline } from '../Avatar.tsx';
+import { Alert, Button, Input } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
 
 const EMOTION_SLOTS: Array<{
   key: EmotionTag;

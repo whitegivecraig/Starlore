@@ -11,22 +11,22 @@ import {
   Users,
   WandSparkles,
 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { uid } from '../../utils/id';
-import { parseImportFile } from '../../utils/importAssets';
-import { buildImagePrompt } from '../../utils/mediaClient';
-import type { SceneDirection } from '../../utils/mediaDirector';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { uid } from '../../utils/id.ts';
+import { parseImportFile } from '../../utils/importAssets.ts';
+import { buildImagePrompt } from '../../utils/mediaClient.ts';
+import type { SceneDirection } from '../../utils/mediaDirector.ts';
 import {
   directPersonaPortrait,
   generatePersonaFromDescription,
   refinePersonaNotes,
-} from '../../utils/personaAi';
-import { cardBaseline, isRealDialogue } from '../../utils/cardRefineState';
-import { AvatarInline } from '../Avatar';
-import { ImageStudio } from '../ImageStudio';
-import { Alert, Badge, Button, Field, IconButton, Input, SectionCard, Textarea } from '../ui';
-import { cn } from '../ui/cn';
-import type { UserPersona } from '../../types';
+} from '../../utils/personaAi.ts';
+import { cardBaseline, isRealDialogue } from '../../utils/cardRefineState.ts';
+import { AvatarInline } from '../Avatar.tsx';
+import { ImageStudio } from '../ImageStudio.tsx';
+import { Alert, Badge, Button, Field, IconButton, Input, SectionCard, Textarea } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
+import type { UserPersona } from '../../types/index.ts';
 
 const SCENE_MODES = [
   {

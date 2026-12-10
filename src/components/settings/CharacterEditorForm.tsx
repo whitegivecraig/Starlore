@@ -1,12 +1,12 @@
 import React from 'react';
 import { AudioLines, Download, ImagePlus, Save, Sparkles } from 'lucide-react';
-import type { SceneDirection } from '../../utils/mediaDirector';
-import { ImageStudio } from '../ImageStudio';
-import { AvatarInline } from '../Avatar';
-import { Alert, Button, Field, Input, Select, Textarea } from '../ui';
-import { cn } from '../ui/cn';
-import type { Character, Worldbook } from '../../types';
-import { EmotionSpritesSection } from './EmotionSpritesSection';
+import type { SceneDirection } from '../../utils/mediaDirector.ts';
+import { ImageStudio } from '../ImageStudio.tsx';
+import { AvatarInline } from '../Avatar.tsx';
+import { Alert, Button, Field, Input, Select, Textarea } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
+import type { Character, Worldbook } from '../../types/index.ts';
+import { EmotionSpritesSection } from './EmotionSpritesSection.tsx';
 
 interface CharacterEditorFormProps {
   editing: Character;

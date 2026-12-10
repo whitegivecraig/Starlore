@@ -1,4 +1,4 @@
-export { formatMediaError } from './mediaHttp';
+export { formatMediaError } from './mediaHttp.ts';
 export {
   buildImagePrompt,
   estimateImageBytes,
@@ -6,7 +6,7 @@ export {
   imageReady,
   polishImagePrompt,
   sceneTextForImage,
-} from './mediaImage';
+} from './mediaImage.ts';
 export {
   listBrowserVoices,
   pickBrowserVoice,
@@ -15,4 +15,4 @@ export {
   sttReady,
   synthesizeSpeech,
   transcribeAudio,
-} from './mediaSpeech';
+} from './mediaSpeech.ts';

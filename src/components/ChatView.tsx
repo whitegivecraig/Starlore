@@ -1,76 +1,76 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore.ts';
 import {
   matchWorldbookEntries,
   replacePlaceholders,
   resolveOpeningName,
   resolveSceneMode,
-} from '../utils/promptBuilder';
-import { isLocalBaseUrl } from '../utils/llmClient';
-import { stripNpcMarkers } from '../utils/npcCast';
-import { stripPlotProgress } from '../utils/plotPlan';
-import { stripStreamingVariableTags } from '../utils/macroEngine';
-import { readCharacterAffection } from '../utils/affection';
-import { applyTextRules } from '../utils/regexRules';
-import { bgmPlayer } from '../utils/bgmPlayer';
-import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine';
-import { resolveEmotionAvatar } from '../utils/emotionSprite';
-import { resolveCurrentLocationStatus } from '../utils/locationCard';
-import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat';
-import { copyText } from '../utils/clipboard';
-import { useSpeech } from '../hooks/useSpeech';
-import { useVoiceDirector } from '../hooks/useVoiceDirector';
-import { useVoiceInput } from '../hooks/useVoiceInput';
-import { useAutoCardRefine } from '../hooks/useAutoCardRefine';
-import { useAutoSummary } from '../hooks/useAutoSummary';
-import { useTheme } from '../hooks/useTheme';
-import { ImageLightbox } from './MessageImage';
-import { ImageJobDock } from './ImageJobDock';
-import { PanelErrorBoundary } from './ErrorBoundary';
-import { lazyWithRetry } from '../utils/lazyRetry';
+} from '../utils/promptBuilder.ts';
+import { isLocalBaseUrl } from '../utils/llmClient.ts';
+import { stripNpcMarkers } from '../utils/npcCast.ts';
+import { stripPlotProgress } from '../utils/plotPlan.ts';
+import { stripStreamingVariableTags } from '../utils/macroEngine.ts';
+import { readCharacterAffection } from '../utils/affection.ts';
+import { applyTextRules } from '../utils/regexRules.ts';
+import { bgmPlayer } from '../utils/bgmPlayer.ts';
+import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
+import { resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
+import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat.ts';
+import { copyText } from '../utils/clipboard.ts';
+import { useSpeech } from '../hooks/useSpeech.ts';
+import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
+import { useVoiceInput } from '../hooks/useVoiceInput.ts';
+import { useAutoCardRefine } from '../hooks/useAutoCardRefine.ts';
+import { useAutoSummary } from '../hooks/useAutoSummary.ts';
+import { useTheme } from '../hooks/useTheme.ts';
+import { ImageLightbox } from './MessageImage.tsx';
+import { ImageJobDock } from './ImageJobDock.tsx';
+import { PanelErrorBoundary } from './ErrorBoundary.tsx';
+import { lazyWithRetry } from '../utils/lazyRetry.ts';
 
 const ImageStudio = lazyWithRetry(() =>
-  import('./ImageStudio').then((m) => ({ default: m.ImageStudio }))
+  import('./ImageStudio.tsx').then((m) => ({ default: m.ImageStudio }))
 );
 const StageDock = lazyWithRetry(() =>
-  import('./StageDock').then((m) => ({ default: m.StageDock }))
+  import('./StageDock.tsx').then((m) => ({ default: m.StageDock }))
 );
 const StoryGraphModal = lazyWithRetry(() =>
-  import('./StoryGraphModal').then((m) => ({ default: m.StoryGraphModal }))
+  import('./StoryGraphModal.tsx').then((m) => ({ default: m.StoryGraphModal }))
 );
 const ContextInspectorModal = lazyWithRetry(() =>
-  import('./ContextInspectorModal').then((m) => ({ default: m.ContextInspectorModal }))
+  import('./ContextInspectorModal.tsx').then((m) => ({ default: m.ContextInspectorModal }))
 );
 // 跑团条：只有出现待判定检定或打开骰盘时才渲染
 const TrpgBar = lazyWithRetry(() =>
-  import('./chat/TrpgBar').then((m) => ({ default: m.TrpgBar }))
+  import('./chat/TrpgBar.tsx').then((m) => ({ default: m.TrpgBar }))
 );
 // 剧场导演条：只在挂机剧场打开时才渲染
 const TheaterBar = lazyWithRetry(() =>
-  import('./chat/TheaterBar').then((m) => ({ default: m.TheaterBar }))
+  import('./chat/TheaterBar.tsx').then((m) => ({ default: m.TheaterBar }))
 );
 // 场景档案抽屉带着沙盒扩展面板（SandboxFrame + extensionRegistry），只在点开时才需要
 const SceneStatusDrawer = lazyWithRetry(() =>
-  import('./SceneStatusDrawer').then((m) => ({ default: m.SceneStatusDrawer }))
+  import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusDrawer }))
 );
-import { Button } from './ui';
-import { TopBar } from './chat/TopBar';
-import { SceneStatusBar } from './chat/SceneStatusBar';
+import { Button } from './ui/index.ts';
+import { TopBar } from './chat/TopBar.tsx';
+import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
 import {
   DemoBanner,
   LiveWorldbookStrip,
   NoticeStack,
-} from './chat/Banners';
-import { MessageItem, type BubbleVariant } from './chat/MessageItem';
-import { Composer } from './chat/Composer';
-import { LocationCard } from './chat/LocationCard';
-import { useChatGeneration } from './chat/useChatGeneration';
-import { useChatImageJobs } from './chat/useChatImageJobs';
-import { useChatScroll } from './chat/useChatScroll';
-import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay';
-import type { SettingsTab } from './chat/types';
-import type { ChatMessage, Character, MessageImage } from '../types';
+} from './chat/Banners.tsx';
+import { MessageItem, type BubbleVariant } from './chat/MessageItem.tsx';
+import { Composer } from './chat/Composer.tsx';
+import { LocationCard } from './chat/LocationCard.tsx';
+import { useChatGeneration } from './chat/useChatGeneration.ts';
+import { useChatImageJobs } from './chat/useChatImageJobs.ts';
+import { useChatScroll } from './chat/useChatScroll.ts';
+import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay.ts';
+import type { SettingsTab } from './chat/types.ts';
+import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
 
 interface ChatViewProps {

@@ -1,4 +1,4 @@
-import type { PromptBlock } from '../utils/promptPreset';
+import type { PromptBlock } from '../utils/promptPreset.ts';
 
 /** 由角色卡推断出的声音画像：决定「用什么音色、多快、什么情绪」 */
 export interface VoiceProfile {

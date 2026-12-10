@@ -1,4 +1,4 @@
-import type { VariableMap } from './macroEngine';
+import type { VariableMap } from './macroEngine.ts';
 
 export interface AffectionTier {
   label: string;

@@ -16,11 +16,11 @@ import {
   VolumeX,
   Wallet,
 } from 'lucide-react';
-import type { Character } from '../../types';
-import { AvatarInline } from '../Avatar';
-import { cn, IconButton } from '../ui';
-import type { SettingsTab } from './types';
-import type { Theme } from '../../hooks/useTheme';
+import type { Character } from '../../types/index.ts';
+import { AvatarInline } from '../Avatar.tsx';
+import { cn, IconButton } from '../ui/index.ts';
+import type { SettingsTab } from './types.ts';
+import type { Theme } from '../../hooks/useTheme.ts';
 
 interface TopBarProps {
   character: Character;

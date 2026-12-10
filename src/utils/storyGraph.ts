@@ -1,4 +1,4 @@
-import type { Character, ChatSession, SessionSummary, UserPersona } from '../types';
+import type { Character, ChatSession, SessionSummary, UserPersona } from '../types/index.ts';
 
 export interface StoryTreeNode {
   session: ChatSession;

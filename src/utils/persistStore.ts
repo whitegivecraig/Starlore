@@ -1,5 +1,5 @@
-import type { PersistedState } from '../store/useAppStore';
-import type { ChatMessage, ChatSession } from '../types';
+import type { PersistedState } from '../store/useAppStore.ts';
+import type { ChatMessage, ChatSession } from '../types/index.ts';
 
 /**
  * 存档存储层：IndexedDB 分片增量存储为主 + localStorage 轻量同步兜底。

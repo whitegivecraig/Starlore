@@ -1,4 +1,4 @@
-import type { ApiConfig, Character, MediaConfig, UserPersona, Worldbook } from '../types';
+import type { ApiConfig, Character, MediaConfig, UserPersona, Worldbook } from '../types/index.ts';
 
 export const DEFAULT_SYSTEM_DIRECTIVE = `你正在进行一场沉浸式的文字角色扮演（Roleplay）。
 请严格遵守以下准则：

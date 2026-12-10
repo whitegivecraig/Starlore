@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import { SlidersHorizontal, Volume2, X } from 'lucide-react';
-import type { Character } from '../types';
-import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite';
-import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge';
-import { AvatarInline } from './Avatar';
-import { Badge, IconButton } from './ui';
-import { cn } from './ui/cn';
+import type { Character } from '../types/index.ts';
+import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge.ts';
+import { AvatarInline } from './Avatar.tsx';
+import { Badge, IconButton } from './ui/index.ts';
+import { cn } from './ui/cn.ts';
 
 interface StageDockProps {
   character: Character;

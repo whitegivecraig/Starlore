@@ -1,30 +1,30 @@
 import { Suspense, useEffect, useState } from 'react';
 import { AlertTriangle, Undo2, X } from 'lucide-react';
-import { useAppStore } from './store/useAppStore';
-import { AppStoreProvider } from './store/AppStoreProvider';
-import { ChatView } from './components/ChatView';
-import { SessionsDrawer } from './components/SessionsDrawer';
-import { SessionsPanel } from './components/SessionsDrawer';
-import { Button, IconButton } from './components/ui';
-import { AppErrorBoundary } from './components/ErrorBoundary';
-import { lazyWithRetry } from './utils/lazyRetry';
+import { useAppStore } from './store/useAppStore.ts';
+import { AppStoreProvider } from './store/AppStoreProvider.tsx';
+import { ChatView } from './components/ChatView.tsx';
+import { SessionsDrawer } from './components/SessionsDrawer.tsx';
+import { SessionsPanel } from './components/SessionsDrawer.tsx';
+import { Button, IconButton } from './components/ui/index.ts';
+import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
+import { lazyWithRetry } from './utils/lazyRetry.ts';
 // 更新检查在启动 2 秒后才跑，实现按需加载（只留类型在主包）
-import type { UpdateInfo } from './utils/appUpdater';
-import type { SettingsTab } from './components/chat/types';
+import type { UpdateInfo } from './utils/appUpdater.ts';
+import type { SettingsTab } from './components/chat/types.ts';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
 import { extractSyncCodeFromUrl } from './utils/syncUrl.ts';
 
 const SettingsModal = lazyWithRetry(() =>
-  import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
+  import('./components/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal }))
 );
 const SyncModal = lazyWithRetry(() =>
-  import('./components/SyncModal').then((m) => ({ default: m.SyncModal }))
+  import('./components/SyncModal.tsx').then((m) => ({ default: m.SyncModal }))
 );
 const UpdateModal = lazyWithRetry(() =>
-  import('./components/UpdateModal').then((m) => ({ default: m.UpdateModal }))
+  import('./components/UpdateModal.tsx').then((m) => ({ default: m.UpdateModal }))
 );
 const AgentWorkbenchModal = lazyWithRetry(() =>
-  import('./components/AgentWorkbenchModal').then((m) => ({
+  import('./components/AgentWorkbenchModal.tsx').then((m) => ({
     default: m.AgentWorkbenchModal,
   }))
 );
@@ -80,7 +80,7 @@ export function App() {
     const timer = window.setTimeout(() => {
       void (async () => {
         const { checkForAppUpdate, isUpdateSnoozed, shouldAutoShowUpdate } = await import(
-          './utils/appUpdater'
+          './utils/appUpdater.ts'
         );
         const info = await checkForAppUpdate();
         if (!alive || !info || info.level === 'none') return;
@@ -140,7 +140,7 @@ export function App() {
       return;
     }
     // 动态引入，避免把 appUpdater 拉进首屏包；模块此前已加载，这里命中缓存
-    void import('./utils/appUpdater').then((m) => m.markUpdateSeen(info.latestVersion));
+    void import('./utils/appUpdater.ts').then((m) => m.markUpdateSeen(info.latestVersion));
   };
 
   return (

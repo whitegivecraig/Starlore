@@ -1,13 +1,13 @@
 import React, { useMemo, useState } from 'react';
 import { BookOpen, Compass, Download, Globe, MessageSquare, ShieldCheck } from 'lucide-react';
-import { STARTER_PACKS } from '../data/starterPacks';
-import { useAppStore } from '../store/useAppStore';
+import { STARTER_PACKS } from '../data/starterPacks.ts';
+import { useAppStore } from '../store/useAppStore.ts';
 import {
   parseDiscoverFeedJson,
   toImportedCharacter,
   type DiscoverCardItem,
-} from '../utils/discoverFeed';
-import { Alert, Badge, Button, Input, Modal, Textarea } from './ui';
+} from '../utils/discoverFeed.ts';
+import { Alert, Badge, Button, Input, Modal, Textarea } from './ui/index.ts';
 
 interface DiscoverModalProps {
   open: boolean;

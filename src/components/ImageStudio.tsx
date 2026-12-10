@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Clapperboard, ImagePlus, Loader2, RotateCcw, Wand2 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
+import { useAppStore } from '../store/useAppStore.ts';
 import {
   formatMediaError,
   generateImage,
   imageReady,
   polishImagePrompt,
-} from '../utils/mediaClient';
-import { sizeToPixels, type SceneDirection } from '../utils/mediaDirector';
-import { Alert, Badge, Button, Field, Modal, Select, Textarea } from './ui';
-import type { MessageImage } from '../types';
+} from '../utils/mediaClient.ts';
+import { sizeToPixels, type SceneDirection } from '../utils/mediaDirector.ts';
+import { Alert, Badge, Button, Field, Modal, Select, Textarea } from './ui/index.ts';
+import type { MessageImage } from '../types/index.ts';
 
 const SIZES = [
   { value: '1024x1024', label: '方形 1024×1024' },

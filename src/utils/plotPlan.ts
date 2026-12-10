@@ -1,4 +1,4 @@
-import type { PlotGoal, PlotPlan } from '../types';
+import type { PlotGoal, PlotPlan } from '../types/index.ts';
 
 /**
  * 玩家规定的大致剧情 / 玩法

@@ -1,5 +1,5 @@
-import type { ApiConfig, Character, OpenAIMessage } from '../types';
-import { requestTaskChatCompletion } from './sidecarClient';
+import type { ApiConfig, Character, OpenAIMessage } from '../types/index.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
 
 /**
  * 用一句自然语言描述生成一个立体角色。

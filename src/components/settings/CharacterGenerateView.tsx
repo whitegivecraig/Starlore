@@ -1,6 +1,6 @@
 import React from 'react';
 import { ArrowLeft, WandSparkles } from 'lucide-react';
-import { Alert, Button, Field, Textarea } from '../ui';
+import { Alert, Button, Field, Textarea } from '../ui/index.ts';
 
 interface CharacterGenerateViewProps {
   description: string;

@@ -12,14 +12,14 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
-import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/exportMarkdown';
+import { useAppStore } from '../store/useAppStore.ts';
+import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/exportMarkdown.ts';
 // 只在导入导出时才用到：773 行的解析器不该进首屏主包，改成点击时再按需加载
-import type { ParsedImport, StoryDraft } from '../utils/importAssets';
-import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory';
-import { AvatarInline } from './Avatar';
-import { Alert, Button, Drawer, EmptyState, Field, IconButton, Input, Select } from './ui';
-import { cn } from './ui/cn';
+import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
+import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory.ts';
+import { AvatarInline } from './Avatar.tsx';
+import { Alert, Button, Drawer, EmptyState, Field, IconButton, Input, Select } from './ui/index.ts';
+import { cn } from './ui/cn.ts';
 
 interface SessionsPanelProps {
   /** 选中存档后的回调：抽屉模式下用来顺手关抽屉；常驻侧栏不用传 */
@@ -122,7 +122,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
 
   /** 导出完整存档包 JSON（含角色、配角、世界书、面具、长期摘要与变量） */
   const handleExportBundle = async () => {
-    const { exportSessionBundleJson } = await import('../utils/importAssets');
+    const { exportSessionBundleJson } = await import('../utils/importAssets.ts');
     const json = exportSessionBundleJson({
       session: activeSession,
       characters,
@@ -141,7 +141,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     setImportError(null);
     setImporting(true);
     try {
-      const { parseImportFile } = await import('../utils/importAssets');
+      const { parseImportFile } = await import('../utils/importAssets.ts');
       const parsed = await parseImportFile(file);
       const hasAssets =
         parsed.stories.length > 0 ||

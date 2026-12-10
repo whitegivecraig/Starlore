@@ -1,5 +1,5 @@
-import type { Character, ChatMessage, UserPersona } from '../../types';
-import type { Responder } from '../../utils/promptBuilder';
+import type { Character, ChatMessage, UserPersona } from '../../types/index.ts';
+import type { Responder } from '../../utils/promptBuilder.ts';
 
 const AUTO_REPLY_ID = '__auto__';
 

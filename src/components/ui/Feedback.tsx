@@ -6,7 +6,7 @@ import {
   XCircle,
   type LucideIcon,
 } from 'lucide-react';
-import { cn } from './cn';
+import { cn } from './cn.ts';
 
 export type Tone = 'info' | 'success' | 'warn' | 'danger' | 'cast' | 'art' | 'neutral';
 

@@ -8,14 +8,14 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { useSpeech } from '../../hooks/useSpeech';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { useSpeech } from '../../hooks/useSpeech.ts';
 import {
   estimateImageBytes,
   imageReady,
   listBrowserVoices,
   sttReady,
-} from '../../utils/mediaClient';
+} from '../../utils/mediaClient.ts';
 import {
   Alert,
   Badge,
@@ -27,10 +27,10 @@ import {
   Select,
   Switch,
   Textarea,
-} from '../ui';
-import { cn } from '../ui/cn';
-import { MediaEndpointFields } from './MediaEndpointFields';
-import { OPENAI_VOICES, effectiveVendor } from '../../utils/mediaProviders';
+} from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
+import { MediaEndpointFields } from './MediaEndpointFields.tsx';
+import { OPENAI_VOICES, effectiveVendor } from '../../utils/mediaProviders.ts';
 
 const SAMPLE_TEXT =
   '晚风从半开的窗子吹进来，带着雨后泥土的味道。她抬起头，轻轻笑了一下：“你终于来了。”';

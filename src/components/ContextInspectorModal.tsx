@@ -1,8 +1,8 @@
 import React from 'react';
 import { Eye, Layers, ScrollText, TriangleAlert } from 'lucide-react';
-import { Alert, Badge, Modal, SectionCard } from './ui';
-import { useContextPreview } from './chat/useContextPreview';
-import type { PromptSectionStat } from '../utils/promptBuilder';
+import { Alert, Badge, Modal, SectionCard } from './ui/index.ts';
+import { useContextPreview } from './chat/useContextPreview.ts';
+import type { PromptSectionStat } from '../utils/promptBuilder.ts';
 
 interface ContextInspectorModalProps {
   open: boolean;

@@ -1,4 +1,4 @@
-import type { Character, ChatMessage, OpenAIMessage, Worldbook, WorldbookEntry } from '../types';
+import type { Character, ChatMessage, OpenAIMessage, Worldbook, WorldbookEntry } from '../types/index.ts';
 
 export const DEFAULT_MAX_PROMPT_CHARS = 24_000;
 export const DEFAULT_MAX_PROMPT_TOKENS = 8_192;

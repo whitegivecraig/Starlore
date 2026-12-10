@@ -1,5 +1,5 @@
 import React from 'react';
-import { isChunkLoadError } from '../utils/lazyRetry';
+import { isChunkLoadError } from '../utils/lazyRetry.ts';
 
 interface ErrorBoundaryState {
   error: Error | null;

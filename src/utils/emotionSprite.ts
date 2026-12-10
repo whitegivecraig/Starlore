@@ -1,4 +1,4 @@
-import type { Character } from '../types';
+import type { Character } from '../types/index.ts';
 
 export type EmotionTag = 'neutral' | 'happy' | 'sad' | 'angry' | 'shy' | 'surprised';
 

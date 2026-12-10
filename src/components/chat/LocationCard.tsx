@@ -1,6 +1,6 @@
 import React from 'react';
 import { BookOpen, Clock, CloudSun, MapPin, X } from 'lucide-react';
-import type { LocationCardStatus } from '../../utils/locationCard';
+import type { LocationCardStatus } from '../../utils/locationCard.ts';
 
 interface LocationCardProps {
   status: LocationCardStatus;

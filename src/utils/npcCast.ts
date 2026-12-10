@@ -1,4 +1,4 @@
-import type { ApiConfig, Character, OpenAIMessage } from '../types';
+import type { ApiConfig, Character, OpenAIMessage } from '../types/index.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 
 /**

@@ -1,12 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { FileUp, Info, Plus, RotateCcw, Route, Save, Trash2, Upload } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import { uid } from '../../utils/id';
-import type { PlotPlan, TrpgRulePreset } from '../../types';
-import { normalizePlotPlan, parsePlotText } from '../../utils/plotPlan';
-import { TRPG_PRESET_LABELS } from '../../utils/trpgEngine';
-import { readImportFile } from '../../utils/importAssets';
-import { Alert, Button, Field, IconButton, Input, Modal, Select, Switch, Textarea } from '../ui';
+import { useAppStore } from '../../store/useAppStore.ts';
+import { uid } from '../../utils/id.ts';
+import type { PlotPlan, TrpgRulePreset } from '../../types/index.ts';
+import { normalizePlotPlan, parsePlotText } from '../../utils/plotPlan.ts';
+import { TRPG_PRESET_LABELS } from '../../utils/trpgEngine.ts';
+import { readImportFile } from '../../utils/importAssets.ts';
+import { Alert, Button, Field, IconButton, Input, Modal, Select, Switch, Textarea } from '../ui/index.ts';
 
 /**
  * 剧情玩法：玩家给「当前存档」定一个大致走向和玩法规则。

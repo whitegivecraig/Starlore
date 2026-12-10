@@ -6,7 +6,7 @@ import type {
   OpenAIMessage,
   SessionSummary,
   Worldbook,
-} from '../types';
+} from '../types/index.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 import { stripNpcMarkers } from './npcCast.ts';
 import { stripPlotProgress } from './plotPlan.ts';

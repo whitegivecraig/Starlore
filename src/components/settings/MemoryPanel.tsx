@@ -1,20 +1,20 @@
 import React, { useEffect, useState } from 'react';
 import { Brain, Database, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import type { SessionSummary } from '../../types';
+import { useAppStore } from '../../store/useAppStore.ts';
+import type { SessionSummary } from '../../types/index.ts';
 import {
   fetchEmbeddings,
   getMemoryDbStats,
   isNativeMemoryDbAvailable,
   type MemoryDbStats,
-} from '../../utils/hybridMemory';
+} from '../../utils/hybridMemory.ts';
 import {
   latestSummaryOf,
   pendingSummaryStats,
   resolvedWorldbookId,
   summarizeSession,
-} from '../../utils/sessionMemory';
-import { Alert, Badge, Button, Field, IconButton, Input, Switch, Textarea } from '../ui';
+} from '../../utils/sessionMemory.ts';
+import { Alert, Badge, Button, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
 
 /**
  * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。

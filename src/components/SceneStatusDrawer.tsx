@@ -1,11 +1,11 @@
 import React from 'react';
 import { BookOpen, Heart, Puzzle, Route, Sparkles, Sliders } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore';
-import { readCharacterAffection, readCustomVariables } from '../utils/affection';
-import { AvatarInline } from './Avatar';
-import { SandboxFrame } from './SandboxFrame';
-import { Badge, Button, Drawer, EmptyState, SectionCard, Switch } from './ui';
-import type { SettingsTab } from './chat/types';
+import { useAppStore } from '../store/useAppStore.ts';
+import { readCharacterAffection, readCustomVariables } from '../utils/affection.ts';
+import { AvatarInline } from './Avatar.tsx';
+import { SandboxFrame } from './SandboxFrame.tsx';
+import { Badge, Button, Drawer, EmptyState, SectionCard, Switch } from './ui/index.ts';
+import type { SettingsTab } from './chat/types.ts';
 
 interface SceneStatusDrawerProps {
   open: boolean;

@@ -1,7 +1,7 @@
-import type { ApiConfig, ChatMessage, ChatSession, UserPersona } from '../types';
-import { requestTaskChatCompletion } from './sidecarClient';
-import { buildImagePrompt } from './mediaClient';
-import { type SceneDirection } from './mediaDirector';
+import type { ApiConfig, ChatMessage, ChatSession, UserPersona } from '../types/index.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
+import { buildImagePrompt } from './mediaClient.ts';
+import { type SceneDirection } from './mediaDirector.ts';
 
 export interface GeneratedPersonaDraft {
   name: string;

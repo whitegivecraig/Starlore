@@ -1,7 +1,7 @@
-import type { ApiConfig, ChatMessage, ChatSession, Character, OpenAIMessage } from '../types';
-import { requestTaskChatCompletion } from './sidecarClient';
-import { stripNpcMarkers } from './npcCast';
-import { stripSpeakerMarker } from './speakerMarker';
+import type { ApiConfig, ChatMessage, ChatSession, Character, OpenAIMessage } from '../types/index.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
+import { stripNpcMarkers } from './npcCast.ts';
+import { stripSpeakerMarker } from './speakerMarker.ts';
 
 /**
  * 角色卡「连续性微调」

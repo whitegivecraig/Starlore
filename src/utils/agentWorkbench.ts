@@ -4,7 +4,7 @@ import type {
   MediaConfig,
   Worldbook,
   WorldbookEntry,
-} from '../types';
+} from '../types/index.ts';
 import { uid } from './id.ts';
 import { makeRule, ruleError, type TextRule } from './regexRules.ts';
 import { ENTER_KEY_SYNC_EVENT } from './workbenchEvents.ts';

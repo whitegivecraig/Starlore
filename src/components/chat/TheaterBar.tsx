@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clapperboard, Play, Square, Volume2, X } from 'lucide-react';
-import type { Character } from '../../types';
-import { Button } from '../ui';
+import type { Character } from '../../types/index.ts';
+import { Button } from '../ui/index.ts';
 
 interface TheaterBarProps {
   open: boolean;

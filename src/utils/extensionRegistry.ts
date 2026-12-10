@@ -1,4 +1,4 @@
-import type { ExtensionPermission, StarloreExtension } from '../types';
+import type { ExtensionPermission, StarloreExtension } from '../types/index.ts';
 import { uid } from './id.ts';
 
 export const ALL_EXTENSION_PERMISSIONS: ExtensionPermission[] = [

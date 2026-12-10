@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Download, MessageSquare, Sparkles, Trash2 } from 'lucide-react';
-import { AvatarInline } from '../Avatar';
-import { Badge, Button, IconButton } from '../ui';
-import { cn } from '../ui/cn';
-import type { Character } from '../../types';
+import { AvatarInline } from '../Avatar.tsx';
+import { Badge, Button, IconButton } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
+import type { Character } from '../../types/index.ts';
 
 interface CharacterRowProps {
   character: Character;

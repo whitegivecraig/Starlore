@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { ApiConfig, ChatSession, MediaConfig, Worldbook } from '../src/types';
+import type { ApiConfig, ChatSession, MediaConfig, Worldbook } from '../src/types/index.ts';
 import { validatePlan, type WorkbenchState } from '../src/utils/agentWorkbench.ts';
 import {
   buildPlannerSystemPrompt,

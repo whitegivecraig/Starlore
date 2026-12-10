@@ -4,7 +4,7 @@ import {
   PRESET_CHARACTERS,
   PRESET_PERSONAS,
   PRESET_WORLDBOOKS,
-} from '../data/presets';
+} from '../data/presets.ts';
 import type {
   ApiConfig,
   Character,
@@ -12,11 +12,11 @@ import type {
   MediaConfig,
   SessionSummary,
   UserPersona,
-} from '../types';
-import { uid } from '../utils/id';
-import { replacePlaceholders } from '../utils/promptBuilder';
-import { normalizeSummary } from '../utils/sessionMemory';
-import type { PersistedState } from './useAppStore';
+} from '../types/index.ts';
+import { uid } from '../utils/id.ts';
+import { replacePlaceholders } from '../utils/promptBuilder.ts';
+import { normalizeSummary } from '../utils/sessionMemory.ts';
+import type { PersistedState } from './useAppStore.ts';
 
 export function numOrNow(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;

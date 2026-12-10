@@ -1,8 +1,8 @@
-import type { ApiConfig, ImageGenConfig, MessageImage } from '../types';
-import { requestTaskChatCompletion } from './sidecarClient';
-import { blobToDataUrl, compressDataUrl } from './imageTools';
-import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp';
-import { detectVendor } from './mediaProviders';
+import type { ApiConfig, ImageGenConfig, MessageImage } from '../types/index.ts';
+import { requestTaskChatCompletion } from './sidecarClient.ts';
+import { blobToDataUrl, compressDataUrl } from './imageTools.ts';
+import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp.ts';
+import { detectVendor } from './mediaProviders.ts';
 
 /** 入库时的图片最长边：768 的 JPEG 大约 70~120KB，塞进 localStorage 才不至于一次几张就爆配额 */
 const DEFAULT_MAX_EDGE = 768;

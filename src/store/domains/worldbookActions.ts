@@ -1,8 +1,8 @@
-import type { Worldbook } from '../../types';
-import { uid } from '../../utils/id';
-import type { ParsedPlace } from '../../utils/npcCast';
-import { uniqueImportedName } from '../stateNormalizer';
-import type { PersistedState } from '../useAppStore';
+import type { Worldbook } from '../../types/index.ts';
+import { uid } from '../../utils/id.ts';
+import type { ParsedPlace } from '../../utils/npcCast.ts';
+import { uniqueImportedName } from '../stateNormalizer.ts';
+import type { PersistedState } from '../useAppStore.ts';
 
 export function upsertWorldbookInState(prev: PersistedState, wb: Worldbook): PersistedState {
   const exists = prev.worldbooks.some((w) => w.id === wb.id);

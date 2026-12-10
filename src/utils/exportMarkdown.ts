@@ -1,4 +1,4 @@
-import type { Character, ChatSession, UserPersona } from '../types';
+import type { Character, ChatSession, UserPersona } from '../types/index.ts';
 
 /** 把一条存档导出成可读的 Markdown：方便备份、分享和二次加工 */
 export function sessionToMarkdown(params: {

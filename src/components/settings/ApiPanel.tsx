@@ -7,16 +7,16 @@ import {
   Sliders,
   Wallet,
 } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore';
-import type { LlmProtocol } from '../../types';
-import { fetchAvailableModels, isLocalBaseUrl } from '../../utils/llmClient';
-import { resolveProtocol } from '../../utils/llmProtocols';
+import { useAppStore } from '../../store/useAppStore.ts';
+import type { LlmProtocol } from '../../types/index.ts';
+import { fetchAvailableModels, isLocalBaseUrl } from '../../utils/llmClient.ts';
+import { resolveProtocol } from '../../utils/llmProtocols.ts';
 import {
   currencySymbol,
   fetchBalance,
   formatBalanceTime,
   normalizeBalanceError,
-} from '../../utils/balanceClient';
+} from '../../utils/balanceClient.ts';
 import {
   Alert,
   Button,
@@ -26,10 +26,10 @@ import {
   SectionCard,
   Select,
   Switch,
-} from '../ui';
-import { SetupWizard } from './SetupWizard';
-import { SidecarConfigSection } from './SidecarConfigSection';
-import { ApiAdvancedSection } from './ApiAdvancedSection';
+} from '../ui/index.ts';
+import { SetupWizard } from './SetupWizard.tsx';
+import { SidecarConfigSection } from './SidecarConfigSection.tsx';
+import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
 
 const API_PRESETS: Array<{
   label: string;

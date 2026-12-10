@@ -1,4 +1,4 @@
-import type { ApiConfig, OpenAIMessage } from '../types';
+import type { ApiConfig, OpenAIMessage } from '../types/index.ts';
 import {
   buildAnthropicPayload,
   buildGeminiPayload,

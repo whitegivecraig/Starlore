@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { ApiConfig, MediaConfig, VoiceProfile } from '../types';
+import type { ApiConfig, MediaConfig, VoiceProfile } from '../types/index.ts';
 import {
   formatMediaError,
   pickBrowserVoice,
   splitForSpeech,
   stripForSpeech,
   synthesizeSpeech,
-} from '../utils/mediaClient';
+} from '../utils/mediaClient.ts';
 
 /** 一条消息该用什么声音念：来自角色卡推断，手填的音色优先于推断结果 */
 export interface SpeechProfile {

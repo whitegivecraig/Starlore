@@ -8,16 +8,16 @@ import type {
   MessageImage,
   UserPersona,
   Worldbook,
-} from '../../types';
-import { uid } from '../../utils/id';
+} from '../../types/index.ts';
+import { uid } from '../../utils/id.ts';
 import {
   buildImagePrompt,
   formatMediaError,
   generateImage,
   sceneTextForImage,
-} from '../../utils/mediaClient';
-import { directSceneImage, type SceneDirection } from '../../utils/mediaDirector';
-import type { ImageJob } from '../ImageJobDock';
+} from '../../utils/mediaClient.ts';
+import { directSceneImage, type SceneDirection } from '../../utils/mediaDirector.ts';
+import type { ImageJob } from '../ImageJobDock.tsx';
 
 export interface ImageTarget {
   messageId: string;

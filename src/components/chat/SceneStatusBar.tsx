@@ -9,10 +9,10 @@ import {
   UserRound,
   Users,
 } from 'lucide-react';
-import { Badge, cn } from '../ui';
-import type { CharacterAffectionStatus } from '../../utils/affection';
-import type { SceneMode } from '../../utils/promptBuilder';
-import type { Character } from '../../types';
+import { Badge, cn } from '../ui/index.ts';
+import type { CharacterAffectionStatus } from '../../utils/affection.ts';
+import type { SceneMode } from '../../utils/promptBuilder.ts';
+import type { Character } from '../../types/index.ts';
 
 interface SceneStatusBarProps {
   characterName: string;
