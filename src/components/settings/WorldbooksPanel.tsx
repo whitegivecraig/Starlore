@@ -1,7 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Check, Loader2, Plus, Save, Search, Trash2, Upload } from 'lucide-react';
+import { BookOpen, Check, Loader2, Minimize2, Plus, Save, Search, Sparkles, Trash2, Upload, X } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import { uid } from '../../utils/id.ts';
+import {
+  analyzeWorldbookSize,
+  compactWorldbookLossless,
+  compressWorldbookWithAi,
+  type AiCompressProgress,
+} from '../../utils/worldbookCompressor.ts';
 import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
 import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets.ts';
 import type { Worldbook, WorldbookEntry } from '../../types/index.ts';
@@ -18,7 +24,7 @@ function inferEntryCategory(entry: WorldbookEntry): '地点' | '物品' | '势�
 }
 
 export const WorldbooksPanel: React.FC = () => {
-  const { worldbooks, upsertWorldbook, deleteWorldbook, importWorldbooks } = useAppStore();
+  const { apiConfig, worldbooks, upsertWorldbook, deleteWorldbook, importWorldbooks } = useAppStore();
   const [editing, setEditing] = useState<Worldbook | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,7 +32,68 @@ export const WorldbooksPanel: React.FC = () => {
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [entryFilter, setEntryFilter] = useState<EntryFilter>('all');
   const [entryQuery, setEntryQuery] = useState('');
+  const [compressing, setCompressing] = useState(false);
+  const [compressProgress, setCompressProgress] = useState<AiCompressProgress | null>(null);
+  const compressAbortRef = useRef<AbortController | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
+
+  const sizeReport = useMemo(
+    () => (editing ? analyzeWorldbookSize(editing) : null),
+    [editing]
+  );
+
+  const handleLosslessCompact = () => {
+    if (!editing) return;
+    setError(null);
+    const res = compactWorldbookLossless(editing, { demoteHeavyAlwaysActive: true });
+    upsertWorldbook(res.worldbook);
+    setEditing(res.worldbook);
+    const saved = Math.max(0, res.beforeChars - res.afterChars);
+    setNotice(
+      `已另存「${res.worldbook.name}」（原卡完整保留）：精简 ${saved} 字，并将 ${res.demotedCount} 条超长常驻条目转为关键词按需触发。`
+    );
+  };
+
+  const handleAiCompress = async () => {
+    if (!editing || compressing) return;
+    if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
+      setError('还没配置模型：请先在「接口与模型」配置主模型或旁路小模型后再分批提炼');
+      return;
+    }
+    setError(null);
+    setNotice(null);
+    setCompressing(true);
+    setCompressProgress(null);
+    const ac = new AbortController();
+    compressAbortRef.current = ac;
+    try {
+      const res = await compressWorldbookWithAi({
+        worldbook: editing,
+        apiConfig,
+        signal: ac.signal,
+        onProgress: (p) => setCompressProgress(p),
+      });
+      if (res.compressedCount === 0 && res.fallbackCount === 0) {
+        setNotice('当前世界书没有超过 1,200 字的超长条目，无需 AI 提炼（可直接用「0 Token 无损瘦身」）。');
+        return;
+      }
+      upsertWorldbook(res.worldbook);
+      setEditing(res.worldbook);
+      const fallbackNote =
+        res.fallbackCount > 0
+          ? `；另有 ${res.fallbackCount} 项因模型输出异常已自动保留原文以防丢数据`
+          : '';
+      setNotice(
+        `已提炼并另存「${res.worldbook.name}」（原卡完整保留）：提炼 ${res.compressedCount} 项，总字数 ${res.beforeChars.toLocaleString()} → ${res.afterChars.toLocaleString()}${fallbackNote}。`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '分批提炼失败');
+    } finally {
+      setCompressing(false);
+      setCompressProgress(null);
+      compressAbortRef.current = null;
+    }
+  };
 
   useEffect(() => {
     if (!confirmDeleteId) return;
@@ -182,6 +249,84 @@ export const WorldbooksPanel: React.FC = () => {
             />
           </Field>
         </div>
+
+        {sizeReport && (
+          <div
+            className={`space-y-2 rounded-xl border p-2.5 ${
+              sizeReport.isHuge
+                ? 'border-warn-line bg-warn-soft/50'
+                : 'border-line bg-inset/50'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 text-xs">
+                <span className="font-medium text-fg">
+                  体量诊断：{sizeReport.totalChars.toLocaleString()} 字（约{' '}
+                  {sizeReport.estimatedTokens.toLocaleString()} token）
+                </span>
+                {sizeReport.alwaysActiveChars > 0 && (
+                  <Badge tone={sizeReport.alwaysActiveChars >= 4000 ? 'warn' : 'neutral'}>
+                    常驻 {sizeReport.alwaysActiveChars.toLocaleString()} 字
+                  </Badge>
+                )}
+                {sizeReport.heavyEntries.length > 0 && (
+                  <Badge tone="warn">
+                    {sizeReport.heavyEntries.length} 条超长设定（最长{' '}
+                    {sizeReport.heavyEntries[0].chars.toLocaleString()} 字）
+                  </Badge>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button
+                  size="xs"
+                  icon={<Minimize2 className="h-3 w-3" />}
+                  onClick={handleLosslessCompact}
+                  disabled={compressing}
+                  title="清理冗余空行/注释，并将超长常驻条目转为按关键词触发，另存新副本不破坏原卡"
+                >
+                  0 Token 瘦身另存
+                </Button>
+                {compressing ? (
+                  <Button
+                    size="xs"
+                    variant="danger"
+                    icon={<X className="h-3 w-3" />}
+                    onClick={() => compressAbortRef.current?.abort()}
+                  >
+                    取消提炼
+                  </Button>
+                ) : (
+                  <Button
+                    size="xs"
+                    variant="primary"
+                    icon={<Sparkles className="h-3 w-3" />}
+                    onClick={() => void handleAiCompress()}
+                    title="每批 ≤5000 字安全分片送往旁路小模型/主模型提炼，另存为「提炼版」副本"
+                  >
+                    AI 分批提炼另存
+                  </Button>
+                )}
+              </div>
+            </div>
+            {sizeReport.isHuge && !compressing && (
+              <p className="text-[11px] leading-relaxed text-warn-fg">
+                超大世界卡直接全量常驻会挤爆上下文预算；推荐先点「0 Token 瘦身另存」把超长常驻转为关键词按需触发，或用「AI 分批提炼」按 ≤5,000 字分片压缩为高密度副本（原卡完整保留）。
+              </p>
+            )}
+            {compressing && compressProgress && (
+              <div className="flex items-center gap-2 text-[11px] text-info-fg">
+                <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" />
+                <span>
+                  正在分片提炼（{compressProgress.done}/{Math.max(1, compressProgress.total)}）：
+                  「{compressProgress.currentTitle}」· 已累计压缩 {compressProgress.savedChars.toLocaleString()} 字
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {notice && <Alert tone="success">{notice}</Alert>}
+        {error && <Alert tone="danger">{error}</Alert>}
 
         <div className="space-y-2 border-t border-line pt-2">
           <div className="flex items-center justify-between gap-2">
