@@ -40,6 +40,8 @@ src-tauri/gen/android/app/src/main/jniLibs/
 # 签名密钥与环境配置
 *.jks
 *.keystore
+*.pem
+*.key
 .env
 .env.*
 !.env.example

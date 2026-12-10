@@ -1,9 +1,9 @@
 ﻿[CmdletBinding()]
 param(
-    [string]$KeyPath = "$env:USERPROFILE\Downloads\a321.pem",
-    [string]$HostAddr = "root@47.103.11.36",
-    [string]$RemoteRoot = "/www/wwwroot/rp",
-    [string]$SiteUrl = "http://47.103.11.36/rp/",
+    [string]$KeyPath = $env:STARLORE_DEPLOY_KEY,
+    [string]$HostAddr = $env:STARLORE_DEPLOY_HOST,
+    [string]$RemoteRoot = $env:STARLORE_DEPLOY_ROOT,
+    [string]$SiteUrl = $env:STARLORE_DEPLOY_URL,
     [switch]$SkipBuild,
     [switch]$SkipDownloads,
     [switch]$KeepRpDist
@@ -14,6 +14,33 @@ $ErrorActionPreference = "Stop"
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Push-Location $RepoRoot
+
+# 支持从本地未追踪的 scripts/.env.deploy.local 读取部署配置
+$localEnvFile = Join-Path $PSScriptRoot ".env.deploy.local"
+if (Test-Path $localEnvFile) {
+    Get-Content $localEnvFile -Encoding UTF8 | ForEach-Object {
+        $line = $_.Trim()
+        if (-not $line -or $line.StartsWith("#")) { return }
+        $idx = $line.IndexOf("=")
+        if ($idx -gt 0) {
+            $k = $line.Substring(0, $idx).Trim()
+            $v = $line.Substring($idx + 1).Trim().Trim('"').Trim("'")
+            if ($k -eq "STARLORE_DEPLOY_KEY" -and -not $KeyPath) { $KeyPath = $v }
+            elseif ($k -eq "STARLORE_DEPLOY_HOST" -and -not $HostAddr) { $HostAddr = $v }
+            elseif ($k -eq "STARLORE_DEPLOY_ROOT" -and -not $RemoteRoot) { $RemoteRoot = $v }
+            elseif ($k -eq "STARLORE_DEPLOY_URL" -and -not $SiteUrl) { $SiteUrl = $v }
+        }
+    }
+}
+
+if (-not $RemoteRoot) { $RemoteRoot = "/var/www/starlore" }
+if (-not $KeyPath -or -not $HostAddr) {
+    throw "缺少部署配置：请传入 -KeyPath / -HostAddr，或设置环境变量 STARLORE_DEPLOY_KEY / STARLORE_DEPLOY_HOST，或在 scripts/.env.deploy.local 中配置。"
+}
+if (-not $SiteUrl) {
+    $hostOnly = ($HostAddr -split "@")[-1]
+    $SiteUrl = "http://$hostOnly/rp/"
+}
 
 $tmpTgz = Join-Path $env:TEMP ("rp-dist-" + [guid]::NewGuid().ToString("N") + ".tar.gz")
 
