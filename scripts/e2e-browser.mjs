@@ -478,13 +478,19 @@ try {
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
-    `return document.querySelector('#root')?.children.length > 0;`,
-    'app remount after profile reload'
+    `return !!document.querySelector('button[aria-label^="模型与全局设置"]') && document.documentElement.dataset.theme === 'light';`,
+    'app hydrated after profile reload'
   );
   await cdp.eval(`(() => {
     const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
     btn?.click();
   })()`);
+  const reloadedDiag = await cdp.eval(`JSON.stringify({
+    options: document.querySelector('select[aria-label="切换接口配置档"]')?.options.length ?? 0,
+    model: document.querySelector('input[placeholder^="留空会自动识别"]')?.value ?? null,
+    settingsOpen: document.body.innerText.includes('接口配置档'),
+  })`);
+  console.log(`[e2e] profile reload diag: ${reloadedDiag}`);
   await waitForExpr(
     cdp,
     `const sel = document.querySelector('select[aria-label="切换接口配置档"]');
