@@ -55,7 +55,7 @@ WebView2 error: WindowsError(Error { code: HRESULT(0x8007139F),
 message: "组或资源的状态不是执行请求操作的正确状态。" })
 ```
 
-当前无单实例保护，用户双击两次即可触发。收尾时请务必 `taskkill /IM Starlore-Portable-x64.exe /F` 并确认无 `--webview-exe-name=Starlore-Portable-x64.exe` 的残留宿主进程。
+上述问题在审查基线中可由用户双击两次触发。当前源码已加入桌面单实例保护：二次启动只恢复并聚焦已有窗口，不再创建第二个 WebView。旧的 v0.3.0 探针包不包含该修复，需重新构建发布包后再做双开回归；收尾探针时仍应确认没有残留的 WebView2 宿主进程。
 
 ## 5. 复现与回归方式
 
@@ -72,7 +72,7 @@ WV2_EXTRA_ARGS="--no-sandbox" node scripts/cdp-smoke-check.mjs release/Starlore-
 ## 6. 修复建议（未改动任何渲染/前端代码）
 
 1. **环境侧（当前首要）**：修复/更新 Microsoft Edge WebView2 Runtime（本机 158.0.4370.61），并排查安全软件对 `msedgewebview2.exe` renderer 子进程的拦截；判定标准就是任务管理器里能否看到 `--type=renderer`。
-2. **应用侧兜底（建议尽快做）**：webview 初始化失败或收到 renderer 崩溃时，弹出可读错误页（"WebView2 渲染进程异常，请更新运行时"）而不是留白；同时加单实例锁，避免 `0x8007139F`。
+2. **应用侧兜底（建议尽快做）**：当前源码已为应用/WebView 初始化失败加入 Windows 原生错误提示，说明需要更新 WebView2 Runtime 并检查残留进程；单实例锁也已加入，可避免重复启动触发 `0x8007139F`。运行中的 renderer 进程崩溃仍需按本机环境问题继续排查，不能归因于前端。
 3. **冒烟流程**：抓图统一用 CDP `Page.captureScreenshot`（或 `PrintWindow` flags=2），且抓图前先确认存在 renderer 子进程，否则白图无法区分「没渲染」和「抓不到」。
 
 ## 7. 关于「GDI 抓不到 DirectComposition」这一假设

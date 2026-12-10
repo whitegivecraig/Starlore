@@ -1,10 +1,10 @@
-import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG, PRESET_PERSONAS } from '../data/presets';
+import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG, PRESET_PERSONAS } from '../data/presets.ts';
 import type { PersistedState } from '../store/useAppStore';
 import type { ChatSession, SessionSummary } from '../types';
-import { isLocalBaseUrl } from './llmClient';
-import { normalizeSummary } from './sessionMemory';
-import { aeadOpen, aeadSeal } from './chacha';
-import { uid } from './id';
+import { isLocalBaseUrl } from './llmClient.ts';
+import { normalizeSummary } from './sessionMemory.ts';
+import { aeadOpen, aeadSeal } from './chacha.ts';
+import { uid } from './id.ts';
 
 export interface SyncBundle {
   schemaVersion: 2;
@@ -84,6 +84,8 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
     },
     balance: raw.balance ?? null,
     textRules: Array.isArray(raw.textRules) ? raw.textRules : [],
+    extensions: Array.isArray(raw.extensions) ? raw.extensions : [],
+    seededPresetIds: Array.isArray(raw.seededPresetIds) ? raw.seededPresetIds : [],
   };
 }
 
@@ -180,6 +182,14 @@ export function mergePersistedState(
   );
   const worldbooks = mergeById(current.worldbooks, incoming.worldbooks, (_a, b) => b);
   const personas = mergeById(current.personas, incoming.personas, (_a, b) => b);
+  const extensions = mergeById(
+    current.extensions ?? [],
+    incoming.extensions ?? [],
+    (_a, b) => b
+  );
+  const seededPresetIds = Array.from(
+    new Set([...(current.seededPresetIds ?? []), ...(incoming.seededPresetIds ?? [])])
+  );
   const summaries = mergeById(current.summaries, incoming.summaries, (a, b) =>
     b.createdAt >= a.createdAt ? b : a
   );
@@ -234,6 +244,8 @@ export function mergePersistedState(
     mediaConfig: keepConfig ? current.mediaConfig : incoming.mediaConfig,
     balance: keepConfig ? current.balance : incoming.balance,
     textRules: keepConfig ? current.textRules : incoming.textRules,
+    extensions,
+    seededPresetIds,
   };
 }
 

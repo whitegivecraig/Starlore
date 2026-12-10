@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_API_CONFIG } from '../src/data/presets.ts';
+import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG } from '../src/data/presets.ts';
 import {
   getActiveAutoTask,
   releaseAutoTask,
@@ -22,7 +22,15 @@ import {
   readCharacterAffection,
   readCustomVariables,
 } from '../src/utils/affection.ts';
-import { buildExportBlobParts } from '../src/utils/localVault.ts';
+import { buildExportBlobParts, saveShardedNativeVault } from '../src/utils/localVault.ts';
+import {
+  buildSyncBundle,
+  mergePersistedState,
+  parseSyncInput,
+} from '../src/utils/syncBundle.ts';
+import { extractSyncToken } from '../src/utils/syncClient.ts';
+import { resolveProxiedRequest } from '../src/utils/llmClient.ts';
+import { buildSyncShareUrl, extractSyncCodeFromUrl } from '../src/utils/syncUrl.ts';
 import { cosineSimilarity } from '../src/utils/hybridMemory.ts';
 import { stripStreamingVariableTags } from '../src/utils/macroEngine.ts';
 import { parseSpeakerMarker } from '../src/utils/speakerMarker.ts';
@@ -359,16 +367,198 @@ test('localVault: buildExportBlobParts produces valid JSON across multi-session 
     },
     balance: null,
     textRules: [],
+    extensions: [
+      {
+        id: 'ext-backup',
+        name: '备份扩展',
+        version: '1.0.0',
+        description: '',
+        mount: 'side-panel',
+        enabled: true,
+        permissions: [],
+        html: '<p>backup</p>',
+        updatedAt: 1,
+      },
+    ],
+    seededPresetIds: ['preset-deleted'],
   });
   const parsed = JSON.parse(parts.join('')) as {
     version: number;
-    state: { sessions: Array<{ id: string; messages: Array<{ id: string }> }> };
+    state: {
+      sessions: Array<{ id: string; messages: Array<{ id: string }> }>;
+      extensions: Array<{ id: string }>;
+      seededPresetIds: string[];
+    };
   };
   assert.equal(parsed.version, 1);
   assert.equal(parsed.state.sessions.length, 2);
   assert.equal(parsed.state.sessions[0].messages.length, 1050);
   assert.equal(parsed.state.sessions[0].messages[1049].id, 'm1049');
   assert.equal(parsed.state.sessions[1].messages.length, 0);
+  assert.equal(parsed.state.extensions[0].id, 'ext-backup');
+  assert.deepEqual(parsed.state.seededPresetIds, ['preset-deleted']);
+});
+
+test('nativeVault: a failed data shard does not commit meta and is retried', async () => {
+  const globals = globalThis as typeof globalThis & { window?: unknown };
+  const previousWindow = globals.window;
+  const calls: Array<{ cmd: string; shardType?: string }> = [];
+  let failCharacters = true;
+  globals.window = {
+    __TAURI_INTERNALS__: {
+      invoke: async (cmd: string, args?: Record<string, unknown>) => {
+        calls.push({ cmd, shardType: args?.shardType as string | undefined });
+        if (cmd === 'vault_write_shard' && args?.shardType === 'characters' && failCharacters) {
+          throw new Error('disk full');
+        }
+      },
+    },
+  };
+  const state = {
+    characters: [{ id: 'c1' }],
+    worldbooks: [],
+    personas: [],
+    sessions: [{ id: 's1', messages: [], updatedAt: 1 }],
+    summaries: [],
+    activeSessionId: 's1',
+    apiConfig: DEFAULT_API_CONFIG,
+    mediaConfig: DEFAULT_MEDIA_CONFIG,
+    balance: null,
+    textRules: [],
+    extensions: [],
+    seededPresetIds: [],
+  };
+  try {
+    assert.equal(await saveShardedNativeVault(null, state, 1000), false);
+    assert.equal(calls.some((call) => call.shardType === 'meta'), false);
+
+    failCharacters = false;
+    assert.equal(await saveShardedNativeVault(null, state, 2000), true);
+    assert.equal(
+      calls.filter((call) => call.cmd === 'vault_write_shard' && call.shardType === 'characters').length,
+      2
+    );
+    assert.equal(calls.filter((call) => call.shardType === 'meta').length, 1);
+  } finally {
+    if (previousWindow === undefined) delete globals.window;
+    else globals.window = previousWindow;
+  }
+});
+
+test('syncBundle: preserves extensions and preset tombstones through export, import, and merge', () => {
+  const extension = {
+    id: 'ext-sync',
+    name: '同步扩展',
+    version: '1.0.0',
+    description: '',
+    mount: 'side-panel' as const,
+    enabled: true,
+    permissions: [],
+    html: '<p>sync</p>',
+    updatedAt: 1,
+  };
+  const state = {
+    characters: [
+      {
+        id: 'c1',
+        name: '角色',
+        avatar: '',
+        tagline: '',
+        personality: '',
+        scenario: '',
+        speakingStyle: '',
+        firstMessage: '你好',
+        exampleDialogue: '',
+        createdAt: 1,
+      },
+    ],
+    worldbooks: [],
+    personas: [{ id: 'p1', name: '用户', avatar: '', description: '' }],
+    sessions: [
+      {
+        id: 's1',
+        title: '存档',
+        characterId: 'c1',
+        personaId: 'p1',
+        messages: [],
+        createdAt: 1,
+        updatedAt: 1,
+      },
+    ],
+    summaries: [],
+    activeSessionId: 's1',
+    apiConfig: DEFAULT_API_CONFIG,
+    mediaConfig: DEFAULT_MEDIA_CONFIG,
+    balance: null,
+    textRules: [],
+    extensions: [extension],
+    seededPresetIds: ['preset-local'],
+  };
+  const parsed = parseSyncInput(JSON.stringify(buildSyncBundle(state)));
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  assert.equal(parsed.bundle.state.extensions?.[0].id, 'ext-sync');
+  assert.deepEqual(parsed.bundle.state.seededPresetIds, ['preset-local']);
+
+  const merged = mergePersistedState(
+    { ...state, extensions: [], seededPresetIds: ['preset-local'] },
+    {
+      ...parsed.bundle.state,
+      extensions: [{ ...extension, enabled: false }],
+      seededPresetIds: ['preset-remote'],
+    },
+    { mode: 'merge' }
+  );
+  assert.equal(merged.extensions?.[0].enabled, false);
+  assert.deepEqual(new Set(merged.seededPresetIds), new Set(['preset-local', 'preset-remote']));
+});
+
+test('llmClient: sends the proxy token only through a header on proxied requests', () => {
+  const proxied = resolveProxiedRequest(
+    'https://api.example.com/v1',
+    '/models',
+    { Authorization: 'Bearer api-key' },
+    '/__llm_proxy',
+    'proxy-secret'
+  );
+  assert.equal(proxied.url, '/__llm_proxy/models');
+  assert.equal(proxied.headers['X-Proxy-Token'], 'proxy-secret');
+  assert.equal(proxied.headers.Authorization, 'Bearer api-key');
+  assert.equal(proxied.url.includes('proxy-secret'), false);
+
+  const direct = resolveProxiedRequest(
+    'http://127.0.0.1:1234/v1',
+    '/models',
+    {},
+    '/__llm_proxy',
+    'proxy-secret'
+  );
+  assert.equal(direct.url, 'http://127.0.0.1:1234/v1/models');
+  assert.equal(direct.headers['X-Proxy-Token'], undefined);
+
+  const directWorker = resolveProxiedRequest(
+    'https://proxy.example/v1',
+    '/models',
+    {},
+    undefined,
+    'proxy-secret'
+  );
+  assert.equal(directWorker.headers['X-Proxy-Token'], 'proxy-secret');
+});
+
+test('syncUrl: keeps the decryption key out of the request URL and reads legacy links', () => {
+  const code = 'SL-ABC12345.test-key';
+  const shared = buildSyncShareUrl('https://example.com', '/rp/', code);
+  const parsed = new URL(shared);
+  assert.equal(parsed.search, '');
+  assert.equal(parsed.hash, `#sync=${encodeURIComponent(code)}`);
+  assert.equal(extractSyncCodeFromUrl(shared), code);
+  assert.equal(extractSyncToken(shared), code);
+
+  const legacy = 'https://example.com/rp/?sync=SL-legacy.key';
+  assert.equal(extractSyncCodeFromUrl(legacy), 'SL-legacy.key');
+  assert.equal(extractSyncCodeFromUrl(`${legacy}#sync=SL-fragment.key`), 'SL-fragment.key');
+  assert.equal(extractSyncCodeFromUrl('not a url'), null);
 });
 
 test('hybridMemory: cosineSimilarity scores identical and orthogonal vectors accurately', () => {

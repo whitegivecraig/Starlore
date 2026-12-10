@@ -12,6 +12,7 @@ import { lazyWithRetry } from './utils/lazyRetry';
 import type { UpdateInfo } from './utils/appUpdater';
 import type { SettingsTab } from './components/chat/types';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
+import { extractSyncCodeFromUrl } from './utils/syncUrl.ts';
 
 const SettingsModal = lazyWithRetry(() =>
   import('./components/SettingsModal').then((m) => ({ default: m.SettingsModal }))
@@ -55,8 +56,7 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('characters');
   const [urlSyncCode, setUrlSyncCode] = useState<string | null>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get('sync')?.trim() || null;
+    return extractSyncCodeFromUrl(window.location.href);
   });
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
@@ -105,8 +105,19 @@ export function App() {
   useEffect(() => {
     if (!urlSyncCode) return;
     const url = new URL(window.location.href);
+    let changed = false;
+    const fragmentParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+    if (fragmentParams.has('sync')) {
+      fragmentParams.delete('sync');
+      url.hash = fragmentParams.toString();
+      changed = true;
+    }
+    // 兼容旧链接：读取后同样立即清理，避免密钥继续留在地址栏与浏览记录中。
     if (url.searchParams.has('sync')) {
       url.searchParams.delete('sync');
+      changed = true;
+    }
+    if (changed) {
       window.history.replaceState({}, '', url.toString());
     }
   }, [urlSyncCode]);

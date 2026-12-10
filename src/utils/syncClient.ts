@@ -4,7 +4,8 @@ import {
   parseSyncInput,
   unpackAndDecryptBundle,
   type SyncBundle,
-} from './syncBundle';
+} from './syncBundle.ts';
+import { extractSyncCodeFromUrl } from './syncUrl.ts';
 
 export interface CloudSyncUploadResult {
   code: string;
@@ -62,15 +63,14 @@ export async function probeLanRelay(): Promise<{ ok: boolean; lanHosts: string[]
 
 /**
  * 解析云端同步码：格式为 SL-<id>.<key>
- * （也兼容直接传入完整链接，例如 https://xxx/?sync=SL-xxxx.yyyy）
+ * （兼容新旧完整链接：https://xxx/#sync=SL-xxxx.yyyy 或旧版 ?sync=SL-xxxx.yyyy）
  */
 export function extractSyncToken(raw: string): string {
   const trimmed = raw.trim();
   try {
     if (/^https?:\/\//i.test(trimmed)) {
-      const u = new URL(trimmed);
-      const q = u.searchParams.get('sync');
-      if (q) return q.trim();
+      const token = extractSyncCodeFromUrl(trimmed);
+      if (token) return token;
     }
   } catch {
     // 非 URL，按普通字符串处理
@@ -154,7 +154,7 @@ export async function uploadSyncBundle(
 
 /**
  * 统一解析入口：自动识别
- * 1) 云端加密短码（SL-<id>.<key> 或含 ?sync= 的链接）
+ * 1) 云端加密短码（SL-<id>.<key> 或含 #sync= 的链接，兼容旧 ?sync= 链接）
  * 2) 离线压缩码（SL1:...）
  * 3) 原始 JSON 字符串
  */

@@ -34,6 +34,8 @@ export interface VaultMetaPayload {
   mediaConfig: PersistedState['mediaConfig'];
   balance: PersistedState['balance'];
   textRules: PersistedState['textRules'];
+  extensions?: PersistedState['extensions'];
+  seededPresetIds?: PersistedState['seededPresetIds'];
   sessionIds: string[];
 }
 
@@ -107,16 +109,17 @@ export async function writeVaultShard(
   }
 }
 
-export async function deleteVaultSessionShard(sessionId: string): Promise<void> {
+export async function deleteVaultSessionShard(sessionId: string): Promise<boolean> {
   const invoke = getTauriInvoke();
-  if (!invoke) return;
+  if (!invoke) return false;
   try {
     await invoke<void>('vault_delete_shard', {
       shardType: 'session',
       shardId: sessionId,
     });
+    return true;
   } catch {
-    /* ignore */
+    return false;
   }
 }
 
@@ -149,6 +152,8 @@ export function buildVaultMeta(state: PersistedState, ts: number): VaultMetaPayl
     mediaConfig: state.mediaConfig,
     balance: state.balance,
     textRules: state.textRules,
+    extensions: state.extensions,
+    seededPresetIds: state.seededPresetIds,
     sessionIds: state.sessions.map((s) => s.id),
   };
 }
@@ -163,7 +168,7 @@ export async function saveShardedNativeVault(
   ts: number
 ): Promise<boolean> {
   if (!isTauriVaultAvailable()) return false;
-  const tasks: Array<Promise<unknown>> = [];
+  const tasks: Array<Promise<boolean>> = [];
 
   if (!prev || prev.characters !== next.characters) {
     tasks.push(writeVaultShard('characters', JSON.stringify(next.characters)));
@@ -197,9 +202,11 @@ export async function saveShardedNativeVault(
     }
   }
 
-  tasks.push(writeVaultShard('meta', JSON.stringify(buildVaultMeta(next, ts))));
-  await Promise.all(tasks);
-  return true;
+  const results = await Promise.all(tasks);
+  if (results.some((ok) => !ok)) return false;
+
+  // meta 是整份快照的提交标记：数据分片全部成功后才推进时间戳，避免半成品被当成最新存档。
+  return writeVaultShard('meta', JSON.stringify(buildVaultMeta(next, ts)));
 }
 
 /**
@@ -217,6 +224,8 @@ export function buildExportBlobParts(state: PersistedState): string[] {
   parts.push('"mediaConfig":', JSON.stringify(state.mediaConfig), ',');
   parts.push('"balance":', JSON.stringify(state.balance), ',');
   parts.push('"textRules":', JSON.stringify(state.textRules), ',');
+  parts.push('"extensions":', JSON.stringify(state.extensions ?? []), ',');
+  parts.push('"seededPresetIds":', JSON.stringify(state.seededPresetIds ?? []), ',');
   parts.push('"sessions":[');
 
   state.sessions.forEach((session, sIdx) => {
@@ -389,8 +398,9 @@ export async function mirrorShardedToBackupDirectory(
       }
     }
 
-    tasks.push(writeFileInDir(handle, 'meta.json', JSON.stringify(buildVaultMeta(next, ts))));
     await Promise.all(tasks);
+    // 只有数据分片全部成功才提交 meta，防止恢复时把不完整镜像误判为最新版本。
+    await writeFileInDir(handle, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
     markBackupDone(ts);
     return true;
   } catch {
@@ -422,7 +432,10 @@ export async function pickBackupDirectory(
     }
     await saveDirHandle(handle);
     if (initialState) {
-      await mirrorShardedToBackupDirectory(null, initialState, Date.now());
+      const mirrored = await mirrorShardedToBackupDirectory(null, initialState, Date.now());
+      if (!mirrored) {
+        return { ok: false, error: '文件夹已选择，但首次备份写入失败，请检查权限与磁盘空间后重试' };
+      }
     }
     return { ok: true, name: handle.name };
   } catch (err) {
@@ -492,6 +505,8 @@ export async function restoreFromBackupDirectory(): Promise<{
         mediaConfig: meta.mediaConfig,
         balance: meta.balance,
         textRules: meta.textRules,
+        extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
+        seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
       };
       await saveDirHandle(handle);
       return {

@@ -195,6 +195,7 @@ const SENSITIVE_KEYS = new Set([
   'ttsApiKey',
   'sttApiKey',
   'embeddingApiKey',
+  'proxyToken',
   'baseUrl',
   'ttsBaseUrl',
   'sttBaseUrl',

@@ -179,10 +179,10 @@ export const MANUAL_SLICES: ManualSlice[] = [
     keywords: '跨域 cors 被拦截 代理 proxy 报错 failed to fetch 网络错误 workers',
     content:
       '纯前端直连时上游未开 CORS 会被浏览器拦截。两种解法：' +
-      '本地开发或预览模式下 vite.config.ts 已内置 /__llm_proxy 零配置代理中间件，自动生效；' +
-      '生产环境可部署仓库里的 workers/llm-proxy.js（Cloudflare Workers，零依赖），' +
-      '再把 Base URL 填成 https://<你的worker>.workers.dev/v1。' +
-      'Worker 只做转发：补跨域头、透传 Authorization、原样回传 SSE 流式响应，不缓存也不落盘。',
+      '本地开发或预览模式下 vite.config.ts 已内置 /__llm_proxy 代理，默认仅服务本机同源页面；' +
+      '生产环境可部署仓库里的 workers/llm-proxy.js（Cloudflare Workers，零依赖），必须配置 PROXY_AUTH_TOKEN，' +
+      '再把 Base URL 填成 https://<你的worker>.workers.dev/v1，并在应用中填写相同的代理访问令牌。' +
+      'Worker 只做转发：校验令牌、补跨域头、透传 Authorization、原样回传 SSE 流式响应，不缓存也不落盘。',
     tab: 'api',
     anchor: 'api-connection',
   },

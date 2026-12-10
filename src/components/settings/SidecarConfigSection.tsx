@@ -50,7 +50,7 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
     const apiKey = sidecar.apiKey?.trim() || apiConfig.apiKey;
     setSidecarStatus(null);
     try {
-      const list = await fetchAvailableModels(baseUrl, apiKey, apiConfig.proxyUrl);
+      const list = await fetchAvailableModels(baseUrl, apiKey, apiConfig.proxyUrl, apiConfig.proxyToken);
       setSidecarModels(list);
       if (!sidecar.model?.trim() && list.length > 0) {
         updateSidecar({ model: list[0] });

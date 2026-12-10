@@ -7,7 +7,7 @@
 
 import type { PersistedState } from '../store/useAppStore';
 import type { ChatSession } from '../types';
-import type { VaultMetaPayload } from './localVault';
+import { buildVaultMeta, type VaultMetaPayload } from './localVault.ts';
 
 const OPFS_ROOT_DIR = 'starlore-vault';
 const OPFS_SESSIONS_DIR = 'sessions';
@@ -135,6 +135,8 @@ export async function saveShardedOpfsVault(
       prev.mediaConfig !== next.mediaConfig ||
       prev.balance !== next.balance ||
       prev.textRules !== next.textRules ||
+      prev.extensions !== next.extensions ||
+      prev.seededPresetIds !== next.seededPresetIds ||
       prev.sessions.length !== next.sessions.length;
 
     const jobs: Array<Promise<void>> = [];
@@ -166,25 +168,18 @@ export async function saveShardedOpfsVault(
     for (const old of prev?.sessions ?? []) {
       if (!nextIds.has(old.id)) {
         jobs.push(
-          sessionsDir.removeEntry(`${sanitizeShardId(old.id)}.json`).catch(() => undefined)
+          sessionsDir.removeEntry(`${sanitizeShardId(old.id)}.json`).catch((error: unknown) => {
+            if (error instanceof DOMException && error.name === 'NotFoundError') return;
+            throw error;
+          })
         );
       }
     }
 
-    if (metaChanged || jobs.length > 0) {
-      const meta: VaultMetaPayload = {
-        ts,
-        activeSessionId: next.activeSessionId,
-        apiConfig: next.apiConfig,
-        mediaConfig: next.mediaConfig,
-        balance: next.balance,
-        textRules: next.textRules,
-        sessionIds: next.sessions.map((s) => s.id),
-      };
-      jobs.push(writeTextFile(vaultDir, 'meta.json', JSON.stringify(meta)));
-    }
-
     await Promise.all(jobs);
+    if (metaChanged || jobs.length > 0) {
+      await writeTextFile(vaultDir, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
+    }
     return true;
   });
 
@@ -233,6 +228,8 @@ export async function loadOpfsVaultState(
       mediaConfig: meta.mediaConfig,
       balance: meta.balance,
       textRules: meta.textRules,
+      extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
+      seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
       characters: charsRaw ? (JSON.parse(charsRaw) as PersistedState['characters']) : [],
       worldbooks: wbsRaw ? (JSON.parse(wbsRaw) as PersistedState['worldbooks']) : [],
       personas: personasRaw ? (JSON.parse(personasRaw) as PersistedState['personas']) : [],

@@ -30,19 +30,27 @@ export function resolveProxiedRequest(
   baseUrl: string,
   path: string,
   headers: Record<string, string>,
-  proxyUrl?: string
+  proxyUrl?: string,
+  proxyToken?: string
 ): { url: string; headers: Record<string, string> } {
   const cleanBase = normalizeBaseUrl(baseUrl || 'https://api.openai.com/v1');
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const cleanProxy = (proxyUrl || '').trim().replace(/\/+$/, '');
-  if (!cleanProxy || isLocalBaseUrl(cleanBase)) {
-    return { url: `${cleanBase}${cleanPath}`, headers };
+  const cleanProxyToken = (proxyToken || '').trim();
+  const direct = !cleanProxy || isLocalBaseUrl(cleanBase);
+  const directHeaders =
+    direct && !isLocalBaseUrl(cleanBase) && cleanProxyToken
+      ? { ...headers, 'X-Proxy-Token': cleanProxyToken }
+      : headers;
+  if (direct) {
+    return { url: `${cleanBase}${cleanPath}`, headers: directHeaders };
   }
   return {
     url: `${cleanProxy}${cleanPath}`,
     headers: {
       ...headers,
       'X-Target-Base': cleanBase,
+      ...(cleanProxyToken ? { 'X-Proxy-Token': cleanProxyToken } : {}),
     },
   };
 }
@@ -114,7 +122,8 @@ export async function streamChatCompletion({
     apiConfig.baseUrl,
     path,
     rawHeaders,
-    apiConfig.proxyUrl
+    apiConfig.proxyUrl,
+    apiConfig.proxyToken
   );
 
   const response = await fetch(url, {
@@ -265,7 +274,8 @@ export async function requestChatCompletion(params: {
     apiConfig.baseUrl,
     path,
     rawHeaders,
-    apiConfig.proxyUrl
+    apiConfig.proxyUrl,
+    apiConfig.proxyToken
   );
   const res = await fetch(url, {
     method: 'POST',
@@ -290,13 +300,14 @@ export async function requestChatCompletion(params: {
 export async function fetchAvailableModels(
   baseUrl: string,
   apiKey: string,
-  proxyUrl?: string
+  proxyUrl?: string,
+  proxyToken?: string
 ): Promise<string[]> {
   const rawHeaders: Record<string, string> = {};
   if (apiKey.trim()) {
     rawHeaders['Authorization'] = `Bearer ${apiKey.trim()}`;
   }
-  const { url, headers } = resolveProxiedRequest(baseUrl, '/models', rawHeaders, proxyUrl);
+  const { url, headers } = resolveProxiedRequest(baseUrl, '/models', rawHeaders, proxyUrl, proxyToken);
   const res = await fetch(url, {
     headers,
     signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(15_000) : undefined,

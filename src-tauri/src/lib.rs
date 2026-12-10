@@ -139,7 +139,7 @@ async fn vault_delete_shard(
     let dir = vault_dir_path(&app)?;
     let target = shard_path(&dir, &shard_type, shard_id.as_deref())?;
     if target.exists() {
-      let _ = fs::remove_file(&target);
+      fs::remove_file(&target).map_err(|e| e.to_string())?;
     }
     Ok(())
   })
@@ -248,7 +248,19 @@ async fn get_vault_info(app: tauri::AppHandle) -> Result<VaultInfo, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  tauri::Builder::default()
+  let builder = tauri::Builder::default();
+
+  #[cfg(desktop)]
+  let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+    // 第二次启动不再创建 WebView；恢复并聚焦已有主窗口，规避 WebView2 多实例初始化崩溃。
+    if let Some(window) = app.get_webview_window("main") {
+      let _ = window.unminimize();
+      let _ = window.show();
+      let _ = window.set_focus();
+    }
+  }));
+
+  let app = builder
     .invoke_handler(tauri::generate_handler![
       vault_write_shard,
       vault_read_shard,
@@ -272,6 +284,28 @@ pub fn run() {
       }
       Ok(())
     })
-    .run(tauri::generate_context!())
-    .expect("error while building tauri application");
+    .build(tauri::generate_context!());
+  match app {
+    Ok(app) => app.run(|_app, _event| {}),
+    Err(err) => {
+      eprintln!("Starlore failed to initialize webview: {err}");
+      let title = "星语剧场启动失败\0".encode_utf16().collect::<Vec<_>>();
+      let message = format!(
+        "无法初始化应用窗口或 WebView2 渲染组件。\n\n请更新 Microsoft Edge WebView2 Runtime，并确认没有残留的 Starlore / WebView2 进程后重试。\n\n技术详情：{err}\0"
+      )
+      .encode_utf16()
+      .collect::<Vec<_>>();
+
+      #[cfg(target_os = "windows")]
+      unsafe {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+        MessageBoxW(
+          std::ptr::null_mut(),
+          message.as_ptr(),
+          title.as_ptr(),
+          MB_OK | MB_ICONERROR,
+        );
+      }
+    }
+  }
 }

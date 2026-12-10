@@ -25,6 +25,7 @@ import {
   uploadSyncBundle,
 } from '../utils/syncClient';
 import { copyText } from '../utils/clipboard';
+import { buildSyncShareUrl } from '../utils/syncUrl.ts';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui';
 
 export type SyncModalMode = 'export' | 'import';
@@ -160,7 +161,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     }
   };
 
-  // 通过 URL ?sync=XXXX 打开时自动尝试解析（支持局域网内置中转免配置直连）
+  // 通过 URL #sync=XXXX 打开时自动尝试解析；旧 ?sync= 链接仅保留兼容读取。
   useEffect(() => {
     if (!open || initialMode !== 'import' || !initialCode) return;
     let cancelled = false;
@@ -199,7 +200,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       const portPart = window.location.port ? `:${window.location.port}` : '';
       origin = `${window.location.protocol}//${lanInfo.lanHosts[0]}${portPart}`;
     }
-    return `${origin}${window.location.pathname}?sync=${encodeURIComponent(exportedCode)}`;
+    return buildSyncShareUrl(origin, window.location.pathname, exportedCode);
   })();
 
   return (
@@ -406,7 +407,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   setImportInput(e.target.value);
                   setPreviewBundle(null);
                 }}
-                placeholder="支持 SL-XXXX.YYYY 短码、包含 ?sync= 的链接、SL1:... 离线码或 JSON"
+                placeholder="支持 SL-XXXX.YYYY 短码、包含 #sync= 的链接、SL1:... 离线码或 JSON"
                 className="font-mono text-xs"
               />
             </Field>

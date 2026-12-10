@@ -13,6 +13,7 @@ class MemoryOpfsDir implements OpfsDirectoryLike {
   dirs = new Map<string, MemoryOpfsDir>();
   files = new Map<string, string>();
   writeCount = new Map<string, number>();
+  failWrites = new Set<string>();
 
   async getDirectoryHandle(name: string, options?: { create?: boolean }): Promise<OpfsDirectoryLike> {
     let sub = this.dirs.get(name);
@@ -33,6 +34,7 @@ class MemoryOpfsDir implements OpfsDirectoryLike {
         text: async () => this.files.get(name) ?? '',
       }),
       createWritable: async () => {
+        if (this.failWrites.has(name)) throw new Error(`write failed: ${name}`);
         let buf = '';
         return {
           write: async (data: string) => {
@@ -119,6 +121,20 @@ function makeState(): PersistedState {
     },
     balance: null,
     textRules: [],
+    extensions: [
+      {
+        id: 'ext-1',
+        name: '测试扩展',
+        version: '1.0.0',
+        description: '',
+        mount: 'side-panel',
+        enabled: true,
+        permissions: [],
+        html: '<p>ok</p>',
+        updatedAt: 1,
+      },
+    ],
+    seededPresetIds: ['preset-removed'],
   };
 }
 
@@ -162,4 +178,42 @@ test('opfsVault: saves shards incrementally, removes deleted sessions, and loads
   assert.equal(loaded.state.sessions?.length, 1);
   assert.equal(loaded.state.sessions?.[0].title, '初遇（已更新）');
   assert.equal(loaded.state.characters?.[0].name, '林晚');
+  assert.equal(loaded.state.extensions?.[0].id, 'ext-1');
+  assert.deepEqual(loaded.state.seededPresetIds, ['preset-removed']);
+
+  // 仅修改 meta 中的可选字段也必须触发 meta 分片更新。
+  const s3: PersistedState = {
+    ...s2,
+    extensions: s2.extensions?.map((ext) => ({ ...ext, enabled: false })),
+    seededPresetIds: [...(s2.seededPresetIds ?? []), 'preset-new'],
+  };
+  assert.equal(await saveShardedOpfsVault(s2, s3, 3000, root), true);
+  const loadedMetaOnly = await loadOpfsVaultState(root);
+  assert.equal(loadedMetaOnly?.ts, 3000);
+  assert.equal(loadedMetaOnly?.state.extensions?.[0].enabled, false);
+  assert.deepEqual(loadedMetaOnly?.state.seededPresetIds, ['preset-removed', 'preset-new']);
+});
+
+test('opfsVault: failed data writes keep the previous meta and retry the changed shard', async () => {
+  const root = new MemoryOpfsDir();
+  const before = makeState();
+  assert.equal(await saveShardedOpfsVault(null, before, 1000, root), true);
+
+  const after: PersistedState = {
+    ...before,
+    sessions: [{ ...before.sessions[0], title: '失败后重试', updatedAt: 2000 }, before.sessions[1]],
+  };
+  const sessionsDir = root.dirs.get('starlore-vault')!.dirs.get('sessions')!;
+  sessionsDir.failWrites.add('s1.json');
+
+  assert.equal(await saveShardedOpfsVault(before, after, 2000, root), false);
+  const afterFailure = await loadOpfsVaultState(root);
+  assert.equal(afterFailure?.ts, 1000);
+  assert.equal(afterFailure?.state.sessions?.[0].title, '初遇');
+
+  sessionsDir.failWrites.clear();
+  assert.equal(await saveShardedOpfsVault(before, after, 2000, root), true);
+  const afterRetry = await loadOpfsVaultState(root);
+  assert.equal(afterRetry?.ts, 2000);
+  assert.equal(afterRetry?.state.sessions?.[0].title, '失败后重试');
 });

@@ -62,6 +62,7 @@ interface MetaRecord {
   balance: PersistedState['balance'];
   textRules: PersistedState['textRules'];
   extensions?: PersistedState['extensions'];
+  seededPresetIds?: PersistedState['seededPresetIds'];
   ts: number;
 }
 
@@ -340,6 +341,7 @@ export async function saveShardedState(
           balance: next.balance,
           textRules: next.textRules,
           extensions: next.extensions,
+          seededPresetIds: next.seededPresetIds,
           ts,
         };
         tx.objectStore(STORE_META).put(meta, LEGACY_KEY);
@@ -414,6 +416,7 @@ export async function loadShardedState(): Promise<ShardedLoadResult | null> {
               balance: meta.balance,
               textRules: meta.textRules,
               extensions: meta.extensions,
+              seededPresetIds: meta.seededPresetIds,
             },
           });
         };

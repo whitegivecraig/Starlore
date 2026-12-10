@@ -27,6 +27,7 @@ import {
 } from '../utils/persistStore';
 import {
   getNativeVaultInfo,
+  getLinkedBackupDirectoryName,
   isTauriVaultAvailable,
   listVaultSessions,
   mirrorShardedToBackupDirectory,
@@ -38,6 +39,7 @@ import {
 } from '../utils/localVault';
 import {
   getOpfsVaultInfo,
+  isOpfsAvailable,
   loadOpfsVaultState,
   saveShardedOpfsVault,
 } from '../utils/opfsVault';
@@ -125,6 +127,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [boot] = useState(loadInitialState);
   const [state, setState] = useState<PersistedState>(boot.state);
   const [storageError, setStorageError] = useState<string | null>(null);
+  const [vaultError, setVaultError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
   const undoTimer = useRef<number | null>(null);
@@ -137,6 +140,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const persistTimer = useRef<number | null>(null);
   const lastVaultMirrorTs = useRef(0);
   const lastVaultState = useRef<PersistedState | null>(null);
+  const lastBackupDirectoryState = useRef<PersistedState | null>(null);
+  const vaultWriteQueue = useRef<Promise<void>>(Promise.resolve());
 
   /**
    * 同步更新 latestState.current 与 React state：
@@ -202,17 +207,65 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     }
 
-    // 至少每 15 秒向本地独立分片保险库 / 绑定目录增量镜像一次，只写变动会话，兼顾 1GB 大存档流畅度
+    // 至少每 15 秒向独立保险库增量镜像一次。写入串行执行，只有成功后才推进各后端基准；
+    // 任一分片失败都会保留旧基准，后续落盘自动补写，并通过现有顶部横幅提示。
     if (ts - lastVaultMirrorTs.current >= 15000) {
       lastVaultMirrorTs.current = ts;
-      const prevVault = lastVaultState.current;
-      lastVaultState.current = snapshot;
-      if (isTauriVaultAvailable()) {
-        void saveShardedNativeVault(prevVault, snapshot, ts);
-      } else {
-        void mirrorShardedToBackupDirectory(prevVault, snapshot, ts);
-        void saveShardedOpfsVault(prevVault, snapshot, ts);
-      }
+      const run = async () => {
+        const jobs: Array<{
+          kind: 'native' | 'directory' | 'opfs';
+          start: () => Promise<boolean>;
+        }> = [];
+
+        if (isTauriVaultAvailable()) {
+          jobs.push({
+            kind: 'native',
+            start: () => saveShardedNativeVault(lastVaultState.current, snapshot, ts),
+          });
+        } else {
+          const linkedDirectory = await getLinkedBackupDirectoryName();
+          if (linkedDirectory) {
+            jobs.push({
+              kind: 'directory',
+              start: () => mirrorShardedToBackupDirectory(
+                lastBackupDirectoryState.current,
+                snapshot,
+                ts
+              ),
+            });
+          }
+          if (isOpfsAvailable()) {
+            jobs.push({
+              kind: 'opfs',
+              start: () => saveShardedOpfsVault(lastVaultState.current, snapshot, ts),
+            });
+          }
+        }
+
+        if (jobs.length === 0) return;
+        const results = await Promise.all(jobs.map((job) => job.start()));
+        let failed = false;
+        results.forEach((ok, index) => {
+          const { kind } = jobs[index];
+          if (!ok) {
+            failed = true;
+            return;
+          }
+          if (kind === 'directory') lastBackupDirectoryState.current = snapshot;
+          else lastVaultState.current = snapshot;
+        });
+
+        if (failed) {
+          lastVaultMirrorTs.current = 0;
+          setVaultError('独立保险库最近一次写入失败，当前更改将在下次保存时重试。请检查磁盘空间、文件夹权限，并尽快手动导出 JSON 备份。');
+        } else {
+          setVaultError(null);
+        }
+      };
+      vaultWriteQueue.current = vaultWriteQueue.current.then(run, run).catch(() => {
+        lastVaultMirrorTs.current = 0;
+        setVaultError('独立保险库写入异常，当前更改将在下次保存时重试。请尽快手动导出 JSON 备份。');
+      });
     }
 
     if (localOverflowed.current) {
@@ -273,6 +326,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               mediaConfig: meta.mediaConfig,
               balance: meta.balance,
               textRules: meta.textRules,
+              extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
+              seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
             });
 
             if (alive) {
@@ -842,7 +897,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       exportSyncBundle,
       importAllData,
       applySyncBundle,
-      storageError,
+      storageError: storageError ?? vaultError,
     }),
     [
       state,
@@ -896,6 +951,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       importAllData,
       applySyncBundle,
       storageError,
+      vaultError,
     ]
   );
 

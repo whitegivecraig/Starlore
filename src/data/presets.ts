@@ -28,6 +28,7 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
   systemDirective: DEFAULT_SYSTEM_DIRECTIVE,
   // 部署时用 VITE_SYNC_RELAY 注入中转地址；本地开发留空，弹窗里手填即可
   syncRelayUrl: import.meta.env?.VITE_SYNC_RELAY || '',
+  proxyToken: '',
 };
 
 /**

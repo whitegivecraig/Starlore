@@ -103,7 +103,8 @@ export const ApiPanel: React.FC = () => {
       const list = await fetchAvailableModels(
         apiConfig.baseUrl,
         apiConfig.apiKey,
-        apiConfig.proxyUrl
+        apiConfig.proxyUrl,
+        apiConfig.proxyToken
       );
       setModels(list);
       if (!apiConfig.model.trim() && list.length > 0) {
@@ -207,41 +208,54 @@ export const ApiPanel: React.FC = () => {
         </Field>
 
         {!isLocalBaseUrl(apiConfig.baseUrl) && (
-          <Field
-            label="CORS 跨域代理（可选）"
-            hint="遇到「连不上接口 / 跨域拦截」时填写：本地 dev/preview 可点右侧填入 /__llm_proxy，或填你的 Worker / sync-relay/llm-proxy 地址。"
-            action={
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => updateApiConfig({ proxyUrl: '/__llm_proxy' })}
-                  className="text-[11px] text-accent hover:underline cursor-pointer"
-                >
-                  用本地代理
-                </button>
-                {apiConfig.syncRelayUrl?.trim() && (
+          <>
+            <Field
+              label="CORS 跨域代理（可选）"
+              hint="遇到「连不上接口 / 跨域拦截」时填写：本地 dev/preview 可点右侧填入 /__llm_proxy，或填你的 Worker / sync-relay/llm-proxy 地址。"
+              action={
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    onClick={() =>
-                      updateApiConfig({
-                        proxyUrl: `${apiConfig.syncRelayUrl!.trim().replace(/\/+$/, '')}/llm-proxy`,
-                      })
-                    }
+                    onClick={() => updateApiConfig({ proxyUrl: '/__llm_proxy' })}
                     className="text-[11px] text-accent hover:underline cursor-pointer"
                   >
-                    复用同步中转
+                    用本地代理
                   </button>
-                )}
-              </div>
-            }
-          >
-            <Input
-              type="text"
-              value={apiConfig.proxyUrl ?? ''}
-              onChange={(e) => updateApiConfig({ proxyUrl: e.target.value })}
-              placeholder="留空直连；如 /__llm_proxy 或 https://xxx.workers.dev"
-            />
-          </Field>
+                  {apiConfig.syncRelayUrl?.trim() && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateApiConfig({
+                          proxyUrl: `${apiConfig.syncRelayUrl!.trim().replace(/\/+$/, '')}/llm-proxy`,
+                        })
+                      }
+                      className="text-[11px] text-accent hover:underline cursor-pointer"
+                    >
+                      复用同步中转
+                    </button>
+                  )}
+                </div>
+              }
+            >
+              <Input
+                type="text"
+                value={apiConfig.proxyUrl ?? ''}
+                onChange={(e) => updateApiConfig({ proxyUrl: e.target.value })}
+                placeholder="留空直连；如 /__llm_proxy 或 https://xxx.workers.dev"
+              />
+            </Field>
+            <Field
+              label="CORS 代理访问令牌（可选）"
+              hint="仅自托管 Worker / 代理要求令牌时填写；直连固定上游 Worker 或使用动态代理时都会通过请求头发送。"
+            >
+              <Input
+                type="password"
+                value={apiConfig.proxyToken ?? ''}
+                onChange={(e) => updateApiConfig({ proxyToken: e.target.value })}
+                placeholder="与服务端 PROXY_AUTH_TOKEN 保持一致"
+              />
+            </Field>
+          </>
         )}
 
         <Field label="API Key（仅保存在本地浏览器）">

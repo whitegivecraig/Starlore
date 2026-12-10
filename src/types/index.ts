@@ -321,6 +321,8 @@ export interface ApiConfig {
   syncRelayUrl?: string;
   /** 可选 CORS 跨域代理地址（如 /__llm_proxy 或 Cloudflare Worker / sync-relay 的 /llm-proxy），仅对非本地接口生效 */
   proxyUrl?: string;
+  /** 自托管 CORS 代理访问令牌，仅通过 X-Proxy-Token 请求头发送，不进入 URL */
+  proxyToken?: string;
   /** 提示词预设编排器：自定义各提示词块的顺序、开关与额外注入块 */
   promptPreset?: PromptBlock[];
   /** 是否启用纯前端 RAG 历史记忆检索（从超出上下文窗口的旧消息中捞回相关片段） */

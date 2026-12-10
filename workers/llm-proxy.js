@@ -12,6 +12,9 @@
  *    配置环境变量 UPSTREAM_BASE = https://api.openai.com/v1，
  *    前端 Base URL 直接填 https://starlore-llm-proxy.<子域>.workers.dev/v1
  *
+ * 无论采用哪种用法，都必须配置 PROXY_AUTH_TOKEN，并在前端填写相同的代理访问令牌。
+ * 未配置令牌时代理默认返回 503，避免成为公开开放代理。
+ *
  * 只做转发，不缓存、不落盘，消息内容不经过任何存储。
  */
 
@@ -19,7 +22,7 @@ function getCorsHeaders(env) {
   return {
     'Access-Control-Allow-Origin': (env && env.ALLOWED_ORIGIN) || '*',
     'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Target-Base,X-Proxy-Token,x-api-key,anthropic-version',
+    'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Target-Base,X-Proxy-Token,x-api-key,anthropic-version,x-goog-api-key',
     'Access-Control-Max-Age': '86400',
   };
 }
@@ -61,8 +64,14 @@ export default {
     }
 
     const requiredToken = String((env && env.PROXY_AUTH_TOKEN) || '').trim();
+    if (!requiredToken) {
+      return new Response('代理已禁用：请配置 PROXY_AUTH_TOKEN', {
+        status: 503,
+        headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
     const providedToken = String(request.headers.get('x-proxy-token') || '').trim();
-    if (requiredToken && providedToken !== requiredToken) {
+    if (providedToken !== requiredToken) {
       return new Response('未授权的代理请求（缺少或无效的 X-Proxy-Token）', {
         status: 401,
         headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },

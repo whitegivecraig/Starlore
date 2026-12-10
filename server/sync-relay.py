@@ -16,11 +16,14 @@
     SYNC_HOST      监听地址（默认 127.0.0.1）
     SYNC_TTL       有效期秒数（默认 7 天）
     SYNC_MAX       单包最大字节数（默认 12MB）
+    PROXY_AUTH_TOKEN  LLM 代理访问令牌（使用 /llm-proxy 时必须配置）
+    SYNC_ALLOWED_ORIGIN  允许的前端 Origin（公开部署建议显式配置）
 
 兼容 Python 3.6+（服务器上是 3.6.8，所以没用 ThreadingHTTPServer 等高版本 API）。
 """
 
 import ipaddress
+import hmac
 import json
 import os
 import random
@@ -48,7 +51,7 @@ ID_RE = re.compile(r'^[A-Z0-9]{4,32}$')
 CORS = {
     'Access-Control-Allow-Origin': os.environ.get('SYNC_ALLOWED_ORIGIN', '*'),
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base, X-Proxy-Token',
+    'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base, X-Proxy-Token, x-api-key, anthropic-version, x-goog-api-key',
     'Access-Control-Max-Age': '86400',
 }
 
@@ -167,11 +170,13 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def handle_llm_proxy(self, method):
-        if PROXY_AUTH_TOKEN:
-            token = (self.headers.get('X-Proxy-Token') or '').strip()
-            if token != PROXY_AUTH_TOKEN:
-                self.send_json({'error': 'Unauthorized proxy request'}, 401)
-                return
+        if not PROXY_AUTH_TOKEN:
+            self.send_json({'error': 'Proxy disabled: configure PROXY_AUTH_TOKEN'}, 503)
+            return
+        token = (self.headers.get('X-Proxy-Token') or '').strip()
+        if not hmac.compare_digest(token, PROXY_AUTH_TOKEN):
+            self.send_json({'error': 'Unauthorized proxy request'}, 401)
+            return
 
         target_base = (self.headers.get('X-Target-Base') or '').strip().rstrip('/')
         if not is_allowed_upstream(target_base):

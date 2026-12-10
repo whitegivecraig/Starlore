@@ -42,13 +42,15 @@
 
 ### 方式二：本地开发运行
 
-前置要求：**Node.js >= 22**
+前置要求：**Node.js >= 22.18**（单元测试直接运行 `.ts`，依赖 Node 原生 TypeScript 类型剥离，22.18 起默认开启）
 
 ```bash
 git clone https://github.com/whitegivecraig/textai.git
 cd textai
 npm install
-npm run dev        # 默认 http://localhost:5173（内置跨域代理与局域网同步中转）
+npm run dev        # 默认 http://localhost:5173（仅本机；内置跨域代理与同步中转）
+# 手机局域网同步：VITE_LAN_SYNC=1 npm run dev
+# 局域网 LLM 代理还需：VITE_LAN_LLM_PROXY=1 VITE_DEV_PROXY_TOKEN=<长随机令牌>
 ```
 
 常用校验与构建命令：

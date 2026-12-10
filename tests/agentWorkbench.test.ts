@@ -99,6 +99,7 @@ test('agentWorkbench: 含任一凭据字段的 Action 被整体拒绝（而非�
     { type: 'update_media_config', patch: { 'voice.ttsApiKey': 'evil' } },
     { type: 'update_media_config', patch: { 'voice.sttApiKey': 'evil' } },
     { type: 'update_api_config', patch: { embeddingApiKey: 'evil' } },
+    { type: 'update_api_config', patch: { proxyToken: 'evil' } },
     { type: 'update_media_config', patch: { 'image.apiKey': 'evil' } },
     { type: 'update_api_config', patch: { baseUrl: 'https://evil.example/v1' } },
     { type: 'update_media_config', patch: { 'voice.ttsBaseUrl': 'https://evil.example' } },

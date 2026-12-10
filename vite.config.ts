@@ -3,7 +3,9 @@ import tailwindcss from '@tailwindcss/vite'
 import { defineConfig, type Connect, type Plugin } from 'vite'
 import { readFileSync } from 'node:fs'
 import { networkInterfaces } from 'node:os'
+import { isIP } from 'node:net'
 import { Readable } from 'node:stream'
+import type { ServerResponse } from 'node:http'
 
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8')) as {
   version?: string
@@ -15,12 +17,111 @@ const appVersion = pkg.version || '0.2.0'
 const rawBase = process.env.VITE_BASE?.trim() || '/'
 const base =
   rawBase === '/' ? '/' : `/${rawBase.replace(/^\/+|\/+$/g, '')}/`
+const lanSyncEnabled = process.env.VITE_LAN_SYNC === '1'
+const lanLlmProxyEnabled = process.env.VITE_LAN_LLM_PROXY === '1'
+const devProxyToken = process.env.VITE_DEV_PROXY_TOKEN?.trim() || ''
+const exposeLan = lanSyncEnabled || lanLlmProxyEnabled
+const MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024
+
+function isLoopbackRequest(req: Connect.IncomingMessage): boolean {
+  const address = req.socket.remoteAddress?.replace(/^::ffff:/, '') || ''
+  return address === '127.0.0.1' || address === '::1'
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  return host === 'localhost' || host === '::1' || host.startsWith('127.')
+}
+
+function isAllowedProxyTarget(rawUrl: string): boolean {
+  try {
+    const target = new URL(rawUrl)
+    if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
+      return false
+    }
+    const host = target.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    if (!host) return false
+    if (isLoopbackHostname(host)) return true
+
+    // 仅允许公网地址或本机推理服务；其他内网/链路本地地址应直连，禁止借代理访问。
+    if (isIP(host) === 4) {
+      const parts = host.split('.').map(Number)
+      return !(
+        parts[0] === 0 ||
+        parts[0] === 10 ||
+        parts[0] === 127 ||
+        (parts[0] === 100 && parts[1] >= 64 && parts[1] <= 127) ||
+        (parts[0] === 169 && parts[1] === 254) ||
+        (parts[0] === 172 && parts[1] >= 16 && parts[1] <= 31) ||
+        (parts[0] === 192 && parts[1] === 168) ||
+        parts[0] >= 224
+      )
+    }
+    if (isIP(host) === 6) {
+      return !(
+        host === '::' ||
+        host.startsWith('fc') ||
+        host.startsWith('fd') ||
+        host.startsWith('fe80:')
+      )
+    }
+    return !(
+      host.endsWith('.local') ||
+      host.endsWith('.internal') ||
+      host === 'host.docker.internal'
+    )
+  } catch {
+    return false
+  }
+}
+
+/** 只反射同源 Origin；本机无 Origin 的命令行调试可用，远程浏览器必须通过同源校验。 */
+function proxyCorsHeaders(req: Connect.IncomingMessage): Record<string, string> | null {
+  const loopback = isLoopbackRequest(req)
+  const origin = req.headers.origin
+  if (!origin) return loopback ? {} : null
+  if (!loopback && !lanLlmProxyEnabled) return null
+  try {
+    const parsed = new URL(origin)
+    const hostname = parsed.hostname.replace(/^\[|\]$/g, '')
+    const localOrigin = isLoopbackHostname(hostname)
+    const lanOrigin = isIP(hostname) !== 0
+    if (
+      parsed.origin !== origin ||
+      parsed.host !== req.headers.host ||
+      (loopback ? !localOrigin : !lanOrigin)
+    ) {
+      return null
+    }
+    return {
+      'Access-Control-Allow-Origin': origin,
+      Vary: 'Origin',
+    }
+  } catch {
+    return null
+  }
+}
+
+function sendProxyError(
+  res: ServerResponse,
+  status: number,
+  message: string,
+  cors: Record<string, string> = {}
+): void {
+  res.writeHead(status, {
+    ...cors,
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Referrer-Policy': 'no-referrer',
+    'X-Content-Type-Options': 'nosniff',
+  })
+  res.end(message)
+}
 
 /**
- * 本地 dev / preview 零配置 CORS 代理中间件（仅在本地开发与预览服务生效）：
- * 前端请求 /__llm_proxy/<path> 并携带 X-Target-Base，中间件转发到上游并流式回传。
+ * 本地 CORS 代理：默认只服务本机同源页面。显式开启局域网后仍要求同源 Origin，
+ * 且必须配置访问令牌；禁止重定向并限制请求体，避免形成开放代理/SSRF 入口。
  */
-function createLocalProxyMiddleware(): Connect.NextHandleFunction {
+export function createLocalProxyMiddleware(): Connect.NextHandleFunction {
   return async (req, res, next) => {
     const reqUrl = req.url || ''
     const proxyPrefix = '/__llm_proxy'
@@ -30,36 +131,68 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
       return
     }
 
+    const cors = proxyCorsHeaders(req)
+    if (!cors) {
+      sendProxyError(res, 403, 'Proxy origin is not allowed')
+      return
+    }
+    const loopback = isLoopbackRequest(req)
+    if (!loopback && !lanLlmProxyEnabled) {
+      sendProxyError(res, 403, 'LAN proxy is disabled', cors)
+      return
+    }
+
     if (req.method === 'OPTIONS') {
       res.writeHead(204, {
-        'Access-Control-Allow-Origin': '*',
+        ...cors,
         'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-        'Access-Control-Allow-Headers': 'Authorization,Content-Type,X-Target-Base',
+        'Access-Control-Allow-Headers':
+          'Authorization,Content-Type,X-Target-Base,X-Proxy-Token,x-api-key,anthropic-version,x-goog-api-key',
+        'Referrer-Policy': 'no-referrer',
       })
       res.end()
       return
     }
 
+    const providedToken = String(req.headers['x-proxy-token'] || '').trim()
+    if ((!loopback && !devProxyToken) || (devProxyToken && providedToken !== devProxyToken)) {
+      sendProxyError(
+        res,
+        !loopback && !devProxyToken ? 503 : 401,
+        'Proxy requires a valid X-Proxy-Token',
+        cors
+      )
+      return
+    }
+
+    if (!['GET', 'HEAD', 'POST'].includes(req.method || '')) {
+      sendProxyError(res, 405, 'Method not allowed', cors)
+      return
+    }
+
     const targetBase = String(req.headers['x-target-base'] || '').trim().replace(/\/+$/, '')
-    if (!/^https?:\/\//i.test(targetBase)) {
-      res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end('Missing or invalid X-Target-Base header')
+    if (!isAllowedProxyTarget(targetBase)) {
+      sendProxyError(res, 400, 'Missing or disallowed X-Target-Base header', cors)
       return
     }
 
     const subPath = reqUrl.slice(idx + proxyPrefix.length) || '/'
+    if (!subPath.startsWith('/') || subPath.startsWith('//')) {
+      sendProxyError(res, 400, 'Invalid proxy path', cors)
+      return
+    }
     const targetUrl = `${targetBase}${subPath}`
 
     const headers = new Headers()
     for (const [k, v] of Object.entries(req.headers)) {
       const lower = k.toLowerCase()
       if (
-        lower === 'host' ||
-        lower === 'origin' ||
-        lower === 'referer' ||
-        lower === 'connection' ||
-        lower === 'content-length' ||
-        lower === 'x-target-base'
+        ['host', 'origin', 'referer', 'connection', 'content-length', 'cookie'].includes(lower) ||
+        lower === 'x-target-base' ||
+        lower === 'x-proxy-token' ||
+        lower.startsWith('x-forwarded-') ||
+        lower.startsWith('sec-') ||
+        lower.startsWith('proxy-')
       ) {
         continue
       }
@@ -67,11 +200,24 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
       else if (Array.isArray(v)) headers.set(k, v.join(', '))
     }
 
+    const declaredLength = Number(req.headers['content-length'] || 0)
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_PROXY_BODY_BYTES) {
+      sendProxyError(res, 413, 'Proxy request body too large', cors)
+      return
+    }
+
     const isBodyless = req.method === 'GET' || req.method === 'HEAD'
     const chunks: Buffer[] = []
+    let totalBytes = 0
     if (!isBodyless) {
       for await (const chunk of req) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        totalBytes += buf.length
+        if (totalBytes > MAX_PROXY_BODY_BYTES) {
+          sendProxyError(res, 413, 'Proxy request body too large', cors)
+          return
+        }
+        chunks.push(buf)
       }
     }
 
@@ -80,19 +226,23 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
         method: req.method,
         headers,
         body: isBodyless ? undefined : Buffer.concat(chunks),
-        redirect: 'follow',
+        redirect: 'manual',
+        signal: AbortSignal.timeout(120_000),
       })
 
-      const outHeaders: Record<string, string> = {}
+      const outHeaders: Record<string, string> = {
+        ...cors,
+        'Referrer-Policy': 'no-referrer',
+        'X-Content-Type-Options': 'nosniff',
+      }
       upstream.headers.forEach((value, key) => {
         const lower = key.toLowerCase()
-        if (lower === 'content-encoding' || lower === 'transfer-encoding') return
+        if (['content-encoding', 'transfer-encoding', 'set-cookie'].includes(lower)) return
         if (lower === 'content-length' && (upstream.headers.get('content-type') || '').includes('text/event-stream')) {
           return
         }
         outHeaders[key] = value
       })
-      outHeaders['Access-Control-Allow-Origin'] = '*'
 
       res.writeHead(upstream.status, outHeaders)
       if (upstream.body) {
@@ -100,9 +250,8 @@ function createLocalProxyMiddleware(): Connect.NextHandleFunction {
       } else {
         res.end()
       }
-    } catch (err) {
-      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' })
-      res.end(`Proxy upstream failed: ${err instanceof Error ? err.message : String(err)}`)
+    } catch {
+      sendProxyError(res, 502, 'Proxy upstream failed', cors)
     }
   }
 }
@@ -255,8 +404,8 @@ export default defineConfig({
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
   },
-  server: { host: true },
-  preview: { host: true },
+  server: { host: exposeLan ? true : '127.0.0.1' },
+  preview: { host: exposeLan ? true : '127.0.0.1' },
   plugins: [react(), tailwindcss(), localLlmProxyPlugin()],
   build: {
     // 主入口长期被「单个 500kB+ chunk」警告盯着；拆 vendor 后按真实首屏体积设阈值
