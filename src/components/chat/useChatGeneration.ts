@@ -115,7 +115,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
 
   // 长期记忆：本存档摘要 + 同世界观下其他存档的摘要，生成时随提示词一起带上
   const localMemory = useMemo(
-    () => localMemoryText(latestSummaryOf(summaries, activeSession.id)),
+    () => localMemoryText(latestSummaryOf(summaries, activeSession.id), summaries),
     [summaries, activeSession.id]
   );
   const worldMemory = useMemo(

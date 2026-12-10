@@ -9,6 +9,7 @@ import {
   type MemoryDbStats,
 } from '../../utils/hybridMemory.ts';
 import {
+  foldOlderSummaries,
   latestSummaryOf,
   pendingSummaryStats,
   resolvedWorldbookId,
@@ -200,21 +201,38 @@ export const MemoryPanel: React.FC = () => {
               已总结至第 {stats.latest?.toIndex ?? 0} 条 · 待总结 {stats.count} 条新消息
             </span>
           </div>
-          <Button
-            size="xs"
-            variant="primary"
-            icon={
-              busy ? (
-                <RefreshCw className="h-3 w-3 animate-spin" />
-              ) : (
-                <Plus className="h-3 w-3" />
-              )
-            }
-            disabled={busy}
-            onClick={() => void handleSummarize()}
-          >
-            {busy ? '总结中…' : '立即总结'}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {own.length >= 4 && (
+              <Button
+                size="xs"
+                onClick={() => {
+                  const { archive, removeIds } = foldOlderSummaries(summaries, activeSession.id, 2);
+                  if (!archive || removeIds.length === 0) return;
+                  for (const id of removeIds) deleteSummary(id);
+                  addSummary(archive);
+                  setNotice(`已将早期 ${removeIds.length} 份摘要折叠为 1 份「往期幕纲要」（保留最近 2 份完整摘要）`);
+                }}
+                title="把较早的多份历史摘要合并为 1 份幕纲要，节省上下文空间"
+              >
+                折叠早期摘要（{own.length}）
+              </Button>
+            )}
+            <Button
+              size="xs"
+              variant="primary"
+              icon={
+                busy ? (
+                  <RefreshCw className="h-3 w-3 animate-spin" />
+                ) : (
+                  <Plus className="h-3 w-3" />
+                )
+              }
+              disabled={busy}
+              onClick={() => void handleSummarize()}
+            >
+              {busy ? '总结中…' : '立即总结'}
+            </Button>
+          </div>
         </div>
         <p className="text-[11px] leading-relaxed text-fg-subtle">
           自动总结在「设置 → 模型与数据 → 生成参数」里开关，默认每攒 30 条新消息、且你停下来之后自动跑一次。

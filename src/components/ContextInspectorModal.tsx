@@ -1,7 +1,9 @@
 import React from 'react';
-import { Eye, Layers, ScrollText, TriangleAlert } from 'lucide-react';
+import { Coins, Eye, Layers, ScrollText, Sparkles, TriangleAlert } from 'lucide-react';
 import { Alert, Badge, Modal, SectionCard } from './ui/index.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
+import { useAppStore } from '../store/useAppStore.ts';
+import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
 import type { PromptSectionStat } from '../utils/promptBuilder.ts';
 
 interface ContextInspectorModalProps {
@@ -35,6 +37,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   onClose,
   onOpenSettings,
 }) => {
+  const { apiConfig, activeSession, activeWorldbook } = useAppStore();
   const preview = useContextPreview();
 
   if (!preview) {
@@ -64,6 +67,22 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
     },
   ];
   const maxTokens = Math.max(1, ...rows.map((r) => r.tokens));
+  const worldbookTotalChars = activeWorldbook
+    ? (activeWorldbook.globalLore?.length || 0) +
+      activeWorldbook.entries.reduce((acc, e) => acc + e.title.length + e.content.length, 0)
+    : 0;
+  const cost = estimateContextCost({
+    inputTokens: breakdown.total.tokens,
+    apiConfig,
+  });
+  const diagnostics = diagnoseContextCost({
+    preview,
+    apiConfig,
+    totalMessages: activeSession.messages.length,
+    worldbookTotalChars,
+  });
+  const fmtUsd = (n: number) =>
+    n <= 0 ? '$0.00' : n < 0.001 ? `$${n.toFixed(5)}` : `$${n.toFixed(4)}`;
 
   return (
     <Modal
@@ -104,6 +123,64 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
           </span>
         </div>
       </div>
+
+      {/* 花费估算与省流诊断 */}
+      <SectionCard
+        title="花费估算与省流诊断"
+        icon={<Coins className="h-3.5 w-3.5" />}
+        aside={<Badge tone={cost.isLocal ? 'success' : 'info'}>{cost.isLocal ? '本地 ¥0' : '云端估算'}</Badge>}
+      >
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-fg-muted">
+            <span>{cost.tierLabel}</span>
+            {!cost.isLocal && (
+              <>
+                <span>·</span>
+                <span>
+                  单轮约 <strong className="tabular-nums text-fg">{fmtUsd(cost.roundUsd)}</strong>
+                </span>
+                <span>·</span>
+                <span>
+                  按 100 轮估算{' '}
+                  <strong className="tabular-nums text-fg">${cost.hundredRoundsUsd.toFixed(2)}</strong>
+                </span>
+              </>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            {diagnostics.map((d) => (
+              <Alert
+                key={d.id}
+                tone={d.severity === 'warn' ? 'warn' : d.severity === 'good' ? 'success' : 'info'}
+                title={d.title}
+                icon={
+                  d.severity === 'warn' ? (
+                    <TriangleAlert className="mt-px h-3.5 w-3.5 shrink-0" />
+                  ) : (
+                    <Sparkles className="mt-px h-3.5 w-3.5 shrink-0" />
+                  )
+                }
+                action={
+                  d.actionLabel && d.settingsTab ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenSettings(d.settingsTab!);
+                      }}
+                      className="cursor-pointer whitespace-nowrap text-[11px] underline"
+                    >
+                      {d.actionLabel}
+                    </button>
+                  ) : undefined
+                }
+              >
+                {d.detail}
+              </Alert>
+            ))}
+          </div>
+        </div>
+      </SectionCard>
 
       {/* 各段占比 */}
       <SectionCard title="各段占比" icon={<Layers className="h-3.5 w-3.5" />}>

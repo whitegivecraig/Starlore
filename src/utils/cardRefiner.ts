@@ -160,6 +160,48 @@ export interface RefineCardResult {
   usedDialogue: number;
 }
 
+const PLACEHOLDER_ONLY_RE =
+  /^(?:无|无变化|没有变化|无新变化|未提及|同上|暂无|照抄|原样照抄|略|none|n\/a|unchanged)[。！!.]*$/i;
+const REFUSAL_OR_META_RE =
+  /(?:抱歉，?我无法|我无法(?:协助|生成|处理|满足)|作为\s*AI\s*助手|不能(?:生成|提供)此类内容|\bas an ai\b|\bi cannot\b|\bi['’]?m sorry\b)/i;
+
+function normalizeForDiff(text: string): string {
+  return text.replace(/[\s，。；：、！？,.!?;:'"“”‘’]+/g, '').toLowerCase();
+}
+
+/**
+ * 角色卡微调结果清洗与防幻觉守卫：
+ * - 拒绝占位词（「无变化」「同上」「暂无」）覆盖原设定
+ * - 拦截模型拒绝回复或元话语污染
+ * - 忽略仅标点/空白差异的无效变更
+ * - 防止长设定被偷懒截断成一句短话
+ */
+export function sanitizeCardRefinementPatch(
+  character: Character,
+  parsed: Partial<Character>
+): { patch: Partial<Character>; skippedFields: UpdatableField[] } {
+  const patch: Partial<Character> = {};
+  const skippedFields: UpdatableField[] = [];
+  for (const key of UPDATABLE) {
+    const value = (parsed[key] || '').trim();
+    const prevValue = (character[key] || '').trim();
+    if (!value) continue;
+    if (PLACEHOLDER_ONLY_RE.test(value) || REFUSAL_OR_META_RE.test(value)) {
+      skippedFields.push(key);
+      continue;
+    }
+    if (prevValue && normalizeForDiff(value) === normalizeForDiff(prevValue)) {
+      continue;
+    }
+    if (prevValue.length >= 40 && value.length < prevValue.length * 0.45) {
+      skippedFields.push(key);
+      continue;
+    }
+    patch[key] = value;
+  }
+  return { patch, skippedFields };
+}
+
 export async function refineCharacterCard({
   character,
   apiConfig,
@@ -211,16 +253,6 @@ export async function refineCharacterCard({
     throw new Error('模型没有按角色卡格式返回，本次优化已跳过（原角色卡未改动）');
   }
 
-  // 只接受可更新的字段，且防止模型偷懒把长设定洗成一句短话
-  const patch: Partial<Character> = {};
-  for (const key of UPDATABLE) {
-    const value = (parsed[key] || '').trim();
-    const prevValue = (character[key] || '').trim();
-    if (!value || value === prevValue) continue;
-    if (prevValue.length >= 40 && value.length < prevValue.length * 0.45) {
-      continue;
-    }
-    patch[key] = value;
-  }
+  const { patch } = sanitizeCardRefinementPatch(character, parsed);
   return { patch, usedDialogue };
 }

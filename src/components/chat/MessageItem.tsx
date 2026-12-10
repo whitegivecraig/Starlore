@@ -124,7 +124,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     <div
       data-msg-id={msg.id}
       className={cn(
-        'group flex flex-col animate-msg-in',
+        'starlore-msg-item group flex flex-col animate-msg-in',
         isUser ? 'items-end' : 'items-start',
         isolated && 'opacity-45 transition-opacity hover:opacity-85'
       )}

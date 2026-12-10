@@ -197,13 +197,144 @@ export async function summarizeSession({
   return parseSessionSummary(raw);
 }
 
-/** 本存档摘要 → 提示词段落 */
-export function localMemoryText(summary: SessionSummary | null): string {
+function extractSectionBody(content: string, title: string): string {
+  const re = new RegExp(`【${title}】\\s*([\\s\\S]*?)(?=\\n【|$)`);
+  const m = re.exec(content);
+  return m?.[1]?.trim() || '';
+}
+
+function normalizeFactLine(line: string): string {
+  return line.replace(/[\s，。；：、！？「」『』（）()【】[\]-]+/g, '').toLowerCase();
+}
+
+/**
+ * 往期幕纲要：当存档已历经多轮自动总结（>=2 份快照）时，
+ * 从更早的快照中打捞尚未出现在最新摘要里的关键事件与世界变化，
+ * 避免百轮长剧场中早期里程碑被后续滚动摘要彻底挤掉。
+ */
+export function buildArcHistoryDigest(
+  summaries: SessionSummary[],
+  sessionId: string,
+  maxChars = 1100
+): string {
+  const own = summaries
+    .filter((s) => s.sessionId === sessionId && s.content.trim())
+    .sort((a, b) => a.toIndex - b.toIndex || a.createdAt - b.createdAt);
+  if (own.length < 2) return '';
+
+  const latest = own[own.length - 1];
+  const latestNorm = normalizeFactLine(latest.content);
+  const older = own.slice(0, -1);
+
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  let used = 0;
+
+  for (let i = 0; i < older.length; i += 1) {
+    const snap = older[i];
+    const events = extractSectionBody(snap.content, '关键事件');
+    const world = extractSectionBody(snap.content, '世界变化');
+    const rawFacts = [events, world && world !== '无重要变化' ? world : '']
+      .filter(Boolean)
+      .join('\n')
+      .split(/\r?\n/)
+      .map((l) => l.replace(/^\s*[-*•\d.]+\s*/, '').trim())
+      .filter((l) => l.length >= 6);
+
+    const uniqueForSnap: string[] = [];
+    for (const fact of rawFacts) {
+      const norm = normalizeFactLine(fact);
+      if (!norm || norm.length < 6) continue;
+      if (latestNorm.includes(norm) || seen.has(norm)) continue;
+      seen.add(norm);
+      uniqueForSnap.push(fact);
+      if (uniqueForSnap.length >= 3) break;
+    }
+
+    if (uniqueForSnap.length === 0) continue;
+    const entry = `· 第 ${snap.fromIndex}–${snap.toIndex} 条：${uniqueForSnap.join('；')}`;
+    if (used + entry.length > maxChars) break;
+    lines.push(entry);
+    used += entry.length + 1;
+  }
+
+  return lines.join('\n');
+}
+
+/**
+ * 将过多的早期摘要折叠为 1 份卷/幕级归档摘要（保留最近 keepRecent 条原样不动）。
+ */
+export function foldOlderSummaries(
+  summaries: SessionSummary[],
+  sessionId: string,
+  keepRecent = 2
+): { archive: Omit<SessionSummary, 'id' | 'createdAt'> | null; removeIds: string[] } {
+  const own = summaries
+    .filter((s) => s.sessionId === sessionId && s.content.trim())
+    .sort((a, b) => a.toIndex - b.toIndex || a.createdAt - b.createdAt);
+  const minRequired = Math.max(2, keepRecent) + 2;
+  if (own.length < minRequired) return { archive: null, removeIds: [] };
+
+  const toFold = own.slice(0, own.length - keepRecent);
+  const events: string[] = [];
+  const worlds: string[] = [];
+  const seen = new Set<string>();
+
+  for (const s of toFold) {
+    const ev = extractSectionBody(s.content, '关键事件');
+    const wd = extractSectionBody(s.content, '世界变化');
+    for (const line of ev.split(/\r?\n/)) {
+      const clean = line.trim();
+      const norm = normalizeFactLine(clean);
+      if (clean && norm && !seen.has(norm)) {
+        seen.add(norm);
+        events.push(clean);
+      }
+    }
+    if (wd && wd !== '无重要变化') {
+      const norm = normalizeFactLine(wd);
+      if (!seen.has(norm)) {
+        seen.add(norm);
+        worlds.push(wd);
+      }
+    }
+  }
+
+  const latestFolded = toFold[toFold.length - 1];
+  const anchor = extractSectionBody(latestFolded.content, '角色与人设锚点');
+  const contentParts = [
+    anchor ? `【角色与人设锚点】\n${anchor}` : '',
+    `【关键事件】\n${(events.length > 0 ? events : [latestFolded.content.slice(0, 500)]).join('\n').slice(0, 1600)}`,
+    worlds.length > 0 ? `【世界变化】\n${worlds.join('\n').slice(0, 700)}` : '',
+  ].filter(Boolean);
+
+  return {
+    archive: {
+      sessionId,
+      fromIndex: toFold[0].fromIndex,
+      toIndex: latestFolded.toIndex,
+      messageCount: latestFolded.messageCount,
+      content: contentParts.join('\n\n').slice(0, SUMMARY_CHAR_LIMIT),
+      source: 'auto',
+      shareable: toFold.some((s) => s.shareable !== false),
+    },
+    removeIds: toFold.map((s) => s.id),
+  };
+}
+
+/** 本存档摘要 → 提示词段落（若传入全量摘要，会自动附带往期幕纲要） */
+export function localMemoryText(
+  summary: SessionSummary | null,
+  allSummaries?: SessionSummary[]
+): string {
   if (!summary?.content) return '';
-  return (
+  const base =
     `【本存档长期记忆（已总结前 ${summary.toIndex} 条消息）｜这是已经发生的事实，` +
-    `不要推翻、也不要重新演一遍】\n${summary.content}`
-  );
+    `不要推翻、也不要重新演一遍】\n${summary.content}`;
+  if (!allSummaries || allSummaries.length < 2) return base;
+  const arcDigest = buildArcHistoryDigest(allSummaries, summary.sessionId);
+  if (!arcDigest) return base;
+  return `${base}\n\n【往期幕纲要（更早阶段的关键节点，防止长剧情失忆）】\n${arcDigest}`;
 }
 
 /** 存档实际绑定的世界观：存档指定优先，否则继承主角的世界书 */

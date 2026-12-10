@@ -29,7 +29,7 @@ export function useContextPreview(): BuiltPromptResult | null {
   return useMemo(() => {
     if (!activeCharacter || !activePersona || !activeSession) return null;
 
-    const localMemory = localMemoryText(latestSummaryOf(summaries, activeSession.id));
+    const localMemory = localMemoryText(latestSummaryOf(summaries, activeSession.id), summaries);
     const worldMemory = worldMemoryText({
       worldbook: activeWorldbook,
       sessions,

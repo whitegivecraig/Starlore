@@ -460,3 +460,8 @@
     animation: none;
   }
 }
+
+.starlore-msg-item {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 112px;
+}

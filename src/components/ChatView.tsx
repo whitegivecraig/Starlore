@@ -709,20 +709,36 @@ export const ChatView: React.FC<ChatViewProps> = ({
           className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
         >
           <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
-          {activeSession.messages.length > visibleLimit && (
-            <div className="flex justify-center pb-1">
-              <Button
-                size="xs"
-                onClick={() =>
-                  setVisibleLimits((prev) => ({
-                    ...prev,
-                    [activeSession.id]: (prev[activeSession.id] ?? 50) + 40,
-                  }))
-                }
-                title="展开更早的历史对话"
-              >
-                显示更早消息（还有 {activeSession.messages.length - visibleLimit} 条）
-              </Button>
+          {(activeSession.messages.length > visibleLimit || (visibleLimit > 50 && activeSession.messages.length > 50)) && (
+            <div className="flex flex-wrap items-center justify-center gap-2 pb-1">
+              {activeSession.messages.length > visibleLimit && (
+                <Button
+                  size="xs"
+                  onClick={() =>
+                    setVisibleLimits((prev) => ({
+                      ...prev,
+                      [activeSession.id]: (prev[activeSession.id] ?? 50) + 40,
+                    }))
+                  }
+                  title="展开更早的历史对话"
+                >
+                  显示更早消息（还有 {activeSession.messages.length - visibleLimit} 条）
+                </Button>
+              )}
+              {visibleLimit > 50 && activeSession.messages.length > 50 && (
+                <Button
+                  size="xs"
+                  onClick={() =>
+                    setVisibleLimits((prev) => ({
+                      ...prev,
+                      [activeSession.id]: 50,
+                    }))
+                  }
+                  title="只保留最近 50 条渲染以保持长对话流畅"
+                >
+                  收起至最近 50 条
+                </Button>
+              )}
             </div>
           )}
           {(() => {

@@ -1,7 +1,7 @@
 {
   "name": "textai",
   "private": true,
-  "version": "0.3.4",
+  "version": "0.3.5",
   "description": "星语剧场（Starlore）— 本地优先的多角色 AI 互动剧场与角色扮演应用（支持 SillyTavern 角色卡、超大世界书提炼、AI 管家与三端交付）",
   "keywords": [
     "ai-roleplay",
