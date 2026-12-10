@@ -119,13 +119,41 @@ jobs:
         with:
           workspaces: src-tauri
       - run: npm ci
+      - name: Decode Android signing keystore
+        env:
+          KEYSTORE_B64: ${{ secrets.STARLORE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > src-tauri/gen/android/starlore-release.jks
+            echo "STARLORE_KEYSTORE_FILE=starlore-release.jks" >> "$GITHUB_ENV"
+            echo "Android 签名密钥已还原"
+          else
+            echo "::warning::未配置 STARLORE_KEYSTORE_BASE64，将生成未签名 APK"
+          fi
       - name: Build Android arm64 APK
+        env:
+          STARLORE_KEYSTORE_PASSWORD: ${{ secrets.STARLORE_KEYSTORE_PASSWORD }}
+          STARLORE_KEY_ALIAS: ${{ secrets.STARLORE_KEY_ALIAS }}
+          STARLORE_KEY_PASSWORD: ${{ secrets.STARLORE_KEY_PASSWORD }}
         run: npx tauri android build --apk --target aarch64
-      - name: Normalize Android APK filename
+      - name: Normalize & verify Android APK
         run: |
           mkdir -p dist-android
-          APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" ! -name "*unsigned*" | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          fi
+          if [ -z "$APK_PATH" ]; then
+            echo "::error::未找到生成的 APK"
+            exit 1
+          fi
           cp "$APK_PATH" dist-android/Starlore-Android-arm64.apk
+          if [ -f src-tauri/gen/android/starlore-release.jks ]; then
+            APKSIGNER="$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)"
+            if [ -n "$APKSIGNER" ]; then
+              "$APKSIGNER" verify --print-certs dist-android/Starlore-Android-arm64.apk
+            fi
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
