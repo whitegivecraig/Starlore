@@ -289,6 +289,55 @@ async function shrinkAvatar(dataUrl: string): Promise<string> {
   });
 }
 
+const V3_EMOTION_MAP: Record<string, keyof NonNullable<Character['emotionAvatars']>> = {
+  neutral: 'neutral',
+  normal: 'neutral',
+  默认: 'neutral',
+  平静: 'neutral',
+  happy: 'happy',
+  joy: 'happy',
+  smile: 'happy',
+  开心: 'happy',
+  愉悦: 'happy',
+  sad: 'sad',
+  cry: 'sad',
+  sorrow: 'sad',
+  难过: 'sad',
+  悲伤: 'sad',
+  angry: 'angry',
+  mad: 'angry',
+  furious: 'angry',
+  愤怒: 'angry',
+  生气: 'angry',
+  shy: 'shy',
+  blush: 'shy',
+  embarrassed: 'shy',
+  害羞: 'shy',
+  脸红: 'shy',
+  surprised: 'surprised',
+  shock: 'surprised',
+  惊讶: 'surprised',
+};
+
+function parseV3Assets(rawAssets: unknown): Character['emotionAvatars'] | undefined {
+  if (!Array.isArray(rawAssets)) return undefined;
+  const sprites: NonNullable<Character['emotionAvatars']> = {};
+  for (const item of rawAssets) {
+    const rec = asRecord(item);
+    if (!rec) continue;
+    const uri = str(rec.uri).trim();
+    if (!uri || (!uri.startsWith('data:') && !/^https?:\/\//i.test(uri))) continue;
+    const label = `${str(rec.name)} ${str(rec.type)}`.toLowerCase();
+    for (const [token, emotion] of Object.entries(V3_EMOTION_MAP)) {
+      if (label.includes(token) && !sprites[emotion]) {
+        sprites[emotion] = uri;
+        break;
+      }
+    }
+  }
+  return Object.keys(sprites).length > 0 ? sprites : undefined;
+}
+
 function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseResult {
   const warnings: string[] = [];
   const name = str(data.name).trim();
@@ -303,7 +352,13 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
   const firstMessage = str(data.first_mes).trim() || greetings[0] || '';
   const tags = strArray(data.tags).map((t) => t.trim()).filter(Boolean);
   const creatorNotes = str(data.creator_notes).trim();
-  const rawExt = asRecord(data.extensions);
+  const groupOnlyGreetings = strArray(data.group_only_greetings).filter((g) => g.trim());
+  const rawExtBase = asRecord(data.extensions);
+  const rawExt =
+    groupOnlyGreetings.length > 0
+      ? { ...(rawExtBase ?? {}), group_only_greetings: groupOnlyGreetings }
+      : rawExtBase;
+  const emotionSprites = parseV3Assets(data.assets);
 
   const importedTextRules: TextRule[] = [];
   if (rawExt && Array.isArray(rawExt.regex_scripts)) {
@@ -345,6 +400,7 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
     ...(tags.length > 0 ? { tags } : {}),
     ...(creatorNotes ? { creatorNotes } : {}),
     ...(rawExt && Object.keys(rawExt).length > 0 ? { tavernExtensions: rawExt } : {}),
+    ...(emotionSprites ? { emotionAvatars: emotionSprites } : {}),
     ...(importedTextRules.length > 0 ? { importedTextRules } : {}),
   };
 

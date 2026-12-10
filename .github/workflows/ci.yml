@@ -30,3 +30,6 @@ jobs:
 
       - name: Build production bundle
         run: npm run build
+
+      - name: Run real-browser E2E
+        run: npm run test:e2e

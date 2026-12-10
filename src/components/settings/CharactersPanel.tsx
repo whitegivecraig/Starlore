@@ -7,6 +7,7 @@ import { refineCharacterCard } from '../../utils/cardRefiner.ts';
 import { isRealDialogue, pendingRefineStats } from '../../utils/cardRefineState.ts';
 import { parseImportFile } from '../../utils/importAssets.ts';
 import { exportTavernCardJson, exportTavernCardPng } from '../../utils/cardExport.ts';
+import { buildStarlorePack } from '../../utils/starlorePack.ts';
 import { buildImagePrompt } from '../../utils/mediaClient.ts';
 import { directPortrait, inferVoiceProfile, type SceneDirection } from '../../utils/mediaDirector.ts';
 import { Alert, Button } from '../ui/index.ts';
@@ -205,13 +206,33 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     }
   };
 
-  const handleExportCard = async (char: Character, format: 'png' | 'json') => {
+  const handleExportCard = async (char: Character, format: 'png' | 'json' | 'starlorepack') => {
     setError(null);
     setNotice(null);
     const wb = char.worldbookId ? worldbooks.find((w) => w.id === char.worldbookId) : undefined;
     const safeName = (char.name || 'character').replace(/[\\/:*?"<>|]/g, '_');
     try {
-      const blob =
+      let blob: Blob;
+      if (format === 'starlorepack') {
+        const { pack, mediaRefsCount, uniqueMediaCount } = await buildStarlorePack({
+          name: `${char.name} 模组包`,
+          characters: [char],
+          worldbooks: wb ? [wb] : [],
+          textRules,
+        });
+        blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `${safeName}.starlorepack`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setNotice(
+          `已导出「${char.name}.starlorepack」模组包（含 ${wb ? '1 本世界书、' : ''}${uniqueMediaCount} 个去重媒体资源，引用 ${mediaRefsCount} 次）`
+        );
+        return;
+      }
+      blob =
         format === 'png'
           ? await exportTavernCardPng(char, wb)
           : new Blob([exportTavernCardJson(char, wb)], { type: 'application/json;charset=utf-8' });
@@ -346,7 +367,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,.png,application/json,image/png"
+            accept=".json,.png,.starlorepack,application/json,image/png"
             aria-label="导入角色卡文件"
             onChange={(e) => void handleImportFile(e)}
             className="hidden"

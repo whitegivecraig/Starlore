@@ -243,7 +243,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,.png,.md,.markdown,.txt,application/json,image/png,text/markdown,text/plain"
+            accept=".json,.png,.md,.markdown,.txt,.starlorepack,application/json,image/png,text/markdown,text/plain"
             onChange={(e) => void handleStoryFile(e)}
             className="hidden"
           />

@@ -4,10 +4,10 @@ import { useAppStore } from '../../store/useAppStore.ts';
 import { uid } from '../../utils/id.ts';
 import {
   analyzeWorldbookSize,
-  compactWorldbookLossless,
   compressWorldbookWithAi,
   type AiCompressProgress,
 } from '../../utils/worldbookCompressor.ts';
+import { compactWorldbookLosslessAsync } from '../../utils/workerBridge.ts';
 import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
 import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets.ts';
 import type { Worldbook, WorldbookEntry } from '../../types/index.ts';
@@ -42,10 +42,10 @@ export const WorldbooksPanel: React.FC = () => {
     [editing]
   );
 
-  const handleLosslessCompact = () => {
+  const handleLosslessCompact = async () => {
     if (!editing) return;
     setError(null);
-    const res = compactWorldbookLossless(editing, { demoteHeavyAlwaysActive: true });
+    const res = await compactWorldbookLosslessAsync(editing);
     upsertWorldbook(res.worldbook);
     setEditing(res.worldbook);
     const saved = Math.max(0, res.beforeChars - res.afterChars);

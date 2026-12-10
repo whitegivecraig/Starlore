@@ -24,7 +24,7 @@ interface CharacterEditorFormProps {
   onClosePortrait: () => void;
   onPickPortrait: (imageUrl: string) => void;
   onInferVoice: () => void;
-  onExport: (c: Character, format: 'png' | 'json') => void;
+  onExport: (c: Character, format: 'png' | 'json' | 'starlorepack') => void;
 }
 
 export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
@@ -432,6 +432,13 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
             title="导出为 SillyTavern V2 兼容 JSON 角色卡"
           >
             导出 JSON
+          </Button>
+          <Button
+            size="sm"
+            onClick={() => onExport(editing, 'starlorepack')}
+            title="导出为 .starlorepack 一键模组包（含绑定世界书、差分立绘哈希去重与正文规则）"
+          >
+            导出模组包
           </Button>
         </div>
         <div className="flex items-center gap-2">

@@ -4,6 +4,17 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      policy:
+        description: '客户端更新提示策略'
+        required: true
+        default: 'silent'
+        type: choice
+        options:
+          - silent
+          - notice
+          - force
 
 permissions:
   contents: write
@@ -21,10 +32,14 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      - run: npm run test:e2e
       - name: Package Web zip
         run: |
-          cd dist
-          zip -r "../starlore-${GITHUB_REF_NAME}-web.zip" .
+          TAG_NAME="${GITHUB_REF_NAME}"
+          if [[ "$TAG_NAME" != v* ]]; then
+            TAG_NAME="v$(node -p "require('./package.json').version")"
+          fi
+          (cd dist && zip -r "../starlore-${TAG_NAME}-web.zip" .)
       - uses: actions/upload-artifact@v4
         with:
           name: web-dist
@@ -50,27 +65,86 @@ jobs:
         with:
           includeRelease: false
           args: --bundles nsis,msi
+      - name: Normalize Windows release filenames
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-win | Out-Null
+          Copy-Item -Force "src-tauri/target/release/app.exe" "dist-win/Starlore-Portable-x64.exe"
+          $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
+          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
+          if ($nsis) { Copy-Item -Force $nsis.FullName "dist-win/Starlore-Setup-x64.exe" }
+          if ($msi) { Copy-Item -Force $msi.FullName "dist-win/Starlore-x64.msi" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows-bundles
-          path: |
-            src-tauri/target/release/bundle/nsis/*.exe
-            src-tauri/target/release/bundle/msi/*.msi
+          path: dist-win/*
 
-  publish:
-    needs: [build-web, build-windows]
+  build-android:
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android NDK
+        run: |
+          NDK_VER=$(sdkmanager --list | grep "ndk;" | tail -n 1 | awk '{print $1}')
+          echo "Installing $NDK_VER"
+          sdkmanager "$NDK_VER"
+          NDK_DIR=$(ls -d "$ANDROID_HOME/ndk/"* | sort -V | tail -n 1)
+          echo "NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build Android arm64 APK
+        run: npx tauri android build --apk --target aarch64
+      - name: Normalize Android APK filename
+        run: |
+          mkdir -p dist-android
+          APK_PATH=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
+          cp "$APK_PATH" dist-android/Starlore-Android-arm64.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: dist-android/Starlore-Android-arm64.apk
+
+  publish:
+    needs: [build-web, build-windows, build-android]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
-      - name: Generate SHA256SUMS
+      - name: Generate SHA256SUMS and Release Notes
         run: |
-          cd artifacts
-          sha256sum * > SHA256SUMS.txt
+          (cd artifacts && sha256sum * > SHA256SUMS.txt)
+          POLICY="${{ github.event.inputs.policy || 'silent' }}"
+          VER="${GITHUB_REF_NAME#v}"
+          node -e "
+            const fs = require('fs');
+            const cl = fs.readFileSync('CHANGELOG.md', 'utf8');
+            const ver = '${VER}';
+            const re = new RegExp('## \\\\[' + ver.replace(/\\./g, '\\\\.') + '\\\\][^\\\\n]*\\\\n([\\\\s\\\\S]*?)(?=\\n## \\\\[|$)');
+            const m = re.exec(cl);
+            const body = m ? m[1].trim() : '自动化三端构建发布。';
+            fs.writeFileSync('release-notes.md', '<!-- starlore:policy=' + '${POLICY}' + ' -->\n## 星语剧场 ' + '${GITHUB_REF_NAME}' + ' 更新说明\n\n' + body + '\n');
+          "
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ github.ref_name }}
+          name: 星语剧场 ${{ github.ref_name }}
+          body_path: release-notes.md
           files: artifacts/*
-          generate_release_notes: true

@@ -1,5 +1,6 @@
 import { normalizePlotPlan } from './plotPlan.ts';
 import { normalizeSummary } from './sessionMemory.ts';
+import { isStarlorePackPayload, parseStarlorePack } from './starlorePack.ts';
 import {
   characterBookToWorldbook,
   isPngBytes,
@@ -462,7 +463,7 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
     return result;
   }
 
-  const cleanName = filename.replace(/\.(json|md|markdown|txt)$/i, '').trim();
+  const cleanName = filename.replace(/\.(json|md|markdown|txt|starlorepack)$/i, '').trim();
   const trimmed = cleanText.trim();
 
   if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
@@ -476,6 +477,18 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
   } catch (err) {
     result.warnings.push(`JSON 解析失败：${err instanceof Error ? err.message : '格式错误'}`);
     return result;
+  }
+
+  if (isStarlorePackPayload(parsed)) {
+    const resolvedPack = parseStarlorePack(parsed);
+    if (resolvedPack) {
+      parsed = resolvedPack.pack;
+      if (resolvedPack.deduplicatedMediaCount > 0) {
+        result.warnings.push(
+          `已从模组包「${resolvedPack.pack.name}」恢复并去重展开 ${resolvedPack.mediaRefsCount} 处媒体引用`
+        );
+      }
+    }
   }
 
   const records = collectRecords(parsed);

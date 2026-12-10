@@ -6,6 +6,32 @@
 
 ---
 
+## [0.3.6] - 2026-12-10
+
+本版聚焦**模组生态互通、增量同步与工程自动化**：新增一键模组包、SillyTavern V3 情绪差分卡导入、会话级增量同步，把重计算搬进 Web Worker，并补齐真实浏览器 E2E 与三端自动发布流水线。
+
+### 新增与优化
+- **一键模组包（`.starlorepack`）**
+  - 新增 `src/utils/starlorePack.ts`：把角色卡、世界书、会话与媒体资源打包成单个 `.starlorepack` 文件（格式标识 `starlorepack`、版本 1）。
+  - 媒体资源按 **SHA-256 内容哈希去重**，包内以 `media://sha256/...` 引用，同一张图在包内只存一份，导出体积不再随图片重复膨胀。
+  - 「会话」抽屉新增「导出模组包」，设置页「角色」面板与角色编辑器新增配套导入，`importAssets.ts` 负责还原媒体引用；导入前校验格式标识与版本，非法或异版本内容安全拒绝，不污染现有存档。
+- **SillyTavern V3 角色卡生态互通**
+  - `cardImport.ts` 支持 V3 卡 `assets` 字段中的**情绪差分立绘**自动映射到 `emotionAvatars`，「舞台」6 种情绪可直接沿用原卡资源，无需手工重绑。
+  - 保留 `group_only_greetings`（仅群聊开场白），群聊角色导入后不再丢失仅在群聊中生效的开场设定。
+- **增量同步 2.0**
+  - 新增 `src/utils/syncDelta.ts`：`buildSyncManifest` 按会话 `updatedAt` 与实体内容哈希生成清单，`computeSyncDelta` 只计算真正变化的最小差异与删除集，`applySyncDelta` 落地应用，避免整库全量传输。
+  - **冲突保护**：不覆盖本地未修改过的会话，不触碰同步凭据与脱敏字段；删除集只在「对端已删除且本地未再修改」时生效，本地新增内容不会被远端删除。
+- **重计算迁入 Web Worker**
+  - 新增 `src/workers/computeWorker.ts` 与 `src/utils/workerBridge.ts`：BM25 历史检索（RAG）与世界书无损瘦身移入独立 Worker，大世界书场景下主线程不再卡顿。
+  - 已接入世界书面板；在不支持 Worker 的环境（Node 测试链路、受限 WebView）自动回退同步执行，结果与主线程版本保持一致。
+- **工程自动化与质量门禁**
+  - 新增 `scripts/e2e-browser.mjs`（`npm run test:e2e`）：**零外部依赖、直连 CDP** 的真实浏览器回归，覆盖首屏挂载 → 新建存档 → 导入世界书 JSON → AI 管家离线改浅色主题并应用 → 刷新验证持久化 → 上下文透视花费诊断台，全程断言并采集 `pageerror`。
+  - `.github/workflows/ci.yml` 在 build 后自动执行 E2E；新增 `.github/workflows/release.yml`：推送 `v*` tag 或手动 dispatch 即自动构建三端（Web zip / Windows Portable + Setup + MSI / Android arm64 APK）、生成 `SHA256SUMS.txt`、从本文件提取发布说明，并按 `<!-- starlore:policy=silent|notice|force -->` 决定更新提示策略后发布 GitHub Release。
+  - 新增 `tests/v036EcosystemAndSync.test.ts`；全量测试 263 项通过，类型检查、lint、构建与 E2E 6/6 均无错误。
+
+### 兼容性
+- `.starlorepack` 是新增格式，仅本版及以后可导入；既有存档、角色卡（含 V3）与世界书格式保持兼容，无需迁移。
+
 ## [0.3.5] - 2026-12-10
 
 ### 新增与优化
