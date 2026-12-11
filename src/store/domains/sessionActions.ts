@@ -1,7 +1,18 @@
-import type { ChatMessage, ChatSession, MessageImage, UserPersona } from '../../types/index.ts';
+import type {
+  ChatMessage,
+  ChatSession,
+  MessageImage,
+  UserPersona,
+  WorldLedger,
+} from '../../types/index.ts';
 import type { ParsedImport, StoryDraft } from '../../utils/importAssets.ts';
 import { uid } from '../../utils/id.ts';
 import { normalizePlotPlan } from '../../utils/plotPlan.ts';
+import {
+  applyWorldStatePatch,
+  composeVisibleTo,
+  normalizeWorldLedger,
+} from '../../utils/worldState.ts';
 import { buildInitialSession, numOrNow } from '../stateNormalizer.ts';
 import type { PendingDelete, PersistedState } from '../useAppStore.ts';
 import { importCharactersInState } from './characterActions.ts';
@@ -301,6 +312,33 @@ export function deleteMessageInState(
   };
 }
 
+/**
+ * 更新单条消息的知情角色（战争迷雾）。
+ * 传空数组 / undefined 表示全场公开，直接移除该字段。
+ */
+export function setMessageVisibilityInState(
+  prev: PersistedState,
+  sessionId: string,
+  messageId: string,
+  visibleToCharacterIds?: string[]
+): PersistedState {
+  const visibleTo = composeVisibleTo({ presentCharacterIds: visibleToCharacterIds });
+  return {
+    ...prev,
+    sessions: prev.sessions.map((s) => {
+      if (s.id !== sessionId) return s;
+      const messages = s.messages.map((m) => {
+        if (m.id !== messageId) return m;
+        const next = { ...m };
+        if (visibleTo) next.visibleToCharacterIds = visibleTo;
+        else delete next.visibleToCharacterIds;
+        return next;
+      });
+      return { ...s, messages, updatedAt: Date.now() };
+    }),
+  };
+}
+
 export function setMessageImageInState(
   prev: PersistedState,
   sessionId: string,
@@ -370,6 +408,31 @@ export function updateSessionVariablesInState(
             updatedAt: Date.now(),
           }
         : s
+    ),
+  };
+}
+
+/**
+ * 更新当前存档的结构化世界状态。
+ * - 默认按补丁幂等合并（数组去重、inventory/flags 浅合并）；
+ * - `replace` 为 true 时以传入账本整体替换（用于删除字段 / 清空列表）。
+ * 旧存档没有 worldState 时按空账本处理，脏数据先归一化再写入。
+ */
+export function updateWorldStateInState(
+  prev: PersistedState,
+  sessionId: string,
+  patch: Partial<WorldLedger>,
+  opts?: { replace?: boolean }
+): PersistedState {
+  const session = prev.sessions.find((s) => s.id === sessionId);
+  if (!session) return prev;
+  const worldState = opts?.replace
+    ? normalizeWorldLedger(patch)
+    : applyWorldStatePatch(normalizeWorldLedger(session.worldState), patch);
+  return {
+    ...prev,
+    sessions: prev.sessions.map((s) =>
+      s.id === sessionId ? { ...s, worldState, updatedAt: Date.now() } : s
     ),
   };
 }

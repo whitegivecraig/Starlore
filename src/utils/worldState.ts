@@ -140,6 +140,21 @@ export interface SpeakerFilterOptions {
   includeNarration?: boolean;
 }
 
+/**
+ * 合并一条新消息的知情角色：在场角色 ∪ 当前发言目标，去重后返回。
+ * 结果为空时返回 undefined，表示全场公开（不写 visibleToCharacterIds）。
+ */
+export function composeVisibleTo(params: {
+  presentCharacterIds?: string[];
+  targetCharacterId?: string;
+}): string[] | undefined {
+  const ids = cleanStringList([
+    ...(params.presentCharacterIds ?? []),
+    ...(params.targetCharacterId ? [params.targetCharacterId] : []),
+  ]);
+  return ids.length > 0 ? ids : undefined;
+}
+
 /** 取出消息的知情角色列表；缺省 / 空数组 / 脏数据都视为「全场公开」 */
 function normalizeVisibility(raw: unknown): string[] {
   return cleanStringList(raw);

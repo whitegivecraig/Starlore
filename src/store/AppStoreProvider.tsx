@@ -81,9 +81,11 @@ import {
   markPlotGoalsDoneInState,
   restorePendingDeleteInState,
   setMessageImageInState,
+  setMessageVisibilityInState,
   switchMessageSwipeInState,
   updateMessageContentInState,
   updateSessionVariablesInState,
+  updateWorldStateInState,
 } from './domains/sessionActions.ts';
 import {
   deleteWorldbookInState,
@@ -658,6 +660,22 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [commitState]
   );
 
+  const updateWorldState = useCallback<AppStoreContextValue['updateWorldState']>(
+    (sessionId, patch, opts) => {
+      commitState((prev) => updateWorldStateInState(prev, sessionId, patch, opts));
+    },
+    [commitState]
+  );
+
+  const setMessageVisibility = useCallback<AppStoreContextValue['setMessageVisibility']>(
+    (sessionId, messageId, visibleToCharacterIds) => {
+      commitState((prev) =>
+        setMessageVisibilityInState(prev, sessionId, messageId, visibleToCharacterIds)
+      );
+    },
+    [commitState]
+  );
+
   const undoDelete = useCallback(() => {
     setPendingDelete((pending) => {
       if (!pending) return null;
@@ -926,6 +944,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setMessageImage,
       clearAllImages,
       updateSessionVariables,
+      updateWorldState,
+      setMessageVisibility,
       pendingDelete,
       undoDelete,
       dismissUndo,
@@ -985,6 +1005,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setMessageImage,
       clearAllImages,
       updateSessionVariables,
+      updateWorldState,
+      setMessageVisibility,
       pendingDelete,
       undoDelete,
       dismissUndo,

@@ -1,4 +1,4 @@
-import type { Worldbook, WorldbookEntry } from '../types/index.ts';
+import type { WorldLedger, Worldbook, WorldbookEntry } from '../types/index.ts';
 
 /**
  * 世界书触发引擎
@@ -20,6 +20,11 @@ export interface MatchInput {
   recent: string[];
   /** 稳定随机种子，一般传最后一条消息的 id 或内容摘要 */
   seed: string;
+  /**
+   * 结构化世界状态：条目配置了 worldConditions 时用它做前置判定。
+   * 条目未配置条件时完全走原逻辑；未传本字段则视条件不满足。
+   */
+  worldState?: WorldLedger;
 }
 
 export type MatchReason = 'always' | 'keyword' | 'regex' | 'recursive' | 'sticky';
@@ -185,6 +190,88 @@ function evaluateTimingState(
   return { active: lastActive, reason: lastReason };
 }
 
+/**
+ * 世界状态条件里可引用的字段：
+ * - location / timeLabel（或 time）/ weather：文本字段
+ * - present（或 presentCharacterIds）：在场角色列表，按精确 id 比较
+ * - flag.xxx / flags.xxx / xxx：结构化世界标记
+ */
+function resolveWorldConditionValues(
+  key: string,
+  ledger: WorldLedger
+): { values: string[]; exact: boolean } | null {
+  const field = key.trim();
+  if (!field) return null;
+
+  if (field === 'present' || field === 'presentCharacterIds') {
+    const ids = (ledger.presentCharacterIds ?? [])
+      .map((id) => id.trim().toLowerCase())
+      .filter(Boolean);
+    return ids.length > 0 ? { values: ids, exact: true } : null;
+  }
+
+  const textField =
+    field === 'location'
+      ? ledger.location
+      : field === 'timeLabel' || field === 'time'
+        ? ledger.timeLabel
+        : field === 'weather'
+          ? ledger.weather
+          : undefined;
+  if (textField !== undefined) {
+    const value = textField.trim().toLowerCase();
+    return value ? { values: [value], exact: false } : null;
+  }
+
+  const flagKey = (
+    field.startsWith('flag.') ? field.slice(5) : field.startsWith('flags.') ? field.slice(6) : field
+  ).trim();
+  if (!flagKey) return null;
+  const flag = ledger.flags?.[flagKey];
+  if (flag === undefined) return null;
+  return { values: [String(flag).trim().toLowerCase()], exact: false };
+}
+
+/** 单条世界状态条件：取不到值一律视为不满足 */
+function worldConditionMet(
+  condition: { key: string; op: 'eq' | 'neq' | 'includes'; value: string },
+  ledger: WorldLedger
+): boolean {
+  const resolved = resolveWorldConditionValues(condition.key, ledger);
+  if (!resolved) return false;
+  const { values, exact } = resolved;
+  const expected = condition.value.trim().toLowerCase();
+
+  if (condition.op === 'neq') {
+    return exact ? !values.includes(expected) : values.every((v) => v !== expected);
+  }
+  if (condition.op === 'includes') {
+    // 在场角色按精确 id 匹配；文本与标记按子串匹配
+    return exact ? values.includes(expected) : values.some((v) => v.includes(expected));
+  }
+  // eq：在场角色列表按「包含该角色」理解，文本与标记按完全相等
+  return exact ? values.includes(expected) : values.some((v) => v === expected);
+}
+
+/**
+ * 条目的世界状态前置条件是否满足。
+ * 未配置 worldConditions（或数据损坏成非数组）时完全走原逻辑，保证旧世界书向后兼容。
+ */
+function passesWorldConditions(entry: WorldbookEntry, ledger?: WorldLedger): boolean {
+  const conditions = entry.worldConditions;
+  if (!Array.isArray(conditions) || conditions.length === 0) return true;
+  if (!ledger) return false;
+  return conditions.every((condition) => {
+    if (!condition || typeof condition.key !== 'string' || typeof condition.value !== 'string') {
+      return false;
+    }
+    if (condition.op !== 'eq' && condition.op !== 'neq' && condition.op !== 'includes') {
+      return false;
+    }
+    return worldConditionMet(condition, ledger);
+  });
+}
+
 export function matchWorldbook(
   worldbook: Worldbook | undefined,
   input: MatchInput,
@@ -200,6 +287,7 @@ export function matchWorldbook(
   for (const entry of enabled) {
     const delay = Math.max(0, Math.floor(entry.delay ?? 0));
     if (delay > 0 && input.recent.length < delay) continue;
+    if (!passesWorldConditions(entry, input.worldState)) continue;
 
     const prob = entry.probability ?? 100;
     if (entry.alwaysActive) {
@@ -227,6 +315,7 @@ export function matchWorldbook(
       if (selected.has(entry.id) || entry.alwaysActive) continue;
       const delay = Math.max(0, Math.floor(entry.delay ?? 0));
       if (delay > 0 && input.recent.length < delay) continue;
+      if (!passesWorldConditions(entry, input.worldState)) continue;
       const reason = keywordHit(entry, cascadeText);
       if (!reason) continue;
       if (!rollHit(input.seed, entry.id, entry.probability ?? 100)) continue;
@@ -253,7 +342,8 @@ export function matchWorldbookEntries(
   worldbook: Worldbook | undefined,
   fullText: string,
   recent: string[] = [],
-  seed = ''
+  seed = '',
+  worldState?: WorldLedger
 ): string[] {
-  return matchWorldbook(worldbook, { fullText, recent, seed }).entries.map((e) => e.title);
+  return matchWorldbook(worldbook, { fullText, recent, seed, worldState }).entries.map((e) => e.title);
 }

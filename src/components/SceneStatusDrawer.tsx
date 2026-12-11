@@ -1,5 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Copy, Heart, History, Puzzle, Route, Sliders, Sparkles } from 'lucide-react';
+import {
+  BookOpen,
+  Check,
+  Copy,
+  Heart,
+  History,
+  Plus,
+  Puzzle,
+  Route,
+  Sliders,
+  Sparkles,
+  X,
+} from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { readCharacterAffection, readCustomVariables } from '../utils/affection.ts';
 import {
@@ -8,18 +20,60 @@ import {
   summarizeAffectionHistory,
 } from '../utils/affectionHistory.ts';
 import { copyText } from '../utils/clipboard.ts';
+import { normalizeWorldLedger } from '../utils/worldState.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { SandboxFrame } from './SandboxFrame.tsx';
 import {
   Badge,
   Button,
+  cn,
   Drawer,
   EmptyState,
+  Field,
+  IconButton,
+  Input,
   SectionCard,
   Select,
   Switch,
 } from './ui/index.ts';
 import type { SettingsTab } from './chat/types.ts';
+import type { WorldLedger } from '../types/index.ts';
+
+/** 世界账本文本字段：失焦或回车时提交，避免每敲一个字就写一次存档 */
+const LedgerTextField: React.FC<{
+  label: string;
+  value?: string;
+  placeholder: string;
+  className?: string;
+  onCommit: (value: string) => void;
+}> = ({ label, value, placeholder, className, onCommit }) => (
+  <Field label={label} className={className}>
+    <Input
+      // key 跟着已保存值走：外部更新时重挂载刷新，本地输入期间不会被打断
+      key={value ?? ''}
+      defaultValue={value ?? ''}
+      onBlur={(e) => {
+        if (e.target.value.trim() !== (value ?? '').trim()) onCommit(e.target.value);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          e.currentTarget.blur();
+        }
+      }}
+      placeholder={placeholder}
+    />
+  </Field>
+);
+
+/** 世界标记值：true/false → 布尔，纯数字 → 数字，其余按文本 */
+function parseFlagInput(raw: string): string | number | boolean {
+  const value = raw.trim();
+  if (value === 'true') return true;
+  if (value === 'false') return false;
+  if (/^-?\d+(\.\d+)?$/.test(value)) return Number(value);
+  return value;
+}
 
 interface SceneStatusDrawerProps {
   open: boolean;
@@ -43,6 +97,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
     activeWorldbook,
     extensions = [],
     updateSessionMeta,
+    updateWorldState,
   } = useAppStore();
   const sideExtensions = extensions.filter((e) => e.enabled && e.mount === 'side-panel');
 
@@ -53,6 +108,68 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
   );
   const customVars = readCustomVariables(activeSession.variables);
   const plot = activeSession.plot?.enabled ? activeSession.plot : null;
+
+  // ── 世界账本：脏数据先归一化，编辑后整体替换写回（支持删除字段 / 清空列表） ──
+  const worldState = useMemo(
+    () => normalizeWorldLedger(activeSession.worldState),
+    [activeSession.worldState]
+  );
+  const commitLedger = (next: WorldLedger) =>
+    updateWorldState(activeSession.id, next, { replace: true });
+  const commitLedgerField = (key: 'timeLabel' | 'weather' | 'location', raw: string) => {
+    const next: WorldLedger = { ...worldState };
+    const text = raw.trim();
+    if (text) next[key] = text;
+    else delete next[key];
+    commitLedger(next);
+  };
+  const presentIds = worldState.presentCharacterIds ?? [];
+  const togglePresent = (id: string) => {
+    const next = new Set(presentIds);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    commitLedger({ ...worldState, presentCharacterIds: Array.from(next) });
+  };
+  const unknownPresentIds = presentIds.filter((id) => !people.some((p) => p.id === id));
+
+  const [newFlagKey, setNewFlagKey] = useState('');
+  const [newFlagValue, setNewFlagValue] = useState('');
+  const flagEntries = Object.entries(worldState.flags ?? {});
+  const addFlag = () => {
+    const key = newFlagKey.trim();
+    if (!key) return;
+    commitLedger({
+      ...worldState,
+      flags: { ...(worldState.flags ?? {}), [key]: parseFlagInput(newFlagValue) },
+    });
+    setNewFlagKey('');
+    setNewFlagValue('');
+  };
+  const removeFlag = (key: string) => {
+    const flags = { ...(worldState.flags ?? {}) };
+    delete flags[key];
+    commitLedger({ ...worldState, flags });
+  };
+
+  const [newItemHolder, setNewItemHolder] = useState('player');
+  const [newItemName, setNewItemName] = useState('');
+  const inventoryEntries = Object.entries(worldState.inventory ?? {});
+  const addItem = () => {
+    const holder = newItemHolder.trim() || 'player';
+    const item = newItemName.trim();
+    if (!item) return;
+    const inventory = { ...(worldState.inventory ?? {}) };
+    inventory[holder] = Array.from(new Set([...(inventory[holder] ?? []), item]));
+    commitLedger({ ...worldState, inventory });
+    setNewItemName('');
+  };
+  const removeItem = (holder: string, item: string) => {
+    const inventory = { ...(worldState.inventory ?? {}) };
+    const items = (inventory[holder] ?? []).filter((x) => x !== item);
+    if (items.length > 0) inventory[holder] = items;
+    else delete inventory[holder];
+    commitLedger({ ...worldState, inventory });
+  };
 
   const [historyFilter, setHistoryFilter] = useState('all');
   const [historyExpanded, setHistoryExpanded] = useState(false);
@@ -99,6 +216,202 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
           label="启用好感度与情绪追踪"
           description="开启后 AI 会在剧情推进时自动微调人物好感与心情（随每条消息存快照，重生成或分支可精准回滚）。"
         />
+
+        {/* ── 世界账本 ───────────────────────────────────── */}
+        <SectionCard
+          title="世界账本"
+          icon={<BookOpen className="h-3.5 w-3.5 text-accent" />}
+          aside={<span className="text-[10px] text-fg-subtle">随剧情自动维护，可手动校正</span>}
+          bodyClassName="space-y-3"
+        >
+          <div className="grid grid-cols-2 gap-2">
+            <LedgerTextField
+              className="col-span-2"
+              label="地点"
+              value={worldState.location}
+              placeholder="例如：旧港 · 星尘酒馆"
+              onCommit={(v) => commitLedgerField('location', v)}
+            />
+            <LedgerTextField
+              label="时间"
+              value={worldState.timeLabel}
+              placeholder="黄昏 / 第2天 14:30"
+              onCommit={(v) => commitLedgerField('timeLabel', v)}
+            />
+            <LedgerTextField
+              label="天气"
+              value={worldState.weather}
+              placeholder="小雨"
+              onCommit={(v) => commitLedgerField('weather', v)}
+            />
+          </div>
+
+          <div>
+            <div className="mb-1 text-[11px] text-fg-muted">在场角色</div>
+            <div className="flex flex-wrap gap-1.5">
+              {people.map((person) => {
+                const active = presentIds.includes(person.id);
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => togglePresent(person.id)}
+                    title={active ? `将 ${person.name} 移出在场角色` : `将 ${person.name} 加入在场角色`}
+                    className={cn(
+                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors cursor-pointer',
+                      active
+                        ? 'border-accent-line bg-accent-soft text-accent'
+                        : 'border-line bg-raised text-fg-muted hover:border-accent/50 hover:text-fg'
+                    )}
+                  >
+                    {active && <Check className="h-3 w-3 shrink-0" />}
+                    {person.name}
+                  </button>
+                );
+              })}
+              {unknownPresentIds.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  aria-pressed
+                  onClick={() => togglePresent(id)}
+                  title={`将 ${id} 移出在场角色`}
+                  className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[11px] text-accent cursor-pointer"
+                >
+                  <Check className="h-3 w-3 shrink-0" />
+                  {id}
+                </button>
+              ))}
+              {people.length === 0 && unknownPresentIds.length === 0 && (
+                <p className="text-[11px] text-fg-subtle">暂无在场角色。</p>
+              )}
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 text-[11px] text-fg-muted">世界标记</div>
+            {flagEntries.length === 0 ? (
+              <p className="text-[11px] text-fg-subtle">暂无标记，例如 metBoss=true。</p>
+            ) : (
+              <div className="space-y-1">
+                {flagEntries.map(([key, value]) => (
+                  <div
+                    key={key}
+                    className="flex items-center gap-2 rounded-lg border border-line bg-inset/60 px-2 py-1"
+                  >
+                    <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{key}</span>
+                    <span className="shrink-0 text-[11px] font-medium text-fg tabular-nums">
+                      {String(value)}
+                    </span>
+                    <IconButton
+                      size="icon-sm"
+                      label={`删除标记 ${key}`}
+                      onClick={() => removeFlag(key)}
+                    >
+                      <X className="h-3 w-3" />
+                    </IconButton>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <Input
+                value={newFlagKey}
+                onChange={(e) => setNewFlagKey(e.target.value)}
+                placeholder="标记名"
+                aria-label="新增世界标记的名称"
+                className="min-w-0 flex-1"
+              />
+              <Input
+                value={newFlagValue}
+                onChange={(e) => setNewFlagValue(e.target.value)}
+                placeholder="值"
+                aria-label="新增世界标记的值"
+                className="w-20 shrink-0"
+              />
+              <Button
+                size="xs"
+                variant="secondary"
+                icon={<Plus className="h-3 w-3" />}
+                onClick={addFlag}
+                disabled={!newFlagKey.trim()}
+                className="shrink-0"
+              >
+                添加
+              </Button>
+            </div>
+          </div>
+
+          <div>
+            <div className="mb-1 text-[11px] text-fg-muted">关键物品</div>
+            {inventoryEntries.length === 0 ? (
+              <p className="text-[11px] text-fg-subtle">暂无记录，按持有者登记关键物品。</p>
+            ) : (
+              <div className="space-y-1.5">
+                {inventoryEntries.map(([holder, items]) => {
+                  const holderName =
+                    holder === 'player'
+                      ? '我（player）'
+                      : people.find((p) => p.id === holder || p.name === holder)?.name ?? holder;
+                  return (
+                    <div
+                      key={holder}
+                      className="rounded-lg border border-line bg-inset/60 px-2 py-1.5"
+                    >
+                      <div className="mb-1 text-[10px] text-fg-subtle">{holderName}</div>
+                      <div className="flex flex-wrap gap-1">
+                        {items.map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-full border border-line bg-raised px-1.5 py-px text-[10px] text-fg-muted"
+                          >
+                            {item}
+                            <button
+                              type="button"
+                              onClick={() => removeItem(holder, item)}
+                              title={`删除物品 ${item}`}
+                              aria-label={`删除物品 ${item}`}
+                              className="cursor-pointer text-fg-subtle transition-colors hover:text-danger-fg"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <Input
+                value={newItemHolder}
+                onChange={(e) => setNewItemHolder(e.target.value)}
+                placeholder="持有者"
+                aria-label="物品持有者（角色 id 或 player）"
+                className="w-24 shrink-0"
+              />
+              <Input
+                value={newItemName}
+                onChange={(e) => setNewItemName(e.target.value)}
+                placeholder="物品名"
+                aria-label="新增关键物品名称"
+                className="min-w-0 flex-1"
+              />
+              <Button
+                size="xs"
+                variant="secondary"
+                icon={<Plus className="h-3 w-3" />}
+                onClick={addItem}
+                disabled={!newItemName.trim()}
+                className="shrink-0"
+              >
+                添加
+              </Button>
+            </div>
+          </div>
+        </SectionCard>
 
         {/* ── 人物好感与关系 ─────────────────────────────── */}
         <SectionCard

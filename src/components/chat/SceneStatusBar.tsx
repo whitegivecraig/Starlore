@@ -12,7 +12,7 @@ import {
 import { Badge, cn } from '../ui/index.ts';
 import type { CharacterAffectionStatus } from '../../utils/affection.ts';
 import type { SceneMode } from '../../utils/promptBuilder.ts';
-import type { Character } from '../../types/index.ts';
+import type { Character, WorldLedger } from '../../types/index.ts';
 
 interface SceneStatusBarProps {
   characterName: string;
@@ -27,6 +27,8 @@ interface SceneStatusBarProps {
   omittedCount: number;
   contextWindow: number;
   liveEntriesCount: number;
+  /** 结构化世界状态：地点 / 时间标签，为空时保持原有显示 */
+  worldState?: WorldLedger;
   stageEnabled?: boolean;
   stageOpen?: boolean;
   onToggleStage?: () => void;
@@ -87,6 +89,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   omittedCount,
   contextWindow,
   liveEntriesCount,
+  worldState,
   stageEnabled = true,
   stageOpen = false,
   onToggleStage,
@@ -99,6 +102,10 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const isWide = useIsWide();
+  // 世界状态的时间 / 地点：窄屏不直出，避免顶栏被撑开
+  const ledgerLabel = [worldState?.timeLabel?.trim(), worldState?.location?.trim()]
+    .filter(Boolean)
+    .join(' · ');
 
   // Esc 关闭：和顶栏「更多」保持同一键位
   useEffect(() => {
@@ -210,6 +217,14 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
             {mainAffection.mood && (
               <span className="hidden truncate text-[11px] text-fg-subtle md:inline">
                 心情：{mainAffection.mood}
+              </span>
+            )}
+            {ledgerLabel && (
+              <span
+                className="hidden min-w-0 truncate text-[11px] text-fg-subtle md:inline"
+                title={`当前世界状态：${ledgerLabel}`}
+              >
+                {ledgerLabel}
               </span>
             )}
           </>

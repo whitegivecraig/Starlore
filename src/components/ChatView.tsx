@@ -74,6 +74,7 @@ import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
+import { composeVisibleTo } from '../utils/worldState.ts';
 import {
   BACKDROP_CHANGE_EVENT,
   readBackdropConfig,
@@ -113,6 +114,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     switchMessageSwipe,
     deleteMessage,
     setMessageImage,
+    setMessageVisibility,
     branchSessionFromMessage,
     updateSessionMeta,
     balance,
@@ -431,6 +433,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     void speak({ id: msg.id, text, profile });
   };
 
+  /** 私密 ↔ 公开：私密消息直接放开；公开消息收敛到在场角色（含发言人） */
+  const toggleMessageVisibility = (msg: ChatMessage) => {
+    if (msg.visibleToCharacterIds && msg.visibleToCharacterIds.length > 0) {
+      setMessageVisibility(activeSession.id, msg.id, undefined);
+      return;
+    }
+    setMessageVisibility(
+      activeSession.id,
+      msg.id,
+      composeVisibleTo({
+        presentCharacterIds: activeSession.worldState?.presentCharacterIds,
+        targetCharacterId: msg.speakerId || activeCharacter.id,
+      })
+    );
+  };
+
   const actionsRef = useRef({
     saveEdit,
     openImageStudio,
@@ -442,6 +460,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     branchSessionFromMessage,
     deleteMessage,
     sessionId: activeSession.id,
+    toggleMessageVisibility,
   });
   useEffect(() => {
     actionsRef.current = {
@@ -455,6 +474,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       branchSessionFromMessage,
       deleteMessage,
       sessionId: activeSession.id,
+      toggleMessageVisibility,
     };
   });
 
@@ -491,6 +511,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     []
   );
   const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api'), [onOpenSettings]);
+  const onToggleVisibilityStable = useCallback(
+    (msg: ChatMessage) => actionsRef.current.toggleMessageVisibility(msg),
+    []
+  );
 
   const sceneMode = resolveSceneMode(activeSession);
   const openingId =
@@ -655,6 +679,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         omittedCount={gen.omittedCount}
         contextWindow={apiConfig.contextWindow}
         liveEntriesCount={liveEntries.length}
+        worldState={activeSession.worldState}
         stageEnabled={stageCharacter.stageModel?.type !== 'none'}
         stageOpen={stageOpen}
         onToggleStage={() => setStageOpen((v) => !v)}
@@ -793,6 +818,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onSwitchSwipe={onSwitchSwipeStable}
                   onBranch={onBranchStable}
                   onDelete={onDeleteStable}
+                  onToggleVisibility={onToggleVisibilityStable}
                   onOpenApiSettings={onOpenApiSettingsStable}
                 />
               );
@@ -971,6 +997,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onStop={gen.stop}
         directiveMode={directiveMode}
         onToggleDirective={() => setDirectiveMode((v) => !v)}
+        privateMode={gen.privateMode}
+        onTogglePrivate={() => gen.setPrivateMode(!gen.privateMode)}
         diceTrayOpen={diceTrayOpen}
         onToggleDiceTray={() => setDiceTrayOpen((v) => !v)}
         personas={personas}
