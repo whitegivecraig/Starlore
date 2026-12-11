@@ -1,8 +1,12 @@
-name: Bug 报告
-description: 反馈在使用星语剧场时遇到的异常、界面问题或兼容问题
+name: Bug 反馈
+description: 反馈在使用星语剧场时遇到的异常、界面问题或兼容问题（请先复制脱敏环境信息）
 title: "[Bug]: "
 labels: ["bug"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        提交前请先确认：已在「设置 → 关于 → 反馈与诊断」点过「复制脱敏环境信息」，并**不要**粘贴 API Key、接口地址或完整聊天记录。
   - type: dropdown
     id: platform
     attributes:
@@ -14,10 +18,24 @@ body:
     validations:
       required: true
   - type: input
-    id: model
+    id: version
     attributes:
-      label: 使用的模型与接口类型
-      placeholder: 例如：LM Studio (Qwen2.5-14B) / DeepSeek API / 硅基流动 / OpenRouter
+      label: 版本号
+      description: 在「设置 → 关于」或页面底部可以看到，例如 v0.4.0。
+      placeholder: v0.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏环境信息
+      description: 在「设置 → 关于 → 反馈与诊断」点「复制脱敏环境信息」后原样粘贴；已剔除 API Key、接口地址与聊天内容。
+      render: text
+      placeholder: |
+        【星语剧场 · 脱敏环境信息】
+        版本：v0.4.0
+        平台：Web 网页版
+        ...
     validations:
       required: true
   - type: textarea
@@ -38,7 +56,18 @@ body:
     validations:
       required: true
   - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图
+      description: 把截图直接拖进这个输入框即可上传；界面异常、报错弹窗、控制台红字都很有用。
+      placeholder: 拖拽或粘贴图片到此区域
+    validations:
+      required: false
+  - type: textarea
     id: logs
     attributes:
-      label: 报错信息或截图（可选）
-      description: 如有浏览器控制台报错或页面提示，请粘贴到这里（注意隐藏你的 API Key）。
+      label: 报错信息（可选）
+      description: 浏览器控制台（F12 → Console）或桌面端日志里的报错原文，请先隐藏 Key。
+      render: shell
+    validations:
+      required: false
