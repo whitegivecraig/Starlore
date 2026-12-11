@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import {
@@ -29,6 +29,9 @@ import { ImageLightbox } from './MessageImage.tsx';
 import { ImageJobDock } from './ImageJobDock.tsx';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
 import { lazyWithRetry } from '../utils/lazyRetry.ts';
+
+// 按消息对象引用缓存清洗后的展示文本：未变化的历史消息在打字/流式时 O(1) 命中，不重复跑正则
+const msgDisplayCache = new WeakMap<ChatMessage, { key: string; text: string }>();
 
 const ImageStudio = lazyWithRetry(() =>
   import('./ImageStudio.tsx').then((m) => ({ default: m.ImageStudio }))
@@ -351,11 +354,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => window.removeEventListener(TOGGLE_VIEW_EVENT, onToggleView);
   }, [theater]);
 
-  // 边打字边预览会激活哪些世界书条目，不用等生成完才知道
-  const liveEntries = useMemo(() => {
-    const recent = activeSession.messages.slice(-6).map((m) => m.content).join('\n');
-    return matchWorldbookEntries(activeWorldbook, `${recent}\n${input}`);
-  }, [activeSession.messages, activeWorldbook, input]);
+  // 边打字边预览会激活哪些世界书条目：用 useDeferredValue 延迟低优先级匹配，避免大世界书卡顿打字与流式渲染
+  const recentForLive = activeSession.messages.slice(-6).map((m) => m.content).join('\n');
+  const deferredLiveText = useDeferredValue(`${recentForLive}\n${input}`);
+  const liveEntries = useMemo(
+    () => matchWorldbookEntries(activeWorldbook, deferredLiveText),
+    [activeWorldbook, deferredLiveText]
+  );
 
   const locationStatus = useMemo(
     () =>
@@ -545,17 +550,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const multiSpeaker = sceneMode === 'multi' && speakerNames.length > 1;
 
   // 只有「单线隔离」模式才会把其他面具的发言挡在上下文外
-  const isIsolated = (m: ChatMessage) =>
-    sceneMode === 'solo' &&
-    m.kind !== 'directive' &&
-    m.id !== openingId &&
-    !!m.personaId &&
-    m.personaId !== activePersona.id;
-  const isolatedMessages = activeSession.messages.filter(isIsolated);
-  const isolatedCount = isolatedMessages.length;
-  const isolatedNames = Array.from(
-    new Set(isolatedMessages.map((m) => m.personaName).filter(Boolean) as string[])
+  const isIsolated = useCallback(
+    (m: ChatMessage) =>
+      sceneMode === 'solo' &&
+      m.kind !== 'directive' &&
+      m.id !== openingId &&
+      !!m.personaId &&
+      m.personaId !== activePersona.id,
+    [sceneMode, openingId, activePersona.id]
   );
+  const { isolatedCount, isolatedNames } = useMemo(() => {
+    if (sceneMode !== 'solo') return { isolatedCount: 0, isolatedNames: [] as string[] };
+    const list = activeSession.messages.filter(isIsolated);
+    return {
+      isolatedCount: list.length,
+      isolatedNames: Array.from(
+        new Set(list.map((m) => m.personaName).filter(Boolean) as string[])
+      ),
+    };
+  }, [sceneMode, activeSession.messages, isIsolated]);
   const openingName = resolveOpeningName(activeSession.messages, activePersona.name, sceneMode);
 
   // 顶栏余额速览：只显示与当前接口匹配、且不是本地服务的查询结果
@@ -575,7 +588,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return msg.speakerName ? 'cast' : 'ai';
   };
 
+  const displayRuleKey = useMemo(
+    () =>
+      `${openingId ?? ''}|${activeCharacter.name}|${openingName}|${textRules
+        .map((r) => `${r.id}:${r.enabled}:${r.find}:${r.replace}:${r.isRegex}`)
+        .join(';')}`,
+    [openingId, activeCharacter.name, openingName, textRules]
+  );
+
   const displayOf = (msg: ChatMessage) => {
+    const cached = msgDisplayCache.get(msg);
+    if (cached && cached.key === displayRuleKey) return cached.text;
     // 开场白按当前面具重新渲染，保证界面与发给模型的称呼一致
     const raw =
       msg.id === openingId && msg.rawContent
@@ -587,7 +610,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ? raw
         : stripStreamingVariableTags(stripPlotProgress(stripNpcMarkers(raw)));
     // 正文替换规则只影响显示，不改存档原文
-    return textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
+    const result = textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
+    msgDisplayCache.set(msg, { key: displayRuleKey, text: result });
+    return result;
   };
 
   const pendingChecks = useMemo(() => {
@@ -624,6 +649,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             style={{
               filter: backdrop.blurPx > 0 ? `blur(${backdrop.blurPx}px)` : undefined,
               transform: backdrop.blurPx > 0 ? 'scale(1.03)' : undefined,
+              willChange: backdrop.blurPx > 0 ? 'transform, filter' : undefined,
             }}
           />
           <div

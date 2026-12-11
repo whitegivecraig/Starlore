@@ -482,19 +482,40 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [boot.hadLocal]);
 
-  // 600ms 防抖落盘，避免流式输出时主线程频繁序列化
+  // 600ms 防抖 + 空闲帧落盘，避免流式输出或打字时主线程频繁序列化卡顿 Web
   useEffect(() => {
     latestState.current = state;
     if (!persistEnabled.current) return;
     if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+    let idleId: number | null = null;
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+      .cancelIdleCallback;
+
     persistTimer.current = window.setTimeout(() => {
       persistTimer.current = null;
-      persist(latestState.current);
+      if (typeof ric === 'function') {
+        idleId = ric(
+          () => {
+            idleId = null;
+            persist(latestState.current);
+          },
+          { timeout: 1200 }
+        );
+      } else {
+        persist(latestState.current);
+      }
     }, 600);
     return () => {
       if (persistTimer.current !== null) {
         window.clearTimeout(persistTimer.current);
         persistTimer.current = null;
+      }
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
       }
     };
   }, [state, persist]);

@@ -426,40 +426,68 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           },
         });
       } else {
-        finalContent = await streamChatCompletion({
-          apiConfig: effectiveApiConfig,
-          messages,
-          signal: controller.signal,
-          onToken: (partial) => {
-            if (!gotFirstToken) {
-              gotFirstToken = true;
-              stopWaitTimer();
-            }
-            setThinkingChars(0);
-            // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
-            const shown = stripSpeakerMarker(partial, false);
-            // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
-            const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
-            const picked = shown.name ? resolveResponderByName(shown.name) : null;
-            // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
-            const piece = dedupeContinuation(prefix, shownBody);
-            updateMessageContent(
-              activeSession.id,
-              targetAssistantMsgId,
-              prefix + piece,
-              false,
-              picked && picked.kind !== 'main'
-                ? { speakerId: picked.id, speakerName: picked.name }
-                : undefined
-            );
-          },
-          onReasoning: (full) => {
-            setThinkingChars(full.length);
-          },
-          onFinishReason: (reason) => {
-            setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason }));
-          },
-        });
+        // 48ms 节流合并流式分片：避免高吐字率模型每秒触发 100+ 次全量 store 重绘导致浏览器卡顿
+        let pendingFrame: {
+          text: string;
+          speaker?: { speakerId: string; speakerName: string };
+        } | null = null;
+        let flushTimer: number | null = null;
+        const flushStreamFrame = () => {
+          if (flushTimer !== null) {
+            window.clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+          if (!pendingFrame) return;
+          const frame = pendingFrame;
+          pendingFrame = null;
+          updateMessageContent(
+            activeSession.id,
+            targetAssistantMsgId,
+            frame.text,
+            false,
+            frame.speaker
+          );
+        };
+
+        try {
+          finalContent = await streamChatCompletion({
+            apiConfig: effectiveApiConfig,
+            messages,
+            signal: controller.signal,
+            onToken: (partial) => {
+              if (!gotFirstToken) {
+                gotFirstToken = true;
+                stopWaitTimer();
+              }
+              setThinkingChars(0);
+              // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
+              const shown = stripSpeakerMarker(partial, false);
+              // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
+              const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
+              const picked = shown.name ? resolveResponderByName(shown.name) : null;
+              // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
+              const piece = dedupeContinuation(prefix, shownBody);
+              pendingFrame = {
+                text: prefix + piece,
+                speaker:
+                  picked && picked.kind !== 'main'
+                    ? { speakerId: picked.id, speakerName: picked.name }
+                    : undefined,
+              };
+              if (flushTimer === null) {
+                flushTimer = window.setTimeout(flushStreamFrame, 48);
+              }
+            },
+            onReasoning: (full) => {
+              setThinkingChars(full.length);
+            },
+            onFinishReason: (reason) => {
+              setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason }));
+            },
+          });
+        } finally {
+          flushStreamFrame();
+        }
       }
 
       if (finalContent) {
