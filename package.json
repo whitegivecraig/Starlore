@@ -1,7 +1,7 @@
 {
   "name": "textai",
   "private": true,
-  "version": "0.3.12",
+  "version": "0.3.13",
   "description": "星语剧场（Starlore）— 本地优先的多角色 AI 互动剧场与角色扮演应用（支持 SillyTavern 角色卡、超大世界书提炼、AI 管家与三端交付）",
   "keywords": [
     "ai-roleplay",
@@ -34,7 +34,8 @@
     "preview": "vite preview",
     "test": "node --test \"tests/**/*.test.ts\"",
     "test:e2e": "node scripts/e2e-browser.mjs",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "test:csp": "node scripts/sandbox-csp-check.mjs"
   },
   "dependencies": {
     "@tailwindcss/vite": "^4.3.5",
