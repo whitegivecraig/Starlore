@@ -18,6 +18,9 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
   repetitionPenalty: 1.05,
   maxTokens: 1536,
   contextWindow: 20,
+  // 本地模型（尤其集显）预填充可能远超 45 秒，首字默认放宽到 2 分钟；卡死由用户自己收紧或不限
+  firstTokenTimeoutSec: 120,
+  idleTimeoutSec: 45,
   disableThinking: true,
   autoCast: true,
   autoRefineCards: false,

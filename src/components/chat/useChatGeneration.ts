@@ -86,6 +86,16 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     sessionId: string;
   } | null>(null);
   const [thinkingChars, setThinkingChars] = useState(0);
+  /** 首字已等待的秒数：本地模型预填充慢时给用户一个「还在跑」的反馈 */
+  const [waitSeconds, setWaitSeconds] = useState(0);
+  const waitTimerRef = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (waitTimerRef.current !== null) window.clearInterval(waitTimerRef.current);
+    },
+    []
+  );
   const [castNotice, setCastNotice] = useState<string | null>(null);
   const [placeNotice, setPlaceNotice] = useState<string | null>(null);
   /** 玩家规定的阶段目标被模型标记达成时的提示 */
@@ -271,6 +281,19 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     setIsStreaming(true);
     setErrorMsg(null);
     setThinkingChars(0);
+    // 首字计时：等待上限现在可调，气泡里同步显示「已等 N 秒」，方便用户判断要不要继续等
+    const stopWaitTimer = () => {
+      if (waitTimerRef.current !== null) {
+        window.clearInterval(waitTimerRef.current);
+        waitTimerRef.current = null;
+      }
+      setWaitSeconds(0);
+    };
+    stopWaitTimer();
+    const waitStartedAt = Date.now();
+    waitTimerRef.current = window.setInterval(() => {
+      setWaitSeconds(Math.floor((Date.now() - waitStartedAt) / 1000));
+    }, 1000);
     const controller = new AbortController();
     abortRef.current = controller;
     // 重新生成时先占一个 swipe 位，如果这次一个 token 都没拿到，结束时把它回滚掉
@@ -352,7 +375,10 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           matchedEntries: hits,
           signal: controller.signal,
           onToken: (partial) => {
-            gotFirstToken = true;
+            if (!gotFirstToken) {
+              gotFirstToken = true;
+              stopWaitTimer();
+            }
             updateMessageContent(
               activeSession.id,
               targetAssistantMsgId,
@@ -367,7 +393,10 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           messages,
           signal: controller.signal,
           onToken: (partial) => {
-            gotFirstToken = true;
+            if (!gotFirstToken) {
+              gotFirstToken = true;
+              stopWaitTimer();
+            }
             setThinkingChars(0);
             // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
             const shown = stripSpeakerMarker(partial, false);
@@ -439,6 +468,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         }
       }
       setIsStreaming(false);
+      stopWaitTimer();
       abortRef.current = null;
     }
   };
@@ -629,6 +659,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     // 状态
     isStreaming,
     thinkingChars,
+    waitSeconds,
     errorMsg,
     dismissError: () => setErrorMsg(null),
     finishReasons,

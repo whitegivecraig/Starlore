@@ -769,6 +769,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   isPending={isPending}
                   streaming={isStreamingThis}
                   thinkingChars={isPending ? gen.thinkingChars : 0}
+                  waitSeconds={isPending ? gen.waitSeconds : 0}
                   canRegenerate={index > 0}
                   canDelete={total > 1}
                   swipeIndex={msg.swipeIndex ?? 0}

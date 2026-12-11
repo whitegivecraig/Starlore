@@ -35,6 +35,8 @@ interface MessageItemProps {
   /** 本条消息正在流式输出中 */
   streaming?: boolean;
   thinkingChars?: number;
+  /** 首字已等待的秒数（由生成流程维护，等待上限可调后用来提示用户） */
+  waitSeconds?: number;
   canRegenerate?: boolean;
   canDelete?: boolean;
   swipeIndex?: number;
@@ -85,6 +87,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   isPending,
   streaming = false,
   thinkingChars = 0,
+  waitSeconds = 0,
   canRegenerate,
   canDelete,
   swipeIndex = 0,
@@ -180,7 +183,11 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         ) : isPending ? (
           <span className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
             <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-            {thinkingChars > 0 ? `思考中…（已 ${thinkingChars} 字）` : '正在处理…'}
+            {thinkingChars > 0
+              ? `思考中…（已 ${thinkingChars} 字）`
+              : waitSeconds >= 8
+                ? `正在处理…（已等 ${waitSeconds} 秒，可在设置里放宽等待上限）`
+                : '正在处理…'}
           </span>
         ) : (
           <>

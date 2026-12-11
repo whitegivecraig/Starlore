@@ -25,6 +25,53 @@ function normalizeBaseUrl(baseUrl: string): string {
   return baseUrl.trim().replace(/\/+$/, '');
 }
 
+/** 首字等待上限默认值（秒）：本地模型冷启动 + 长提示词预填充，45 秒远远不够 */
+export const DEFAULT_FIRST_TOKEN_TIMEOUT_SEC = 120;
+/** 字间空闲上限默认值（秒） */
+export const DEFAULT_IDLE_TIMEOUT_SEC = 45;
+/** 允许的最小值：小于这个数基本等于不可用 */
+export const MIN_STREAM_TIMEOUT_SEC = 5;
+
+/** 秒数收敛：未设置/脏数据回默认；0 表示不限；其余夹到 [MIN, max] */
+export function normalizeStreamTimeoutSec(
+  value: unknown,
+  fallback: number,
+  max: number
+): number {
+  if (value === undefined || value === null || value === '') return fallback;
+  const n = Number(value);
+  if (!Number.isFinite(n) || n < 0) return fallback;
+  if (n === 0) return 0;
+  return Math.min(Math.max(Math.round(n), MIN_STREAM_TIMEOUT_SEC), max);
+}
+
+export interface StreamTimeouts {
+  /** 首个分片到达前的最长等待，毫秒；0 表示不限 */
+  firstTokenMs: number;
+  /** 已开始产出后，两次分片之间允许的最长间隔，毫秒；0 表示不限 */
+  idleMs: number;
+}
+
+/**
+ * 把「首字等待」与「字间空闲」拆成两个上限：
+ * 集显跑本地模型时，预填充阶段可能几分钟不吐字，但一旦开始吐字，分片间隔通常很短。
+ * 用一个固定值会两头都不对——要么过早截停慢模型，要么对卡死的云端接口等太久。
+ */
+export function resolveStreamTimeouts(
+  apiConfig: Pick<ApiConfig, 'firstTokenTimeoutSec' | 'idleTimeoutSec'>
+): StreamTimeouts {
+  return {
+    firstTokenMs:
+      normalizeStreamTimeoutSec(
+        apiConfig.firstTokenTimeoutSec,
+        DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+        3600
+      ) * 1000,
+    idleMs:
+      normalizeStreamTimeoutSec(apiConfig.idleTimeoutSec, DEFAULT_IDLE_TIMEOUT_SEC, 1800) * 1000,
+  };
+}
+
 /**
  * 若用户配置了 CORS 跨域代理（proxyUrl），则把非本地接口的请求转发到代理，
  * 并通过 X-Target-Base 告知真实上游地址；本地 127.0.0.1 / 局域网地址始终直连。
@@ -156,21 +203,32 @@ export async function streamChatCompletion({
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder('utf-8');
-  const STREAM_IDLE_TIMEOUT_MS = 45_000;
+  const { firstTokenMs, idleMs } = resolveStreamTimeouts(apiConfig);
   let buffer = '';
   let accumulated = '';
   let reasoningAcc = '';
   let finishReason = '';
+  /** 是否已经收到过正文或 reasoning 分片：决定用「首字等待」还是「字间空闲」 */
+  let sawOutput = false;
 
   const readChunkWithTimeout = async () => {
+    const limitMs = sawOutput ? idleMs : firstTokenMs;
+    if (limitMs <= 0) return reader.read();
     let timer: ReturnType<typeof setTimeout> | null = null;
     try {
       return await Promise.race([
         reader.read(),
         new Promise<never>((_, reject) => {
           timer = setTimeout(() => {
-            reject(new Error('模型流式响应超时（超过 45 秒未收到新数据）'));
-          }, STREAM_IDLE_TIMEOUT_MS);
+            const sec = Math.round(limitMs / 1000);
+            reject(
+              new Error(
+                sawOutput
+                  ? `生成中断超时：超过 ${sec} 秒没有收到新分片`
+                  : `等待首字超时：超过 ${sec} 秒没有收到任何数据`
+              )
+            );
+          }, limitMs);
         }),
       ]);
     } finally {
@@ -203,10 +261,12 @@ export async function streamChatCompletion({
           );
           if (reasoning) {
             reasoningAcc += reasoning;
+            sawOutput = true;
             onReasoning?.(reasoningAcc);
           }
           if (text) {
             accumulated += text;
+            sawOutput = true;
             onToken(accumulated);
           }
           if (chunkReason) {
@@ -428,10 +488,25 @@ export function formatApiError(
       hint: `多半是模型名或参数不被支持（当前模型：${model}）。可以试试关掉「关闭思考」或调小 max_tokens。`,
     };
   }
-  if (/timeout|timed out/i.test(raw)) {
+  if (/timeout|timed out|超时/i.test(raw)) {
+    const firstSec = normalizeStreamTimeoutSec(
+      apiConfig.firstTokenTimeoutSec,
+      DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+      3600
+    );
+    const idleSec = normalizeStreamTimeoutSec(
+      apiConfig.idleTimeoutSec,
+      DEFAULT_IDLE_TIMEOUT_SEC,
+      1800
+    );
+    const waitedForFirst = raw.includes('等待首字');
+    const firstLabel = firstSec > 0 ? `${firstSec} 秒` : '不限（一直等，只靠手动停止）';
+    const idleLabel = idleSec > 0 ? `${idleSec} 秒` : '不限（一直等，只靠手动停止）';
     return {
-      title: '请求超时',
-      hint: '模型可能还在加载，或上下文太长；稍后重试，或在设置里调小上下文窗口。',
+      title: waitedForFirst ? '等首字太久，已停下' : '生成中途卡住，已停下',
+      hint: waitedForFirst
+        ? `「首字等待上限」当前是 ${firstLabel}。集显/低配跑本地模型时，加载模型加长提示词预填充经常超过一分钟，可以到「设置 → 接口」把它调到 300 秒，或填 0 表示一直等。云端接口出现这个提示，多半是中转站或网络卡住了。`
+        : `「字间空闲上限」当前是 ${idleLabel}。已经写出来的内容会留在气泡里，不会丢；如果模型只是慢，把这个值调大或者填 0 再重试即可。`,
     };
   }
   if (status && Number(status) >= 500) {

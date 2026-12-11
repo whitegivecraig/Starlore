@@ -15,6 +15,11 @@ import type {
 } from '../types/index.ts';
 import { ensureApiProfiles } from '../utils/apiProfiles.ts';
 import { uid } from '../utils/id.ts';
+import {
+  DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+  DEFAULT_IDLE_TIMEOUT_SEC,
+  normalizeStreamTimeoutSec,
+} from '../utils/llmClient.ts';
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
 import { normalizeSummary, resolveSummaryCharLimit } from '../utils/sessionMemory.ts';
 import type { PersistedState } from './useAppStore.ts';
@@ -131,6 +136,35 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
   });
   // 摘要字数上限收敛到合法区间：脏数据或旧版本缺省都回落到默认值
   apiConfig.summaryCharLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
+  // 流式等待上限：顶层与每个接口档位各自收敛（0 = 不限，负数/NaN 回默认）
+  apiConfig.firstTokenTimeoutSec = normalizeStreamTimeoutSec(
+    apiConfig.firstTokenTimeoutSec,
+    DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+    3600
+  );
+  apiConfig.idleTimeoutSec = normalizeStreamTimeoutSec(
+    apiConfig.idleTimeoutSec,
+    DEFAULT_IDLE_TIMEOUT_SEC,
+    1800
+  );
+  if (apiConfig.profiles?.length) {
+    apiConfig.profiles = apiConfig.profiles.map((p) => ({
+      ...p,
+      config: {
+        ...p.config,
+        firstTokenTimeoutSec: normalizeStreamTimeoutSec(
+          p.config.firstTokenTimeoutSec,
+          DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+          3600
+        ),
+        idleTimeoutSec: normalizeStreamTimeoutSec(
+          p.config.idleTimeoutSec,
+          DEFAULT_IDLE_TIMEOUT_SEC,
+          1800
+        ),
+      },
+    }));
+  }
   // 旧版默认值是 OpenAI 且用户从没填过 key，说明没真正配置过：
   // 跟随新版默认值切到本地服务（LM Studio），免得用户以为还是演示模式
   if (

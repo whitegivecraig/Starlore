@@ -299,6 +299,10 @@ export interface ApiConfig {
   contextWindow: number;
   /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
   maxPromptChars?: number;
+  /** 首字等待上限（秒，默认 120，可设 0 表示不限）：集显跑本地模型时预填充常常超过一分钟 */
+  firstTokenTimeoutSec?: number;
+  /** 字间空闲上限（秒，默认 45，可设 0 表示不限）：已开始产出后，两次分片之间允许的最长间隔 */
+  idleTimeoutSec?: number;
   /** 世界书总字数预算（含世界观总纲、普通命中条目与 @D 深度条目；默认 3600，0 表示不限制） */
   worldbookBudget?: number;
   /** 禁用思考型模型的 reasoning：按模型族/网关自动选方言（thinking.type=disabled / chat_template_kwargs / reasoning.effort / think=false / reasoning_effort=none / Gemini thinkingBudget=0），强制思考型号自动跳过 */

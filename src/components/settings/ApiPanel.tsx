@@ -9,7 +9,12 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import type { LlmProtocol } from '../../types/index.ts';
-import { fetchAvailableModels, isLocalBaseUrl } from '../../utils/llmClient.ts';
+import {
+  DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+  DEFAULT_IDLE_TIMEOUT_SEC,
+  fetchAvailableModels,
+  isLocalBaseUrl,
+} from '../../utils/llmClient.ts';
 import { resolveProtocol } from '../../utils/llmProtocols.ts';
 import {
   currencySymbol,
@@ -454,6 +459,56 @@ export const ApiPanel: React.FC = () => {
                 className="py-1.5"
               />
             </Field>
+          </div>
+
+          <div className="rounded-[var(--radius-control)] border border-line/80 bg-inset/60 p-3 space-y-2.5">
+            <div className="text-[11px] font-medium text-fg">流式等待上限</div>
+            <p className="text-[10px] leading-relaxed text-fg-subtle">
+              核显/低配跑本地模型时，加载模型加长提示词预填充常常超过一分钟，等不到首字就来这里放宽。
+              填 0 表示一直等，只靠手动停止。
+            </p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Field
+                label="首字等待上限（秒，0=不限）"
+                hint="从发出请求到收到第一个字（含思考过程）的最长等待。"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={3600}
+                  step={30}
+                  value={apiConfig.firstTokenTimeoutSec ?? DEFAULT_FIRST_TOKEN_TIMEOUT_SEC}
+                  onChange={(e) => {
+                    const raw = parseInt(e.target.value, 10);
+                    updateApiConfig({
+                      firstTokenTimeoutSec:
+                        Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
+                    });
+                  }}
+                  className="py-1.5"
+                />
+              </Field>
+              <Field
+                label="字间空闲上限（秒，0=不限）"
+                hint="已经开始出字后，两个字之间允许的最长间隔；超时只停下当前这一轮，已写出的内容会保留。"
+              >
+                <Input
+                  type="number"
+                  min={0}
+                  max={1800}
+                  step={15}
+                  value={apiConfig.idleTimeoutSec ?? DEFAULT_IDLE_TIMEOUT_SEC}
+                  onChange={(e) => {
+                    const raw = parseInt(e.target.value, 10);
+                    updateApiConfig({
+                      idleTimeoutSec:
+                        Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_IDLE_TIMEOUT_SEC,
+                    });
+                  }}
+                  className="py-1.5"
+                />
+              </Field>
+            </div>
           </div>
 
           <div className="rounded-[var(--radius-control)] border border-line/80 bg-inset/60 p-3 space-y-2.5">
