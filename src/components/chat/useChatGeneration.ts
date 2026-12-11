@@ -8,6 +8,7 @@ import {
 import {
   formatApiError,
   isLocalBaseUrl,
+  requestChatCompletion,
   resolveLocalModel,
   streamChatCompletion,
   streamDemoReply,
@@ -21,7 +22,11 @@ import {
   worldMemoryText,
 } from '../../utils/sessionMemory.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
-import { resolveCharacterApiConfig } from '../../utils/directorEngine.ts';
+import {
+  buildInnerThoughtPrompt,
+  parseInnerThought,
+  resolveCharacterApiConfig,
+} from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
   inferSpeakerFromBody,
@@ -39,6 +44,7 @@ import {
   resolveTheaterTurnPlan,
 } from './generationHelpers.ts';
 import type { SpeechProfile } from '../../hooks/useSpeech.ts';
+import { TURN_END_EVENT, type TurnEndDetail } from '../../utils/workbenchEvents.ts';
 import { AUTO_REPLY, type GenerationAttempt } from './types.ts';
 
 type Speak = (params: {
@@ -403,6 +409,46 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       messages.push({ role: 'user', content: opts.extraUserTurn });
     }
 
+    // 导演 2.0 第一段：发言前先让角色悄悄说明动机，只作为本次生成的隐藏上下文，不落库到别处。
+    // 失败、超时或被中止都直接跳过——独白只是锦上添花，不能拖累正文。
+    let innerThought = '';
+    if (
+      apiConfig.innerThought === true &&
+      !demoMode &&
+      !opts?.prefix &&
+      targetCharObj &&
+      !controller.signal.aborted
+    ) {
+      try {
+        const raw = await requestChatCompletion({
+          apiConfig: effectiveApiConfig,
+          messages: [
+            {
+              role: 'user',
+              content: buildInnerThoughtPrompt(
+                targetCharObj,
+                historyForPrompt,
+                activeSession.worldState
+              ),
+            },
+          ],
+          signal: controller.signal,
+          maxTokens: 160,
+          temperature: Math.min(1.1, Math.max(0.5, (effectiveApiConfig.temperature ?? 0.75) + 0.1)),
+        });
+        innerThought = parseInnerThought(raw);
+      } catch {
+        innerThought = '';
+      }
+      if (innerThought) {
+        // 第二段：把私密动机喂给本次发言，但不写进存档，也不会进入其他角色的上下文
+        messages.push({
+          role: 'system',
+          content: `【${targetCharObj.name} 此刻的私密内心独白 · 只有你自己知道，不要复述给任何人】${innerThought}`,
+        });
+      }
+    }
+
     try {
       let finalContent = '';
       if (demoMode) {
@@ -501,6 +547,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           prefix,
           autoCandidates
         );
+        // 第一段生成的私密独白挂到这条回复上，气泡里可折叠查看；失败时保持不写入
+        if (innerThought) {
+          updateMessageContent(activeSession.id, targetAssistantMsgId, cleanText, false, {
+            innerThought,
+          });
+        }
+        // 一轮回复真正落库后广播，供沙盒卡片 window.Starlore.onTurnEnd 回调
+        if (typeof window !== 'undefined') {
+          const turn: TurnEndDetail = {
+            sessionId: activeSession.id,
+            messageId: targetAssistantMsgId,
+            speakerName: opts?.responder?.name ?? targetCharObj?.name ?? activeCharacter.name,
+            content: cleanText,
+          };
+          window.dispatchEvent(new CustomEvent<TurnEndDetail>(TURN_END_EVENT, { detail: turn }));
+        }
         // 自动朗读：续写时不再从头念一遍，只念新生成的整条回复
         if (cleanText && mediaConfig.voice.autoRead && !opts?.prefix && !controller.signal.aborted) {
           const responderOpt = opts?.responder;

@@ -16,6 +16,10 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
   topP: 0.9,
   minP: 0.05,
   repetitionPenalty: 1.05,
+  // 抗复读默认「温和」：老版本只发 repetition_penalty 这个字段名，llama.cpp 系一律忽略，
+  // 等于从来没生效过。现在按后端分派，默认值才真正起作用。
+  antiRepeat: 'mild',
+  samplerBackend: 'auto',
   maxTokens: 1536,
   contextWindow: 20,
   // 本地模型（尤其集显）预填充可能远超 45 秒，首字默认放宽到 2 分钟；卡死由用户自己收紧或不限

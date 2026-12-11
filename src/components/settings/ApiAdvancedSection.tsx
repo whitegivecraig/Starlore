@@ -96,6 +96,13 @@ export const ApiAdvancedSection: React.FC<ApiAdvancedSectionProps> = ({
         />
 
         <Switch
+          checked={apiConfig.innerThought === true}
+          onChange={(checked) => updateApiConfig({ innerThought: checked })}
+          label="两段式内心独白（导演 2.0，默认关闭）"
+          description="每次回复前先让当前角色单独写 1–2 句只有自己知道的动机与判断，再据此生成正文，气泡里可折叠查看。独白不会进入其他角色的上下文；会多一次模型调用，按量付费建议按需开启。"
+        />
+
+        <Switch
           checked={apiConfig.autoRefineCards === true}
           onChange={(checked) => updateApiConfig({ autoRefineCards: checked })}
           label="自动优化角色卡（默认关闭，按需开启）"

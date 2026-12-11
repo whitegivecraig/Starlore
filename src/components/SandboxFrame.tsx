@@ -11,6 +11,7 @@ import {
   isCardHostAllowed,
   subscribeCardConsent,
 } from '../utils/sandboxPolicy.ts';
+import { TURN_END_EVENT, type TurnEndDetail } from '../utils/workbenchEvents.ts';
 import { Button } from './ui/index.ts';
 
 function readHostTheme(): 'light' | 'dark' {
@@ -56,7 +57,8 @@ const DEFAULT_INLINE_PERMISSIONS: ExtensionPermission[] = ['vars:read', 'vars:wr
  * 沙盒化前端卡片 / 扩展面板渲染器：
  * - 仅授予 allow-scripts，不授予 allow-same-origin，隔离 localStorage / IndexedDB 与主站 DOM；
  * - 通过 ResizeObserver + postMessage 自适应高度；
- * - 按权限白名单提供 window.Starlore 桥接（变量读写、只读会话摘要、受控旁白指令）；
+ * - 按权限白名单提供 window.Starlore 桥接（变量读写、只读会话摘要、
+ *   只读世界状态与登场角色、回合结束订阅、受控旁白指令）；
  * - 同步主站亮/暗主题底色与字体，避免刺眼白底或样式割裂。
  */
 export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
@@ -75,6 +77,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       activeSession,
       activeCharacter,
       activePersona,
+      activeSessionCast,
       updateSessionVariables,
     } = useAppStore();
 
@@ -84,6 +87,16 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     const canSendDirective = hasExtensionPermission(permissions, 'directive:send');
 
     const variablesRef = useRef(activeSession?.variables ?? {});
+    /** 只读世界状态：卡片脚本拿到的是快照，改不动主站存档 */
+    const worldStateRef = useRef(activeSession?.worldState ?? null);
+    /** 只读登场角色：只暴露展示所需字段，不把完整角色卡（含私密设定）塞给卡片 */
+    const castRef = useRef(
+      (activeSessionCast ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        tagline: c.tagline,
+      }))
+    );
     const mainAffection = readCharacterAffection(
       activeSession?.variables ?? {},
       activeCharacter.name,
@@ -154,6 +167,53 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       }
     }, [activeSession?.variables, frameId, canReadVars]);
 
+    // 世界状态与登场角色只读同步：变化时主动推给卡片，卡片也可随时请求
+    useEffect(() => {
+      worldStateRef.current = activeSession?.worldState ?? null;
+      const win = iframeRef.current?.contentWindow;
+      if (win && canReadSession) {
+        win.postMessage(
+          { type: 'starlore-world-sync', id: frameId, worldState: worldStateRef.current },
+          '*'
+        );
+      }
+    }, [activeSession?.worldState, frameId, canReadSession]);
+
+    useEffect(() => {
+      castRef.current = (activeSessionCast ?? []).map((c) => ({
+        id: c.id,
+        name: c.name,
+        tagline: c.tagline,
+      }));
+      const win = iframeRef.current?.contentWindow;
+      if (win && canReadSession) {
+        win.postMessage({ type: 'starlore-cast-sync', id: frameId, cast: castRef.current }, '*');
+      }
+    }, [activeSessionCast, frameId, canReadSession]);
+
+    // 一轮回复完成 → 转发给卡片，供 window.Starlore.onTurnEnd 订阅
+    useEffect(() => {
+      if (!canReadSession) return;
+      const onTurnEnd = (event: Event) => {
+        const detail = (event as CustomEvent<TurnEndDetail>).detail;
+        if (!detail || detail.sessionId !== activeSession.id) return;
+        iframeRef.current?.contentWindow?.postMessage(
+          {
+            type: 'starlore-turn-end',
+            id: frameId,
+            turn: {
+              messageId: detail.messageId,
+              speakerName: detail.speakerName,
+              content: detail.content,
+            },
+          },
+          '*'
+        );
+      };
+      window.addEventListener(TURN_END_EVENT, onTurnEnd);
+      return () => window.removeEventListener(TURN_END_EVENT, onTurnEnd);
+    }, [canReadSession, activeSession.id, frameId]);
+
     useEffect(() => {
       const onMessage = (event: MessageEvent) => {
         if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
@@ -188,6 +248,22 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
         if (data.type === 'starlore-session-request' && canReadSession) {
           iframeRef.current?.contentWindow?.postMessage(
             { type: 'starlore-session-sync', id: frameId, info: sessionInfoRef.current },
+            '*'
+          );
+          return;
+        }
+
+        if (data.type === 'starlore-world-request' && canReadSession) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'starlore-world-sync', id: frameId, worldState: worldStateRef.current },
+            '*'
+          );
+          return;
+        }
+
+        if (data.type === 'starlore-cast-request' && canReadSession) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'starlore-cast-sync', id: frameId, cast: castRef.current },
             '*'
           );
           return;
@@ -253,13 +329,19 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     directiveSend: canSendDirective,
   })};
   var cachedVars = {};
+  var cachedWorldState = null;
+  var cachedCast = [];
   var cachedTheme = ${JSON.stringify(initialTokens.theme)};
   var listeners = [];
   var sessionListeners = [];
   var sessionResolvers = [];
+  var turnEndListeners = [];
   var themeListeners = [];
   function warnPerm(perm, action) {
     try { console.warn('[Starlore Sandbox] 缺少权限 "' + perm + '"，已拦截 ' + action); } catch(e) {}
+  }
+  function cloneJson(value) {
+    try { return JSON.parse(JSON.stringify(value)); } catch(e) { return value; }
   }
   var api = {
     permissions: Object.assign({}, perms),
@@ -302,6 +384,21 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
         window.parent.postMessage({ type: 'starlore-session-request', id: id }, '*');
       });
     },
+    /** 只读世界状态快照：时间 / 天气 / 地点 / 在场角色 / 物品 / 标记 */
+    getWorldState: function() {
+      if (!perms.sessionRead) { warnPerm('session:read', 'getWorldState'); return null; }
+      return cloneJson(cachedWorldState);
+    },
+    /** 只读登场角色列表（id / 名字 / 一句话设定），不含完整角色卡 */
+    getCast: function() {
+      if (!perms.sessionRead) { warnPerm('session:read', 'getCast'); return []; }
+      return cloneJson(cachedCast);
+    },
+    /** 订阅「一轮回复完成」；回调参数为 { messageId, speakerName, content } */
+    onTurnEnd: function(fn) {
+      if (!perms.sessionRead) { warnPerm('session:read', 'onTurnEnd'); return; }
+      if (typeof fn === 'function') turnEndListeners.push(fn);
+    },
     sendDirective: function(text) {
       if (!perms.directiveSend) { warnPerm('directive:send', 'sendDirective'); return false; }
       if (typeof text !== 'string' || !text.trim()) return false;
@@ -325,6 +422,13 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
         var r = sessionResolvers.shift();
         try { r(Object.assign({}, info)); } catch(e) {}
       }
+    } else if (ev.data.type === 'starlore-world-sync') {
+      cachedWorldState = ev.data.worldState || null;
+    } else if (ev.data.type === 'starlore-cast-sync') {
+      cachedCast = ev.data.cast || [];
+    } else if (ev.data.type === 'starlore-turn-end') {
+      var turn = ev.data.turn || {};
+      turnEndListeners.forEach(function(fn) { try { fn(cloneJson(turn)); } catch(e) {} });
     } else if (ev.data.type === 'starlore-theme-sync') {
       cachedTheme = ev.data.theme || 'dark';
       var root = document.documentElement;
@@ -351,6 +455,8 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
   window.addEventListener('load', function() {
     postHeight();
     window.parent.postMessage({ type: 'starlore-vars-request', id: id }, '*');
+    window.parent.postMessage({ type: 'starlore-world-request', id: id }, '*');
+    window.parent.postMessage({ type: 'starlore-cast-request', id: id }, '*');
   });
   setTimeout(postHeight, 50);
   setTimeout(postHeight, 250);

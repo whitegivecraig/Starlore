@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Brain,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -224,6 +225,19 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           </>
         )}
       </div>
+
+      {/* 导演 2.0：私密内心独白，默认折叠，不与正文抢注意力 */}
+      {!isUser && !isPending && msg.innerThought && (
+        <details className="mt-1 w-full px-1 text-[11px]">
+          <summary className="inline-flex cursor-pointer select-none items-center gap-1 text-fg-subtle transition-colors hover:text-fg-muted">
+            <Brain className="h-3 w-3" />
+            内心独白
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap rounded-[var(--radius-control)] border border-line/60 bg-inset/70 px-2.5 py-1.5 italic leading-relaxed text-fg-muted">
+            {msg.innerThought}
+          </p>
+        </details>
+      )}
 
       {/* 被长度上限截断：就地续写 */}
       {truncated && (

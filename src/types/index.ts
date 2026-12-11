@@ -327,8 +327,16 @@ export interface ApiConfig {
   topP?: number;
   /** min_p：相对最高概率的阈值，比 top_p 更适合压制量化模型的长尾（仅本地服务发送） */
   minP?: number;
-  /** 重复惩罚：略大于 1 可减少退化循环，过高会伤害文风（仅本地服务发送） */
+  /** top_k：只从概率最高的 K 个 token 里采样（llama.cpp / LM Studio / vLLM 支持，Ollama 的 /v1 不认） */
+  topK?: number;
+  /** 重复惩罚：略大于 1 可减少退化循环，过高会伤害文风（仅本地服务发送；未填时按「抗复读」档位推导） */
   repetitionPenalty?: number;
+  /** 抗复读强度：按后端映射成各自支持的字段（repeat_penalty / presence_penalty / dry_multiplier 等） */
+  antiRepeat?: 'off' | 'mild' | 'strong';
+  /** 重复惩罚的回看窗口（token 数）：太小只能压住词级重复，压不住整句复读 */
+  repeatWindow?: number;
+  /** 采样后端：auto 按 Base URL 猜；猜错（比如自建在非常规端口）可手动指定 */
+  samplerBackend?: 'auto' | 'llamacpp' | 'lmstudio' | 'ollama' | 'vllm' | 'generic';
   maxTokens: number;
   contextWindow: number;
   /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
@@ -345,6 +353,8 @@ export interface ApiConfig {
   maxSwipes?: number;
   /** 允许剧情随情节自动引入新人物，并自动登记成角色卡 */
   autoCast?: boolean;
+  /** 导演 2.0：回复前先让当前角色思考 1–2 句私密内心独白，作为本次发言的隐藏动机 */
+  innerThought?: boolean;
   /** 空闲一段时间后 / 剧情累积足够长时，自动根据新对话微调角色卡 */
   autoRefineCards?: boolean;
   /** 多久没有操作就算「空闲」，单位分钟（默认 2） */

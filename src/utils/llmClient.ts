@@ -7,8 +7,15 @@ import {
   resolveProtocol,
 } from './llmProtocols.ts';
 import { applyDisableThinkingParams } from './thinkingControl.ts';
+import { buildSamplingFields } from './samplingProfile.ts';
 
 export { applyDisableThinkingParams, isDeepSeekV4Model } from './thinkingControl.ts';
+export {
+  BACKEND_CAPS,
+  buildSamplingFields,
+  describeSamplingFields,
+  resolveSamplerBackend,
+} from './samplingProfile.ts';
 
 export interface StreamOptions {
   apiConfig: ApiConfig;
@@ -108,8 +115,8 @@ export function resolveProxiedRequest(
 /**
  * 抗抽风采样参数：
  * - top_p 是标准 OpenAI 字段，所有兼容接口都接受，负责截断低概率长尾
- * - min_p / repetition_penalty 属于 llama.cpp 生态，只对本地服务发送，
- *   免得 DeepSeek / OpenAI 这类云端接口收到不认识的字段直接 400
+ * - 其余字段（重复惩罚 / top_k / min_p / DRY）各家命名与支持范围都不一样，
+ *   交给 samplingProfile 按后端分派，免得发错名字被静默忽略、或者发给云端直接 400
  */
 function applySamplingParams(
   payload: Record<string, unknown>,
@@ -118,14 +125,7 @@ function applySamplingParams(
   if (apiConfig.topP !== undefined && apiConfig.topP > 0) {
     payload.top_p = apiConfig.topP;
   }
-  if (isLocalBaseUrl(apiConfig.baseUrl)) {
-    if (apiConfig.minP !== undefined && apiConfig.minP > 0) {
-      payload.min_p = apiConfig.minP;
-    }
-    if (apiConfig.repetitionPenalty !== undefined && apiConfig.repetitionPenalty > 1) {
-      payload.repetition_penalty = apiConfig.repetitionPenalty;
-    }
-  }
+  Object.assign(payload, buildSamplingFields(apiConfig));
 }
 
 export async function streamChatCompletion({

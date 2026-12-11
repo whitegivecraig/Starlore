@@ -13,3 +13,17 @@ export const ENTER_KEY_SYNC_EVENT = 'starlore:enter-key-mode';
  * 两者之间用一个事件通信，避免把视图状态一路往上抬。
  */
 export const TOGGLE_VIEW_EVENT = 'starlore:toggle-view';
+
+/** 一轮 AI 回复完成（流式结束并落库后）的广播载荷 */
+export interface TurnEndDetail {
+  sessionId: string;
+  messageId: string;
+  speakerName?: string;
+  content: string;
+}
+
+/**
+ * 一轮回复完成：生成逻辑广播，沙盒卡片桥接层据此触发 window.Starlore.onTurnEnd。
+ * 用事件而不是从 store 推断消息变化，是因为「流式中的半截正文」与「已结束的一轮」很难可靠区分。
+ */
+export const TURN_END_EVENT = 'starlore:turn-end';
