@@ -29,6 +29,14 @@ import {
 } from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
+  buildWorldStatePatchPrompt,
+  hasWorldStatePatch,
+  parseWorldStatePatch,
+  type WorldCastRef,
+} from '../../utils/worldEvolve.ts';
+import { requestTaskChatCompletion } from '../../utils/sidecarClient.ts';
+import { resolveVariablesBeforeMessage } from '../../store/domains/sessionActions.ts';
+import {
   inferSpeakerFromBody,
   parseSpeakerMarker,
   stripSpeakerMarker,
@@ -85,6 +93,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     updateApiConfig,
     registerStoryCharacters,
     registerWorldbookPlaces,
+    updateWorldState,
   } = useAppStore();
 
   const [isStreaming, setIsStreaming] = useState(false);
@@ -256,10 +265,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     // 续写时模型常把已写过的 prefix 复述一遍，落库前剥掉重复部分
     const generated = dedupeContinuation(prefix, stripNpcMarkers(plotBody, true));
     // 提取 MVU 变量更新（<UpdateVariable> / {{setvar::...}} 等）并生成本回合变量快照
-    const baseVars =
-      [...activeSession.messages]
-        .reverse()
-        .find((m) => m.id !== msgId && m.variables)?.variables ?? activeSession.variables;
+    // 重抽时必须排除这条消息自己的旧快照，否则同一段增减会在旧值上反复叠加
+    const baseVars = resolveVariablesBeforeMessage(
+      activeSession.messages,
+      msgId,
+      activeSession.variables
+    );
     const varParsed = extractVariableUpdates(prefix + generated, baseVars);
     const clean = varParsed.cleanedText;
     const extra: Partial<ChatMessage> = {
@@ -295,6 +306,50 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       }
     }
     return clean;
+  };
+
+  /**
+   * 生成后处理：让模型（或旁路小模型）只输出这一轮的世界状态增量，
+   * 自动更新地点 / 时间 / 天气 / 在场人物 / 关键物品，省掉手动改账本。
+   * 失败、超时或被中止都静默跳过，绝不影响正文落库。
+   */
+  const evolveWorldState = async (params: {
+    history: ChatMessage[];
+    latestText: string;
+    signal: AbortSignal;
+    config: typeof apiConfig;
+  }) => {
+    if (params.signal.aborted) return;
+    const cast: WorldCastRef[] = [
+      { id: activeCharacter.id, name: activeCharacter.name },
+      ...activeSessionCast.map((c) => ({ id: c.id, name: c.name })),
+    ];
+    const prompt = buildWorldStatePatchPrompt({
+      ledger: activeSession.worldState,
+      recentMessages: [
+        ...params.history.slice(-6).map((m) => ({
+          role: m.role,
+          content: m.content,
+          speakerName: m.speakerName,
+          personaName: m.personaName,
+          kind: m.kind,
+        })),
+        { role: 'assistant', content: params.latestText },
+      ],
+      cast,
+    });
+    const raw = await requestTaskChatCompletion({
+      apiConfig: params.config,
+      task: 'worldEvolve',
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.2,
+      maxTokens: 220,
+      signal: params.signal,
+    });
+    const patch = parseWorldStatePatch(raw, cast);
+    if (!hasWorldStatePatch(patch)) return;
+    // 自动演化允许角色离场：在场列表整体替换，其余字段仍走幂等合并
+    updateWorldState(activeSession.id, patch, { replacePresent: true });
   };
 
   const runGeneration = async (
@@ -551,6 +606,17 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         if (innerThought) {
           updateMessageContent(activeSession.id, targetAssistantMsgId, cleanText, false, {
             innerThought,
+          });
+        }
+        // 世界账本自动演化：拿这一轮正文做增量补丁，异步跑，不阻塞语音与 TURN_END 广播
+        if (!demoMode && apiConfig.autoWorldState !== false) {
+          void evolveWorldState({
+            history: historyForPrompt,
+            latestText: cleanText,
+            signal: controller.signal,
+            config: effectiveApiConfig,
+          }).catch(() => {
+            // 演化失败只是账本没更新，正文已经落库，交给用户手动改即可
           });
         }
         // 一轮回复真正落库后广播，供沙盒卡片 window.Starlore.onTurnEnd 回调

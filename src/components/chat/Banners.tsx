@@ -1,7 +1,9 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
+  Copy,
+  ExternalLink,
   EyeOff,
   Layers,
   RefreshCw,
@@ -17,6 +19,15 @@ import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
 import type { SidecarHintReason } from '../../utils/sidecarHint.ts';
 import type { SettingsTab } from './types.ts';
+import { useAppStore } from '../../store/useAppStore.ts';
+import {
+  buildDiagnosticsText,
+  buildFeedbackMarkdown,
+  buildIssueTitle,
+  buildIssueUrl,
+  isOnline,
+} from '../../utils/feedback.ts';
+import { copyText } from '../../utils/clipboard.ts';
 
 /* ── 顶部提示条 ─────────────────────────────────────────── */
 
@@ -171,6 +182,71 @@ export const LiveWorldbookStrip: React.FC<{
 );
 
 /* ── 输入区上方的动态提示 ───────────────────────────────── */
+
+/**
+ * 请求报错时的自救入口：一键去 GitHub 提 Issue（标题带版本与平台），
+ * 或复制脱敏环境信息（不含 API Key、接口地址与聊天内容）。
+ */
+const ErrorFeedbackActions: React.FC<{ errorTitle: string }> = ({ errorTitle }) => {
+  const { apiConfig, sessions, activeSessionId } = useAppStore();
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
+  const online = isOnline();
+
+  const diagnostics = () =>
+    buildDiagnosticsText({
+      apiConfig,
+      stageMode: sessions.find((s) => s.id === activeSessionId)?.stageMode,
+      sessionCount: sessions.length,
+    });
+
+  const flash = (ok: boolean) => {
+    setCopied(ok ? 'ok' : 'fail');
+    window.setTimeout(() => setCopied('idle'), 2500);
+  };
+
+  const handleCopyDiagnostics = async () => {
+    flash(await copyText(diagnostics()));
+  };
+
+  /** 有网直接开 Issue；没外网就复制完整模板，等能上网再贴 */
+  const handleFeedback = async () => {
+    const title = buildIssueTitle('bug', errorTitle);
+    if (online) {
+      window.open(buildIssueUrl({ kind: 'bug', title }), '_blank', 'noopener,noreferrer');
+      return;
+    }
+    flash(
+      await copyText(
+        buildFeedbackMarkdown({ kind: 'bug', title, diagnostics: diagnostics(), detail: errorTitle })
+      )
+    );
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Button
+        size="xs"
+        icon={<ExternalLink className="h-3 w-3" />}
+        title={
+          online
+            ? '打开 GitHub Issue，标题自动带上当前版本号与平台'
+            : '当前没有外网：点击复制完整反馈模板，等能上网时再贴进 Issue'
+        }
+        onClick={() => void handleFeedback()}
+      >
+        {online ? '反馈问题' : copied === 'ok' ? '已复制模板' : '复制反馈模板'}
+      </Button>
+      <Button
+        size="xs"
+        icon={<Copy className="h-3 w-3" />}
+        title="复制版本、平台、协议、模型名与开关状态（不含 API Key、接口地址与聊天内容）"
+        onClick={() => void handleCopyDiagnostics()}
+      >
+        {copied === 'ok' ? '已复制' : copied === 'fail' ? '复制失败' : '复制环境信息'}
+      </Button>
+    </div>
+  );
+};
 
 interface NoticeStackProps {
   castNotice: string | null;
@@ -405,6 +481,7 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
               )}
             </div>
           )}
+          <ErrorFeedbackActions errorTitle={error.title} />
         </div>
       </Alert>
     )}

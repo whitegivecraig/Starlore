@@ -298,7 +298,8 @@ export type SidecarTaskType =
   | 'cardRefine'
   | 'characterGen'
   | 'mediaDirector'
-  | 'extensionGen';
+  | 'extensionGen'
+  | 'worldEvolve';
 
 export interface SidecarConfig {
   enabled: boolean;
@@ -355,6 +356,11 @@ export interface ApiConfig {
   autoCast?: boolean;
   /** 导演 2.0：回复前先让当前角色思考 1–2 句私密内心独白，作为本次发言的隐藏动机 */
   innerThought?: boolean;
+  /**
+   * 世界账本自动演化（默认开启）：每轮回复后让模型/旁路小模型输出增量补丁，
+   * 自动更新地点、时间、天气、在场人物与关键物品；设为 false 可关闭。
+   */
+  autoWorldState?: boolean;
   /** 空闲一段时间后 / 剧情累积足够长时，自动根据新对话微调角色卡 */
   autoRefineCards?: boolean;
   /** 多久没有操作就算「空闲」，单位分钟（默认 2） */

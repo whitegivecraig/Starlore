@@ -3,6 +3,22 @@ description: 提出新功能想法、生态兼容需求或体验优化建议
 title: "[Feature]: "
 labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        只是想问用法、晒角色卡或参与许愿池，建议去 [Discussions](https://github.com/whitegivecraig/textai/discussions)；
+        Issue 更适合「可落地、可验收」的功能改动。
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 主要使用形态（可选）
+      options:
+        - Web 网页版
+        - Windows 桌面端
+        - Android 手机端
+        - 都涉及
+    validations:
+      required: false
   - type: textarea
     id: problem
     attributes:

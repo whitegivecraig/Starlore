@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: 使用提问 / 晒卡分享（GitHub Discussions）
+    url: https://github.com/whitegivecraig/textai/discussions
+    about: 8G 显存怎么配、模组与角色卡分享、许愿池都在这里；提问与晒卡优先走 Discussions，比 Issue 更适合持续交流
   - name: 查看使用与调优文档
     url: https://github.com/whitegivecraig/textai/tree/main/docs
     about: 关于世界书触发、本地模型调优、代理与多端同步的详细说明

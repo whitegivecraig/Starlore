@@ -116,9 +116,9 @@ export const SectionCard: React.FC<SectionCardProps> = ({
 }) => (
   <section className={cn('card p-3 space-y-3', className)}>
     {(title || aside) && (
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
         {title && (
-          <h3 className="flex items-center gap-1.5 text-xs font-medium text-fg">
+          <h3 className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-fg">
             {icon}
             {title}
           </h3>

@@ -10,6 +10,13 @@
  *   5. 刷新页面验证持久化（主题、新建存档、导入的世界书均留存）
  *   6. 打开上下文透视台验证「花费估算与省流诊断」，并打开本场档案验证好感度记录渲染无报错
  *   7. 接口配置档：另存多档 → 切换互不污染 → 刷新后仍在
+ *   8. VN 视觉小说舞台：从场景菜单切换 → 全屏舞台渲染 → 回到对话流
+ *   9. AI 管家「模组体检 & 试跑」标签页：静态体检与 Dry-Run 区块正常渲染
+ *  10. 战争迷雾：私密发言开关写入知情范围提示，可正常开关
+ *  11. 手机比例适配：9:20（360×800）与 3:4（600×800）下聊天页与世界账本无横向溢出
+ *
+ * 第 4 步会先清空接口地址，确保管家走确定性的离线规则；
+ * 万一仍有在线引擎接管创作，则跳过「需要模型生成内容」断言，避免本机服务导致误判。
  *
  * 用法：
  *   npm run build && npm run test:e2e
@@ -288,7 +295,7 @@ try {
     `return document.querySelector('#root')?.children.length > 0 && !!document.querySelector('button[aria-label*="AI 管家"]');`,
     'app initial mount'
   );
-  console.log('[e2e] 1/7 首屏挂载正常');
+  console.log('[e2e] 1/11 首屏挂载正常');
 
   // 2. 新建会话
   await cdp.eval(`(() => {
@@ -305,7 +312,7 @@ try {
   );
   assert(createdSessionTitle === true, 'failed to create new session');
   await sleep(250);
-  console.log('[e2e] 2/7 新建剧情存档成功');
+  console.log('[e2e] 2/11 新建剧情存档成功');
 
   // 3. 导入世界书 JSON（真实 <input type="file"> 上传）
   const clickedWb = await cdp.eval(`(() => {
@@ -338,9 +345,29 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(200);
-  console.log('[e2e] 3/7 导入世界书 JSON 成功');
+  console.log('[e2e] 3/11 导入世界书 JSON 成功');
 
   // 4. AI 管家一句话改配置 + 应用
+  // 先把接口地址清空：本机如果正好开着 LM Studio / 中转站，在线引擎会接管规划，
+  // 这一步的离线判定就不可复现。清空后管家走确定性离线规则，第 7 步再写回真实地址。
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('input[type="url"]');`,
+    'api panel open for offline prep'
+  );
+  await cdp.eval(`(() => {
+    const el = document.querySelector('input[type="url"]');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, '');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await sleep(250);
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await sleep(150);
+
   await cdp.eval(`(() => {
     const btn = [...document.querySelectorAll('button[aria-label*="AI 管家"]')].find(b => b.getBoundingClientRect().width > 0);
     btn?.click();
@@ -370,7 +397,8 @@ try {
     `return document.documentElement.dataset.theme === 'light';`,
     'light theme applied'
   );
-  // 离线时对「创作一套预设」这类需求要明说需要模型，不能假装能生成
+  // 离线时对「创作一套预设」这类需求要明说需要模型，不能假装能生成；
+  // 但本机接了在线/本地模型时，在线引擎会真的接管创作，此时跳过离线断言，避免误判。
   await cdp.eval(`(() => {
     const inp = document.querySelector('input[aria-label="向 AI 管家提要求"]');
     if (!inp) return;
@@ -379,13 +407,22 @@ try {
     inp.dispatchEvent(new Event('input', { bubbles: true }));
     inp.form?.requestSubmit();
   })()`);
-  await waitForExpr(
+  const creationOutcome = await waitForExpr(
     cdp,
-    `return document.body.innerText.includes('需要模型生成内容');`,
-    'offline creation guidance'
+    `const text = document.body.innerText;
+     if (text.includes('需要模型生成内容')) return 'offline';
+     if (text.includes('在线引擎')) return 'online';
+     return false;`,
+    'agent creation outcome',
+    25_000
+  );
+  console.log(
+    creationOutcome === 'online'
+      ? '[e2e] 4b 检测到可用模型：在线引擎已接管创作，跳过离线提示断言'
+      : '[e2e] 4b 离线模式创作引导提示正常'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
-  console.log('[e2e] 4/7 AI 管家离线解析并应用浅色主题成功');
+  console.log('[e2e] 4/11 AI 管家离线解析并应用浅色主题成功');
 
   // 5. 刷新验证持久化
   await cdp.call('Page.reload', { ignoreCache: false });
@@ -405,7 +442,7 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(150);
-  console.log('[e2e] 5/7 刷新页面持久化验证通过');
+  console.log('[e2e] 5/11 刷新页面持久化验证通过');
 
   // 6. 上下文透视台（花费诊断台）检查
   await cdp.eval(`(() => {
@@ -428,7 +465,7 @@ try {
   );
   await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   await sleep(120);
-  console.log('[e2e] 6/7 上下文透视、花费诊断与好感度记录渲染通过');
+  console.log('[e2e] 6/11 上下文透视、花费诊断与好感度记录渲染通过');
 
   // 7. 接口配置档：另存一档 → 改模型 → 切回验证各档互不污染 → 刷新持久化
   await cdp.eval(`(() => {
@@ -533,7 +570,169 @@ try {
     'api profiles persisted after reload'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
-  console.log('[e2e] 7/7 接口配置档创建/切换/持久化通过');
+  console.log('[e2e] 7/11 接口配置档创建/切换/持久化通过');
+
+  // 8. VN 视觉小说舞台：场景菜单切到 VN → 全屏舞台渲染 → 回到对话流
+  await cdp.eval(`document.querySelector('button[aria-label="更多场景状态"]')?.click()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[role="menu"][aria-label="更多场景状态"]');`,
+    'scene status menu open'
+  );
+  const vnToggled = await cdp.eval(`(() => {
+    const item = [...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent?.includes('VN 剧场模式'));
+    if (!item) return false;
+    item.click();
+    return true;
+  })()`);
+  assert(vnToggled, 'VN mode menu item missing');
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[aria-label="视觉小说舞台"]');`,
+    'VN stage rendered'
+  );
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('[aria-label="视觉小说舞台"] button')].find(b => b.textContent?.includes('回到对话'));
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !document.querySelector('[aria-label="视觉小说舞台"]');`,
+    'VN stage closed'
+  );
+  console.log('[e2e] 8/11 VN 舞台切换/渲染/回到对话通过');
+
+  // 9. AI 管家「模组体检 & 试跑」标签页
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label*="AI 管家"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('input[aria-label="向 AI 管家提要求"]');`,
+    'workbench reopened for linter'
+  );
+  await cdp.eval(`(() => {
+    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('模组体检 & 试跑'));
+    tab?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `const text = document.body.innerText;
+     return text.includes('模组静态体检') && text.includes('零成本 Dry-Run 试跑');`,
+    'mod linter tab rendered'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
+  console.log('[e2e] 9/11 模组体检标签页静态体检与 Dry-Run 渲染通过');
+
+  // 10. 战争迷雾：私密发言开关 → 知情范围提示出现 → 关掉后消失
+  const privateOn = await cdp.eval(`(() => {
+    const btn = document.querySelector('button[aria-label="开启私密发言"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(privateOn, 'private speak toggle missing');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('私密发言：这条消息只写入当前在场角色的知情范围')
+       && document.querySelector('button[aria-label="关闭私密发言"]')?.getAttribute('aria-pressed') === 'true';`,
+    'fog-of-war private hint visible'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭私密发言"]')?.click()`);
+  await waitForExpr(
+    cdp,
+    `return !document.body.innerText.includes('私密发言：这条消息只写入当前在场角色的知情范围');`,
+    'fog-of-war private hint cleared'
+  );
+  console.log('[e2e] 10/11 战争迷雾私密发言开关通过');
+
+  // 11. 手机比例适配：9:20（360×800）与 3:4（600×800）不允许出现横向溢出
+  const viewports = [
+    { name: '9:20', width: 360, height: 800 },
+    { name: '3:4', width: 600, height: 800 },
+  ];
+  for (const vp of viewports) {
+    await cdp.call('Emulation.setDeviceMetricsOverride', {
+      width: vp.width,
+      height: vp.height,
+      deviceScaleFactor: 2,
+      mobile: true,
+    });
+    await sleep(300);
+
+    const chatOverflow = await cdp.eval(`(() => {
+      const list = document.querySelector('[data-msg-id]')?.closest('.overflow-y-auto');
+      return {
+        doc: document.documentElement.scrollWidth - window.innerWidth,
+        list: list ? list.scrollWidth - list.clientWidth : 0,
+      };
+    })()`);
+    assert(
+      chatOverflow.doc <= 1 && chatOverflow.list <= 1,
+      `${vp.name} 聊天页横向溢出：${JSON.stringify(chatOverflow)}`
+    );
+
+    const openedArchive = await cdp.eval(`(() => {
+      const btn = document.querySelector('button[title^="查看本场剧场档案"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert(openedArchive, `${vp.name}: 本场剧场档案入口缺失`);
+    await waitForExpr(
+      cdp,
+      `return !!document.querySelector('[aria-label="新增世界标记的值"]');`,
+      `${vp.name} ledger editor rendered`
+    );
+
+    const ledgerOverflow = await cdp.eval(`(() => {
+      const input = document.querySelector('[aria-label="新增世界标记的值"]');
+      const row = input?.parentElement;
+      const card = row?.closest('section');
+      return {
+        doc: document.documentElement.scrollWidth - window.innerWidth,
+        row: row ? row.scrollWidth - row.clientWidth : 0,
+        card: card ? card.scrollWidth - card.clientWidth : 0,
+      };
+    })()`);
+    assert(
+      ledgerOverflow.doc <= 1 && ledgerOverflow.row <= 1 && ledgerOverflow.card <= 1,
+      `${vp.name} 世界账本横向溢出：${JSON.stringify(ledgerOverflow)}`
+    );
+
+    // 抽屉内容比屏幕高时必须能纵向滚动，否则底部的好感度记录永远拖不出来
+    const scrollInfo = await cdp.eval(`(() => {
+      const dialog = document.querySelector('[role="dialog"]');
+      const scroller = dialog?.querySelector('.overflow-y-auto');
+      if (!dialog || !scroller) return { found: false };
+      const max = scroller.scrollHeight - scroller.clientHeight;
+      scroller.scrollTop = max;
+      const last = [...dialog.querySelectorAll('section')].pop()?.getBoundingClientRect();
+      return {
+        found: true,
+        max,
+        after: scroller.scrollTop,
+        lastBottom: last ? Math.round(last.bottom) : 0,
+        dialogBottom: Math.round(dialog.getBoundingClientRect().bottom),
+      };
+    })()`);
+    assert(scrollInfo.found, `${vp.name}: 抽屉缺少滚动容器`);
+    assert(
+      scrollInfo.max <= 1 || scrollInfo.after > 0,
+      `${vp.name} 抽屉无法纵向滚动：${JSON.stringify(scrollInfo)}`
+    );
+    assert(
+      scrollInfo.max <= 1 || scrollInfo.lastBottom <= scrollInfo.dialogBottom + 1,
+      `${vp.name} 抽屉滚到底部仍被裁切：${JSON.stringify(scrollInfo)}`
+    );
+
+    await cdp.eval(`document.querySelector('[role="dialog"] button[aria-label="关闭"]')?.click()`);
+    await sleep(150);
+    console.log(`[e2e] 11/11 ${vp.name} 手机比例适配通过`);
+  }
+  await cdp.call('Emulation.clearDeviceMetricsOverride');
+  await sleep(200);
 
   assert(
     cdp.pageErrors.length === 0,

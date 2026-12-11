@@ -103,6 +103,13 @@ export const ApiAdvancedSection: React.FC<ApiAdvancedSectionProps> = ({
         />
 
         <Switch
+          checked={apiConfig.autoWorldState !== false}
+          onChange={(checked) => updateApiConfig({ autoWorldState: checked })}
+          label="世界账本自动演化（推荐开启）"
+          description="每轮回复后让模型或旁路小模型输出一条增量补丁，自动更新地点、时间、天气、在场人物与关键物品；关掉后只能在世界状态面板手动编辑。"
+        />
+
+        <Switch
           checked={apiConfig.autoRefineCards === true}
           onChange={(checked) => updateApiConfig({ autoRefineCards: checked })}
           label="自动优化角色卡（默认关闭，按需开启）"

@@ -1,12 +1,34 @@
 import React, { useMemo, useState } from 'react';
-import { BookOpen, Compass, Download, Globe, MessageSquare, ShieldCheck } from 'lucide-react';
+import {
+  BookOpen,
+  Compass,
+  Download,
+  Globe,
+  MessageSquare,
+  Package,
+  ShieldCheck,
+  Zap,
+} from 'lucide-react';
 import { STARTER_PACKS } from '../data/starterPacks.ts';
 import { useAppStore } from '../store/useAppStore.ts';
+import type { TrpgRulePreset } from '../types/index.ts';
 import {
+  annotatePackIndex,
+  buildHardwarePresetPatch,
+  HARDWARE_PRESETS,
   parseDiscoverFeedJson,
+  readInstalledPackVersions,
+  recordInstalledPackVersion,
+  resolveHardwarePreset,
   toImportedCharacter,
   type DiscoverCardItem,
+  type DiscoverPackItem,
+  type HardwarePresetId,
+  type PackUpdateState,
 } from '../utils/discoverFeed.ts';
+import { parseStarlorePack } from '../utils/starlorePack.ts';
+import { normalizePlotPlan } from '../utils/plotPlan.ts';
+import { applyUiSkin, type UiSkinId } from '../utils/uiSkins.ts';
 import { Alert, Badge, Button, Input, Modal, Textarea } from './ui/index.ts';
 
 interface DiscoverModalProps {
@@ -15,17 +37,47 @@ interface DiscoverModalProps {
   onImportedAndChat?: () => void;
 }
 
+/** 工坊卡片上的版本状态角标 */
+const PACK_UPDATE_BADGE: Record<
+  PackUpdateState,
+  { text: string; tone: 'info' | 'warn' | 'success' | 'neutral' }
+> = {
+  new: { text: '新包', tone: 'info' },
+  update: { text: '可更新', tone: 'warn' },
+  same: { text: '已最新', tone: 'success' },
+  downgrade: { text: '本地版本更高', tone: 'neutral' },
+  unknown: { text: '版本未知', tone: 'neutral' },
+};
+
 export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   open,
   onClose,
   onImportedAndChat,
 }) => {
-  const { characters, importCharacters, createSession } = useAppStore();
-  const [tab, setTab] = useState<'starter' | 'feed'>('starter');
+  const {
+    characters,
+    textRules,
+    apiConfig,
+    activeSession,
+    activeSessionId,
+    importCharacters,
+    importWorldbooks,
+    setTextRules,
+    upsertExtension,
+    updateApiConfig,
+    updateSessionMeta,
+    createSession,
+  } = useAppStore();
+  const [tab, setTab] = useState<'starter' | 'feed' | 'workshop'>('starter');
   const [selectedTag, setSelectedTag] = useState<string>('全部');
   const [feedUrl, setFeedUrl] = useState('');
   const [feedRawJson, setFeedRawJson] = useState('');
   const [feedItems, setFeedItems] = useState<DiscoverCardItem[]>([]);
+  const [feedPacks, setFeedPacks] = useState<DiscoverPackItem[]>([]);
+  const [installedPacks, setInstalledPacks] = useState<Record<string, string>>(() =>
+    readInstalledPackVersions()
+  );
+  const [installingId, setInstallingId] = useState<string | null>(null);
   const [feedMeta, setFeedMeta] = useState<{ name: string; license: string } | null>(null);
   const [loadingFeed, setLoadingFeed] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -48,6 +100,74 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     () => new Set(characters.map((c) => c.name.trim())),
     [characters]
   );
+
+  /** 工坊索引 + 本地已装版本 → 每张卡片都带「新包 / 可更新 / 已最新」状态 */
+  const indexedPacks = useMemo(
+    () => annotatePackIndex(feedPacks, installedPacks),
+    [feedPacks, installedPacks]
+  );
+
+  /** 一键套用硬件预设：只改采样/上下文/后台任务，不动接口地址与密钥 */
+  const handleApplyHardwarePreset = (id: HardwarePresetId) => {
+    const preset = resolveHardwarePreset(id);
+    const patch = buildHardwarePresetPatch(id, apiConfig);
+    if (!preset || !patch) return;
+    updateApiConfig(patch);
+    setError(null);
+    setNotice(
+      `已套用「${preset.label}」硬件预设${patch.model ? `（模型 ${patch.model}）` : '（模型名保持不变）'}，可到「模型与全局设置」继续微调。`
+    );
+  };
+
+  /** 直装 .starlorepack：内联包直接解析，远程包先拉取文本；装完记录版本用于更新检测 */
+  const handleInstallPack = async (item: DiscoverPackItem) => {
+    if (installingId) return;
+    setError(null);
+    setNotice(null);
+    setInstallingId(item.id);
+    try {
+      let payload: string | unknown = item.pack;
+      if (!payload && item.downloadUrl) {
+        const res = await fetch(item.downloadUrl);
+        if (!res.ok) throw new Error(`下载模组包失败（HTTP ${res.status}）`);
+        payload = await res.text();
+      }
+      const parsed = payload ? parseStarlorePack(payload) : null;
+      if (!parsed) throw new Error('不是有效的 .starlorepack 模组包（缺少格式标识或角色数据）');
+      const { pack } = parsed;
+
+      const charResult = importCharacters(pack.characters);
+      const wbResult = importWorldbooks(pack.worldbooks);
+      if (pack.textRules.length > 0) {
+        const existing = new Set(textRules.map((r) => r.id));
+        setTextRules([...textRules, ...pack.textRules.filter((r) => !existing.has(r.id))]);
+      }
+      for (const ext of pack.extensions) upsertExtension(ext);
+      if (pack.promptBlocks && pack.promptBlocks.length > 0) {
+        updateApiConfig({ promptPreset: pack.promptBlocks });
+      }
+      if (pack.uiSkinId) {
+        applyUiSkin(pack.uiSkinId as UiSkinId);
+      }
+      if (pack.trpgPreset && activeSessionId) {
+        const plot = normalizePlotPlan({
+          ...(activeSession?.plot ?? {}),
+          trpgPreset: pack.trpgPreset as TrpgRulePreset,
+          enabled: true,
+        });
+        updateSessionMeta(activeSessionId, { plot });
+      }
+
+      setInstalledPacks(recordInstalledPackVersion(item.id, item.version));
+      setNotice(
+        `已直装「${pack.name}」v${item.version}：新增角色 ${charResult.added} 个、世界书 ${wbResult.added} 本。`
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '安装模组包失败');
+    } finally {
+      setInstallingId(null);
+    }
+  };
 
   const handleImportItem = (item: DiscoverCardItem, startChat = false) => {
     setError(null);
@@ -75,9 +195,10 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
       const text = await res.text();
       const feed = parseDiscoverFeedJson(text);
       setFeedItems(feed.items);
+      setFeedPacks(feed.packs);
       setFeedMeta({ name: feed.name, license: feed.license });
-      if (feed.items.length === 0) {
-        setError('订阅源里没有可识别的角色条目');
+      if (feed.items.length === 0 && feed.packs.length === 0) {
+        setError('订阅源里没有可识别的角色条目或模组包');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '加载订阅源失败');
@@ -94,13 +215,107 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     try {
       const feed = parseDiscoverFeedJson(text);
       setFeedItems(feed.items);
+      setFeedPacks(feed.packs);
       setFeedMeta({ name: feed.name, license: feed.license });
-      if (feed.items.length === 0) {
-        setError('JSON 中没有可识别的角色条目');
+      if (feed.items.length === 0 && feed.packs.length === 0) {
+        setError('JSON 中没有可识别的角色条目或模组包');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : '解析 JSON 失败');
     }
+  };
+
+  const renderPack = (
+    item: DiscoverPackItem & { updateState: PackUpdateState; installedVersion?: string }
+  ) => {
+    const updateBadge = PACK_UPDATE_BADGE[item.updateState];
+    const busy = installingId === item.id;
+    const sizeLabel =
+      typeof item.sizeBytes === 'number'
+        ? item.sizeBytes >= 1024 * 1024
+          ? `${(item.sizeBytes / 1024 / 1024).toFixed(1)} MB`
+          : `${Math.max(1, Math.round(item.sizeBytes / 1024))} KB`
+        : null;
+    return (
+      <div key={item.id} className="space-y-2 rounded-xl border border-line bg-raised p-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-accent-line bg-accent-soft">
+              <Package className="h-4 w-4 text-accent" />
+            </span>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-sm font-semibold text-fg">{item.name}</span>
+                <Badge tone="info">v{item.version}</Badge>
+                <Badge tone={updateBadge.tone}>{updateBadge.text}</Badge>
+                <Badge tone="neutral">{item.license}</Badge>
+                {sizeLabel && <Badge tone="neutral">{sizeLabel}</Badge>}
+              </div>
+              <p className="truncate text-xs text-fg-muted">
+                {item.author ? `${item.author} · ` : ''}
+                {item.description || '未提供简介'}
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {(item.tags.length > 0 || item.minAppVersion) && (
+          <div className="flex flex-wrap items-center gap-1">
+            {item.tags.map((t) => (
+              <span
+                key={t}
+                className="rounded-md bg-inset px-1.5 py-0.5 text-[10px] text-fg-subtle"
+              >
+                {t}
+              </span>
+            ))}
+            {item.minAppVersion && (
+              <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-[10px] text-warn-fg">
+                需要应用 ≥ {item.minAppVersion}
+              </span>
+            )}
+            {item.installedVersion && (
+              <span className="text-[10px] text-fg-subtle">本地已装 v{item.installedVersion}</span>
+            )}
+          </div>
+        )}
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          <div className="flex flex-wrap gap-1.5">
+            {item.hardwarePresets.map((presetId) => {
+              const preset = resolveHardwarePreset(presetId);
+              if (!preset) return null;
+              return (
+                <Button
+                  key={presetId}
+                  size="xs"
+                  variant="ghost"
+                  icon={<Zap className="h-3.5 w-3.5" />}
+                  title={preset.description}
+                  onClick={() => handleApplyHardwarePreset(presetId)}
+                >
+                  套用{preset.label}
+                </Button>
+              );
+            })}
+          </div>
+          <Button
+            size="xs"
+            variant="primary"
+            loading={busy}
+            disabled={installingId !== null && !busy}
+            icon={<Download className="h-3.5 w-3.5" />}
+            onClick={() => void handleInstallPack(item)}
+          >
+            {item.updateState === 'update'
+              ? '更新直装'
+              : item.installedVersion
+                ? '重新安装'
+                : '一键直装'}
+          </Button>
+        </div>
+      </div>
+    );
   };
 
   const renderCard = (item: DiscoverCardItem) => {
@@ -171,8 +386,8 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
       z={70}
       maxWidthClass="max-w-2xl"
       icon={<Compass className="h-4 w-4 text-accent" />}
-      title="原创示例与自建订阅源"
-      subtitle="内置 MIT 原创示范剧本，或加载你自己的开源 JSON 订阅源"
+      title="原创示例、订阅源与模组工坊"
+      subtitle="内置 MIT 示范剧本、自建 JSON 订阅源，或直接安装 .starlorepack 模组包"
     >
       <div className="space-y-3">
         <div className="flex items-center gap-1.5 border-b border-line pb-2">
@@ -197,6 +412,17 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             }}
           >
             自建 / 订阅源（BYO）
+          </Button>
+          <Button
+            size="sm"
+            variant={tab === 'workshop' ? 'primary' : 'ghost'}
+            icon={<Package className="h-3.5 w-3.5" />}
+            onClick={() => {
+              setTab('workshop');
+              setError(null);
+            }}
+          >
+            模组工坊（.starlorepack）
           </Button>
         </div>
 
@@ -224,7 +450,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
 
             <div className="space-y-2">{visibleStarter.map(renderCard)}</div>
           </div>
-        ) : (
+        ) : tab === 'feed' ? (
           <div className="space-y-3">
             <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
               星语剧场不托管也不内置第三方角色库。请仅加载您自建或确认采用 CC0 / CC-BY / MIT
@@ -278,6 +504,49 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             {feedItems.length > 0 && (
               <div className="space-y-2">{feedItems.map(renderCard)}</div>
             )}
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
+              工坊直装会把 .starlorepack 里的角色卡、世界书、正文规则、扩展与提示词预设一次性写进本地；
+              远程包需要清单提供下载地址。安装前请自行确认授权与内容安全。
+            </Alert>
+
+            {indexedPacks.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-line bg-inset/40 px-3 py-6 text-center text-[11px] leading-relaxed text-fg-muted">
+                还没有模组包索引。先在「自建 / 订阅源」加载一份含 <code>packs</code> 字段的 JSON：
+                每个包至少需要 <code>id / name / version</code>，以及 <code>downloadUrl</code> 或内联
+                <code>pack</code>。
+              </div>
+            ) : (
+              <div className="space-y-2">{indexedPacks.map(renderPack)}</div>
+            )}
+
+            <div className="space-y-2 rounded-xl border border-line bg-inset/40 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-fg">硬件预设向导</span>
+                <span className="text-[10px] text-fg-subtle">
+                  本机已装 {Object.keys(installedPacks).length} 个模组包
+                </span>
+              </div>
+              <p className="text-[10px] leading-relaxed text-fg-subtle">
+                按机器条件一键套用接口与采样参数；只改上下文、输出上限与后台任务，不动接口地址和密钥。
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {HARDWARE_PRESETS.map((preset) => (
+                  <Button
+                    key={preset.id}
+                    size="xs"
+                    variant="secondary"
+                    icon={<Zap className="h-3.5 w-3.5" />}
+                    title={preset.description}
+                    onClick={() => handleApplyHardwarePreset(preset.id)}
+                  >
+                    {preset.label}
+                  </Button>
+                ))}
+              </div>
+            </div>
           </div>
         )}
       </div>

@@ -1,6 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { bgmPlayer, resolveSceneBgmUrl } from '../src/utils/bgmPlayer.ts';
+import {
+  AMBIENT_KINDS,
+  AMBIENT_LABELS,
+  ambientPlayer,
+  bgmPlayer,
+  clampAmbientPrefs,
+  DEFAULT_AMBIENT_PREFS,
+  readAmbientPrefs,
+  resolveAmbientGain,
+  resolveAmbientKindFromWorldState,
+  resolveSceneBgmUrl,
+  saveAmbientPrefs,
+} from '../src/utils/bgmPlayer.ts';
 import type { Character, Worldbook, WorldLedger } from '../src/types/index.ts';
 
 function makeCharacter(overrides: Partial<Character> = {}): Character {
@@ -130,4 +142,84 @@ test('stageBgm: 无浏览器音频运行时 fadeTransition / crossfade 同步降
 
   bgmPlayer.stop();
   assert.equal(bgmPlayer.isPlaying(), false);
+});
+
+test('声景 2.0: 世界状态天气/地点推断环境声景（雨 → 炉火 → 酒馆 → 风）', () => {
+  assert.equal(resolveAmbientKindFromWorldState({ weather: '暴雨' }), 'rain');
+  assert.equal(resolveAmbientKindFromWorldState({ location: '酒馆二楼' }), 'tavern');
+  assert.equal(resolveAmbientKindFromWorldState({ location: '壁炉旁' }), 'fire');
+  assert.equal(resolveAmbientKindFromWorldState({ weather: '凛冽的风' }), 'wind');
+  // 雨优先于风（同一句里都出现时）
+  assert.equal(resolveAmbientKindFromWorldState({ weather: '风雨交加' }), 'rain');
+  // 没有可识别线索：不自动铺底噪
+  assert.equal(resolveAmbientKindFromWorldState({ location: '书房' }), null);
+  assert.equal(resolveAmbientKindFromWorldState({}), null);
+  assert.equal(resolveAmbientKindFromWorldState(null), null);
+  assert.equal(resolveAmbientKindFromWorldState(undefined), null);
+});
+
+test('声景 2.0: 四种声景与标签齐全，独立音量按乘法收敛', () => {
+  assert.deepEqual(AMBIENT_KINDS, ['rain', 'fire', 'wind', 'tavern']);
+  for (const kind of AMBIENT_KINDS) {
+    assert.ok(AMBIENT_LABELS[kind].trim().length > 0);
+  }
+
+  const gain = resolveAmbientGain(0.6, 0.5);
+  assert.ok(gain > 0 && gain <= 0.5);
+  assert.equal(resolveAmbientGain(0, 1), 0);
+  assert.equal(resolveAmbientGain(1, 1), resolveAmbientGain(1, 1));
+  // 越界 / 脏数据收敛到合法区间，且不超过环境层上限
+  assert.equal(resolveAmbientGain(2, 2), 0.5);
+  assert.equal(resolveAmbientGain(-1, 0.5), 0);
+  assert.equal(resolveAmbientGain('x' as unknown as number, NaN), 0.6 * 0.45 * 0.5);
+});
+
+test('声景 2.0: 偏好收敛与持久化（Node 无 localStorage 时安全降级）', () => {
+  const normalized = clampAmbientPrefs({
+    enabled: true,
+    kind: 'tavern',
+    kindVolume: 2,
+    masterVolume: -1,
+  });
+  assert.equal(normalized.enabled, true);
+  assert.equal(normalized.kind, 'tavern');
+  assert.equal(normalized.kindVolume, 1);
+  assert.equal(normalized.masterVolume, 0);
+
+  const dirty = clampAmbientPrefs({ enabled: 'yes', kind: 'storm', kindVolume: 'loud' });
+  assert.equal(dirty.enabled, false);
+  assert.equal(dirty.kind, DEFAULT_AMBIENT_PREFS.kind);
+  assert.equal(dirty.kindVolume, DEFAULT_AMBIENT_PREFS.kindVolume);
+
+  assert.deepEqual(readAmbientPrefs(), DEFAULT_AMBIENT_PREFS);
+  assert.deepEqual(saveAmbientPrefs({ kind: 'wind' }), {
+    ...DEFAULT_AMBIENT_PREFS,
+    kind: 'wind',
+  });
+});
+
+test('声景 2.0: 无音频运行时只维护状态，切换与停止都不抛错', () => {
+  ambientPlayer.stop();
+  assert.equal(ambientPlayer.isPlaying(), false);
+  assert.equal(ambientPlayer.currentKind(), null);
+
+  ambientPlayer.play('rain', { volume: 0.3, fadeMs: 200 });
+  assert.equal(ambientPlayer.isPlaying(), true);
+  assert.equal(ambientPlayer.currentKind(), 'rain');
+
+  // 同音色重复调用只更新音量，不重建音层
+  ambientPlayer.play('rain', { volume: 0.5 });
+  assert.equal(ambientPlayer.currentKind(), 'rain');
+
+  ambientPlayer.play('tavern');
+  assert.equal(ambientPlayer.currentKind(), 'tavern');
+
+  ambientPlayer.setVolume(0.8);
+  ambientPlayer.stop(120);
+  assert.equal(ambientPlayer.isPlaying(), false);
+  assert.equal(ambientPlayer.currentKind(), null);
+
+  // 已停止再 stop 也不应抛错
+  ambientPlayer.stop();
+  assert.equal(ambientPlayer.isPlaying(), false);
 });

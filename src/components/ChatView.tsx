@@ -13,7 +13,16 @@ import { stripPlotProgress } from '../utils/plotPlan.ts';
 import { stripStreamingVariableTags } from '../utils/macroEngine.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { applyTextRules } from '../utils/regexRules.ts';
-import { bgmPlayer, resolveSceneBgmUrl } from '../utils/bgmPlayer.ts';
+import {
+  AMBIENT_CHANGE_EVENT,
+  ambientPlayer,
+  bgmPlayer,
+  readAmbientPrefs,
+  resolveAmbientGain,
+  resolveAmbientKindFromWorldState,
+  resolveSceneBgmUrl,
+  type AmbientPrefs,
+} from '../utils/bgmPlayer.ts';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
 import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
@@ -238,6 +247,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   }, [bgmOn, activeBgmUrl]);
 
   useEffect(() => () => bgmPlayer.stop(), []);
+
+  // 声景 2.0：环境白噪音层独立于 BGM，按世界状态（天气/地点）自动选音色，音量单独可调
+  const [ambientPrefs, setAmbientPrefs] = useState<AmbientPrefs>(() => readAmbientPrefs());
+  useEffect(() => {
+    const sync = () => setAmbientPrefs(readAmbientPrefs());
+    window.addEventListener(AMBIENT_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(AMBIENT_CHANGE_EVENT, sync);
+  }, []);
+  useEffect(() => {
+    if (!ambientPrefs.enabled) {
+      ambientPlayer.stop();
+      return;
+    }
+    const kind = resolveAmbientKindFromWorldState(activeSession.worldState) ?? ambientPrefs.kind;
+    ambientPlayer.play(kind, {
+      volume: resolveAmbientGain(ambientPrefs.kindVolume, ambientPrefs.masterVolume),
+    });
+  }, [ambientPrefs, activeSession.worldState]);
+  useEffect(() => () => ambientPlayer.stop(), []);
 
   /** 每个存档独立的草稿：切存档回来还能接着写 */
   const [drafts, setDrafts] = useState<Record<string, string>>({});

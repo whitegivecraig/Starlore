@@ -627,7 +627,13 @@ export const SessionsDrawer: React.FC<{ open: boolean; onClose: () => void }> = 
   open,
   onClose,
 }) => (
-  <Drawer open={open} onClose={onClose} hideHeader widthClass="w-[88vw] max-w-xs">
+  <Drawer
+    open={open}
+    onClose={onClose}
+    hideHeader
+    widthClass="w-[88vw] max-w-xs"
+    bodyClassName="flex flex-col p-0"
+  >
     <SessionsPanel showClose onClose={onClose} onSessionPicked={onClose} />
   </Drawer>
 );

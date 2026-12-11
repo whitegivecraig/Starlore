@@ -39,6 +39,15 @@ import {
   Textarea,
 } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
+import {
+  AMBIENT_KINDS,
+  AMBIENT_LABELS,
+  ambientPlayer,
+  readAmbientPrefs,
+  resolveAmbientGain,
+  saveAmbientPrefs,
+  type AmbientPrefs,
+} from '../../utils/bgmPlayer.ts';
 import { MediaEndpointFields } from './MediaEndpointFields.tsx';
 import { OPENAI_VOICES, effectiveVendor } from '../../utils/mediaProviders.ts';
 
@@ -57,6 +66,21 @@ export const MediaPanel: React.FC = () => {
   const [backdrop, setBackdrop] = useState<BackdropConfig>(() => readBackdropConfig());
   const [backdropBusy, setBackdropBusy] = useState<'landscapeUrl' | 'portraitUrl' | 'fallbackUrl' | null>(null);
   const [backdropErr, setBackdropErr] = useState<string | null>(null);
+  const [ambient, setAmbient] = useState<AmbientPrefs>(() => readAmbientPrefs());
+
+  /** 环境白噪音与 BGM 分开控制：改完立刻生效，聊天页会同步跟随 */
+  const applyAmbient = (patch: Partial<AmbientPrefs>) => {
+    const next = saveAmbientPrefs(patch);
+    setAmbient(next);
+    if (!next.enabled) {
+      ambientPlayer.stop(300);
+      return;
+    }
+    ambientPlayer.play(next.kind, {
+      volume: resolveAmbientGain(next.kindVolume, next.masterVolume),
+      fadeMs: 600,
+    });
+  };
 
   const updateBackdrop = (patch: Partial<BackdropConfig>) => {
     setBackdrop((prev) => {
@@ -378,6 +402,68 @@ export const MediaPanel: React.FC = () => {
         />
 
         {speechError && <Alert tone="warn">{speechError}</Alert>}
+      </SectionCard>
+
+      {/* ── 环境声景（白噪音混音） ─────────────────────────── */}
+      <SectionCard
+        title="环境声景（白噪音混音）"
+        icon={<Volume2 className="h-3.5 w-3.5 text-success" />}
+        aside={<Badge tone={ambient.enabled ? 'success' : 'neutral'}>{ambient.enabled ? '播放中' : '未启用'}</Badge>}
+      >
+        <p className="text-[11px] leading-relaxed text-fg-subtle">
+          独立于背景 BGM 的第二条音轨：雨声、壁炉、风声与酒馆都是本地实时合成，零外部音频资源。
+          开启后会按世界状态里的天气 / 地点自动切换，音量与 BGM 互不影响。
+        </p>
+        <Switch
+          checked={ambient.enabled}
+          onChange={(checked) => applyAmbient({ enabled: checked })}
+          label="启用环境白噪音层"
+          description="与 BGM 分开混音；关掉只停环境层，不会影响背景音乐。"
+        />
+
+        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+          {AMBIENT_KINDS.map((kind) => {
+            const active = ambient.kind === kind;
+            return (
+              <button
+                key={kind}
+                type="button"
+                aria-pressed={active}
+                onClick={() => applyAmbient({ kind })}
+                className={cn(
+                  'rounded-lg border px-2.5 py-1.5 text-xs transition-colors cursor-pointer',
+                  active
+                    ? 'border-success-line bg-success-soft text-success-fg'
+                    : 'border-line bg-inset text-fg-muted hover:text-fg'
+                )}
+              >
+                {AMBIENT_LABELS[kind]}
+              </button>
+            );
+          })}
+        </div>
+
+        <Field label={`环境层音量 ${Math.round(ambient.kindVolume * 100)}%`}>
+          <Range
+            min="0"
+            max="1"
+            step="0.05"
+            value={ambient.kindVolume}
+            onChange={(e) => applyAmbient({ kindVolume: parseFloat(e.target.value) })}
+          />
+        </Field>
+        <Field
+          label={`环境层总音量 ${Math.round(ambient.masterVolume * 100)}%`}
+          hint="只作用于白噪音层；BGM 与朗读音量不受影响。"
+        >
+          <Range
+            min="0"
+            max="1"
+            step="0.05"
+            value={ambient.masterVolume}
+            onChange={(e) => applyAmbient({ masterVolume: parseFloat(e.target.value) })}
+          />
+        </Field>
       </SectionCard>
 
       {/* ── 语音输入 ─────────────────────────────────────── */}

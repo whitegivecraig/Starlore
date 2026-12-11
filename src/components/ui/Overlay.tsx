@@ -96,7 +96,7 @@ export const Modal: React.FC<ModalProps> = ({
         )}
 
         <div
-          className={cn('flex-1 overflow-y-auto overscroll-y-contain p-4', bodyClassName)}
+          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4', bodyClassName)}
           style={{ contain: 'layout paint', willChange: 'scroll-position' }}
         >
           {children}
@@ -122,6 +122,8 @@ interface DrawerProps {
   closeLabel?: string;
   /** 内容自带页头时关掉内置页头，避免出现两条标题栏 */
   hideHeader?: boolean;
+  /** 抽屉主体容器的样式；默认带内边距与纵向滚动，内容自带滚动区时可改为 flex 布局 */
+  bodyClassName?: string;
 }
 
 /** 侧边抽屉：存档列表这类「临时看一眼」的面板 */
@@ -134,6 +136,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   widthClass = 'w-[86vw] max-w-xs',
   closeLabel = '关闭',
   hideHeader = false,
+  bodyClassName = 'p-4',
 }) => {
   useEscape(open, onClose);
   if (!open) return null;
@@ -147,7 +150,7 @@ export const Drawer: React.FC<DrawerProps> = ({
       />
       <aside
         className={cn(
-          'relative z-10 flex h-full flex-col bg-surface border-r border-line shadow-pop',
+          'relative z-10 flex h-full min-h-0 flex-col bg-surface border-r border-line shadow-pop',
           widthClass
         )}
         style={{ contain: 'layout paint', transform: 'translateZ(0)' }}
@@ -163,7 +166,15 @@ export const Drawer: React.FC<DrawerProps> = ({
             </div>
           </header>
         )}
-        {children}
+        {/* min-h-0 + overflow-y-auto：内容比屏幕高时抽屉主体自己滚，底部的按钮才拖得出来 */}
+        <div
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-y-contain',
+            bodyClassName
+          )}
+        >
+          {children}
+        </div>
       </aside>
     </div>
   );

@@ -105,15 +105,25 @@ export function normalizeWorldLedger(raw: unknown): WorldLedger {
   return ledger;
 }
 
+/** 世界状态补丁的合并选项 */
+export interface WorldPatchOptions {
+  /**
+   * 补丁带在场角色时，用补丁列表整体替换旧列表（允许角色离场），
+   * 默认 false = 求并集。自动演化需要「谁离开场景」也能生效。
+   */
+  replacePresent?: boolean;
+}
+
 /**
  * 幂等合并世界状态补丁：
  * - 文本字段有值才覆盖；
- * - presentCharacterIds 求并集并去重；
+ * - presentCharacterIds 默认求并集并去重（replacePresent 时整体替换）；
  * - inventory / flags 浅合并（补丁里的同键值覆盖旧值）。
  */
 export function applyWorldStatePatch(
   ledger: WorldLedger,
-  patch: Partial<WorldLedger>
+  patch: Partial<WorldLedger>,
+  options: WorldPatchOptions = {}
 ): WorldLedger {
   const base = normalizeWorldLedger(ledger);
   const next = normalizeWorldLedger(patch);
@@ -123,10 +133,9 @@ export function applyWorldStatePatch(
   if (next.weather) merged.weather = next.weather;
   if (next.location) merged.location = next.location;
   if (next.presentCharacterIds) {
-    merged.presentCharacterIds = cleanStringList([
-      ...(base.presentCharacterIds ?? []),
-      ...next.presentCharacterIds,
-    ]);
+    merged.presentCharacterIds = options.replacePresent
+      ? next.presentCharacterIds
+      : cleanStringList([...(base.presentCharacterIds ?? []), ...next.presentCharacterIds]);
   }
   if (next.inventory) merged.inventory = { ...(base.inventory ?? {}), ...next.inventory };
   if (next.flags) merged.flags = { ...(base.flags ?? {}), ...next.flags };

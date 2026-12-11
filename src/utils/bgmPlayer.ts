@@ -326,3 +326,314 @@ export function resolveSceneBgmUrl(
   if (emotion !== 'neutral' && characterUrl) return characterUrl;
   return worldbookUrl || characterUrl || '';
 }
+
+/* ─────────────────── 声景 2.0：独立环境白噪音层 ─────────────────── */
+
+/** 可选的环境声景：雨声 / 壁炉 / 风声 / 酒馆 */
+export type AmbientKind = 'rain' | 'fire' | 'wind' | 'tavern';
+
+export const AMBIENT_KINDS: AmbientKind[] = ['rain', 'fire', 'wind', 'tavern'];
+
+export const AMBIENT_LABELS: Record<AmbientKind, string> = {
+  rain: '雨声',
+  fire: '壁炉',
+  wind: '风声',
+  tavern: '酒馆',
+};
+
+export const AMBIENT_STORAGE_KEY = 'starlore.ambient.v1';
+export const AMBIENT_CHANGE_EVENT = 'starlore-ambient-change';
+
+/** 环境层音量上限：白噪音只做垫底，不能盖过对白与 BGM */
+const AMBIENT_MAX_GAIN = 0.5;
+
+export interface AmbientPrefs {
+  /** 是否启用环境层 */
+  enabled: boolean;
+  /** 手动选定的声景（世界状态没推断出时用它） */
+  kind: AmbientKind;
+  /** 环境层单独音量（0~1） */
+  kindVolume: number;
+  /** 环境层总音量（0~1），与 BGM 完全独立 */
+  masterVolume: number;
+}
+
+export const DEFAULT_AMBIENT_PREFS: AmbientPrefs = {
+  enabled: false,
+  kind: 'rain',
+  kindVolume: 0.6,
+  masterVolume: 0.45,
+};
+
+function clampUnit(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(1, Math.max(0, value));
+}
+
+/** 把任意来源的声景偏好收敛成合法结构；脏数据一律退回默认值 */
+export function clampAmbientPrefs(raw: unknown): AmbientPrefs {
+  const source =
+    raw && typeof raw === 'object' && !Array.isArray(raw) ? (raw as Record<string, unknown>) : {};
+  return {
+    enabled: source.enabled === true,
+    kind: (AMBIENT_KINDS as string[]).includes(String(source.kind))
+      ? (source.kind as AmbientKind)
+      : DEFAULT_AMBIENT_PREFS.kind,
+    kindVolume: clampUnit(source.kindVolume, DEFAULT_AMBIENT_PREFS.kindVolume),
+    masterVolume: clampUnit(source.masterVolume, DEFAULT_AMBIENT_PREFS.masterVolume),
+  };
+}
+
+/** 环境层最终增益 = 单层音量 × 总音量 × 上限；纯函数，便于单测 */
+export function resolveAmbientGain(kindVolume: unknown, masterVolume: unknown): number {
+  const perKind = clampUnit(kindVolume, DEFAULT_AMBIENT_PREFS.kindVolume);
+  const master = clampUnit(masterVolume, DEFAULT_AMBIENT_PREFS.masterVolume);
+  return clampUnit(perKind * master * AMBIENT_MAX_GAIN, 0);
+}
+
+/** 读取本地保存的声景偏好（Node / SSR 下返回默认值） */
+export function readAmbientPrefs(): AmbientPrefs {
+  if (typeof window === 'undefined') return DEFAULT_AMBIENT_PREFS;
+  try {
+    const raw = window.localStorage.getItem(AMBIENT_STORAGE_KEY);
+    if (!raw) return DEFAULT_AMBIENT_PREFS;
+    return clampAmbientPrefs(JSON.parse(raw));
+  } catch {
+    return DEFAULT_AMBIENT_PREFS;
+  }
+}
+
+/** 保存声景偏好并广播变更事件，供聊天视图实时跟随 */
+export function saveAmbientPrefs(patch: Partial<AmbientPrefs>): AmbientPrefs {
+  const next = clampAmbientPrefs({ ...readAmbientPrefs(), ...patch });
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(AMBIENT_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // 隐私模式写不进去：本次会话仍然生效
+    }
+    window.dispatchEvent(new CustomEvent(AMBIENT_CHANGE_EVENT, { detail: next }));
+  }
+  return next;
+}
+
+const AMBIENT_KEYWORDS: Array<[AmbientKind, RegExp]> = [
+  ['rain', /雨|雷|storm|rain/i],
+  ['fire', /壁炉|炉火|篝火|火塘|fireplace|campfire/i],
+  ['tavern', /酒馆|酒吧|客栈|食堂|tavern|pub|inn/i],
+  ['wind', /风|沙暴|gale|wind/i],
+];
+
+/**
+ * 按世界状态里的天气 / 地点推断环境声景：
+ * 命中优先级 雨 → 炉火 → 酒馆 → 风；都没命中返回 null（不自动铺底噪）。
+ */
+export function resolveAmbientKindFromWorldState(
+  worldState?: WorldLedger | null
+): AmbientKind | null {
+  if (!worldState) return null;
+  const weather = typeof worldState.weather === 'string' ? worldState.weather.trim() : '';
+  const location = typeof worldState.location === 'string' ? worldState.location.trim() : '';
+  const text = `${weather} ${location}`;
+  if (!text.trim()) return null;
+  for (const [kind, pattern] of AMBIENT_KEYWORDS) {
+    if (pattern.test(text)) return kind;
+  }
+  return null;
+}
+
+/** 每种声景的合成参数：滤波器类型 / 截止频率 / Q / 缓慢起伏 */
+const AMBIENT_PROFILES: Record<
+  AmbientKind,
+  { type: BiquadFilterType; frequency: number; q: number; lfoHz: number; lfoDepth: number }
+> = {
+  rain: { type: 'highpass', frequency: 900, q: 0.6, lfoHz: 0.13, lfoDepth: 0.2 },
+  fire: { type: 'lowpass', frequency: 1400, q: 0.9, lfoHz: 0.7, lfoDepth: 0.35 },
+  wind: { type: 'lowpass', frequency: 420, q: 0.7, lfoHz: 0.07, lfoDepth: 0.45 },
+  tavern: { type: 'lowpass', frequency: 800, q: 0.8, lfoHz: 0.16, lfoDepth: 0.25 },
+};
+
+/**
+ * 环境白噪音层：独立于 BGM 的另一条音轨（自己的 AudioContext / 增益 / 滤波器），
+ * 支持雨声、壁炉、风声与酒馆四种合成音色，音量完全独立。
+ * 无 WebAudio 运行时（Node 测试 / SSR）只维护状态，不抛错。
+ */
+class AmbientController {
+  private ctx: AudioContext | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  private filter: BiquadFilterNode | null = null;
+  private gain: GainNode | null = null;
+  private lfo: OscillatorNode | null = null;
+  private lfoGain: GainNode | null = null;
+  private playing = false;
+  private kind: AmbientKind | null = null;
+  private volume = resolveAmbientGain(
+    DEFAULT_AMBIENT_PREFS.kindVolume,
+    DEFAULT_AMBIENT_PREFS.masterVolume
+  );
+  private fadeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  isPlaying(): boolean {
+    return this.playing;
+  }
+
+  currentKind(): AmbientKind | null {
+    return this.kind;
+  }
+
+  /** 播放指定声景；同一音色重复调用只更新音量，不重建音层 */
+  play(kind: AmbientKind, options: { volume?: number; fadeMs?: number } = {}): void {
+    const nextVolume =
+      typeof options.volume === 'number' && Number.isFinite(options.volume)
+        ? clampVolume(options.volume)
+        : this.volume;
+    this.volume = nextVolume;
+
+    if (this.playing && this.kind === kind) {
+      this.applyVolume();
+      return;
+    }
+    this.teardown(0);
+    this.kind = kind;
+    this.playing = true;
+
+    const AudioCtx = getAudioContextCtor();
+    if (!AudioCtx) return;
+    try {
+      const ctx = new AudioCtx();
+      const profile = AMBIENT_PROFILES[kind];
+      const source = ctx.createBufferSource();
+      source.buffer = createNoiseBuffer(ctx);
+      source.loop = true;
+
+      const filter = ctx.createBiquadFilter();
+      filter.type = profile.type;
+      filter.frequency.setValueAtTime(profile.frequency, ctx.currentTime);
+      filter.Q.setValueAtTime(profile.q, ctx.currentTime);
+
+      const gain = ctx.createGain();
+      const fadeMs = normalizeFadeMs(options.fadeMs, 0);
+      const target = this.volume;
+      if (fadeMs > 0) {
+        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, target), ctx.currentTime + fadeMs / 1000);
+      } else {
+        gain.gain.setValueAtTime(target, ctx.currentTime);
+      }
+
+      // 缓慢起伏：让白噪音听上去像风/火，而不是死板的电流声
+      const lfo = ctx.createOscillator();
+      lfo.type = 'sine';
+      lfo.frequency.setValueAtTime(profile.lfoHz, ctx.currentTime);
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.setValueAtTime(profile.lfoDepth * Math.max(0.0001, target), ctx.currentTime);
+      lfo.connect(lfoGain);
+      lfoGain.connect(gain.gain);
+      lfo.start();
+
+      source.connect(filter);
+      filter.connect(gain);
+      gain.connect(ctx.destination);
+      source.start();
+
+      this.ctx = ctx;
+      this.source = source;
+      this.filter = filter;
+      this.gain = gain;
+      this.lfo = lfo;
+      this.lfoGain = lfoGain;
+    } catch {
+      // 自动播放策略拒绝创建 AudioContext：静默降级为无声
+      this.ctx = null;
+    }
+  }
+
+  /** 只改环境层音量（不影响 BGM） */
+  setVolume(volume: number): void {
+    this.volume = clampVolume(volume);
+    this.applyVolume();
+  }
+
+  stop(fadeMs = 0): void {
+    const wasPlaying = this.playing;
+    this.playing = false;
+    this.kind = null;
+    if (!wasPlaying) {
+      this.teardown(0);
+      return;
+    }
+    this.teardown(normalizeFadeMs(fadeMs, 0));
+  }
+
+  private applyVolume(): void {
+    const ctx = this.ctx;
+    const gain = this.gain;
+    if (!ctx || !gain) return;
+    try {
+      gain.gain.cancelScheduledValues(ctx.currentTime);
+      gain.gain.setValueAtTime(Math.max(0.0001, this.volume), ctx.currentTime);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  private teardown(fadeMs: number): void {
+    if (this.fadeTimer !== null) {
+      clearTimeout(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+    const ctx = this.ctx;
+    const source = this.source;
+    const filter = this.filter;
+    const gain = this.gain;
+    const lfo = this.lfo;
+    const lfoGain = this.lfoGain;
+    this.ctx = null;
+    this.source = null;
+    this.filter = null;
+    this.gain = null;
+    this.lfo = null;
+    this.lfoGain = null;
+    if (!ctx) return;
+
+    const release = () => {
+      try {
+        source?.stop();
+        source?.disconnect();
+        filter?.disconnect();
+        gain?.disconnect();
+        lfo?.stop();
+        lfo?.disconnect();
+        lfoGain?.disconnect();
+      } catch {
+        /* ignore */
+      }
+      void ctx.close().catch(() => {});
+    };
+
+    if (fadeMs > 0 && gain) {
+      try {
+        gain.gain.cancelScheduledValues(ctx.currentTime);
+        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), ctx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + fadeMs / 1000);
+      } catch {
+        /* ignore */
+      }
+      this.fadeTimer = setTimeout(release, fadeMs + 80);
+      return;
+    }
+    release();
+  }
+}
+
+/** 合成白噪音缓冲：2 秒单声道，循环后听不出接缝 */
+function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
+  const seconds = 2;
+  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
+  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
+  return buffer;
+}
+
+export const ambientPlayer = new AmbientController();

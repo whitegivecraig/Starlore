@@ -315,20 +315,20 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 ))}
               </div>
             )}
-            <div className="mt-1.5 flex items-center gap-1.5">
+            {/* 用网格分配列宽：Input 自带 w-full，靠 flex + 固定宽度会在窄屏把行撑出卡片 */}
+            <div className="mt-1.5 grid grid-cols-[minmax(0,1fr)_4.5rem_auto] items-center gap-1.5">
               <Input
                 value={newFlagKey}
                 onChange={(e) => setNewFlagKey(e.target.value)}
                 placeholder="标记名"
                 aria-label="新增世界标记的名称"
-                className="min-w-0 flex-1"
+                className="min-w-0"
               />
               <Input
                 value={newFlagValue}
                 onChange={(e) => setNewFlagValue(e.target.value)}
                 placeholder="值"
                 aria-label="新增世界标记的值"
-                className="w-20 shrink-0"
               />
               <Button
                 size="xs"
@@ -364,7 +364,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                         {items.map((item) => (
                           <span
                             key={item}
-                            className="inline-flex items-center gap-1 rounded-full border border-line bg-raised px-1.5 py-px text-[10px] text-fg-muted"
+                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-raised px-1.5 py-px text-[10px] break-words text-fg-muted"
                           >
                             {item}
                             <button
@@ -384,20 +384,19 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 })}
               </div>
             )}
-            <div className="mt-1.5 flex items-center gap-1.5">
+            <div className="mt-1.5 grid grid-cols-[5rem_minmax(0,1fr)_auto] items-center gap-1.5">
               <Input
                 value={newItemHolder}
                 onChange={(e) => setNewItemHolder(e.target.value)}
                 placeholder="持有者"
                 aria-label="物品持有者（角色 id 或 player）"
-                className="w-24 shrink-0"
               />
               <Input
                 value={newItemName}
                 onChange={(e) => setNewItemName(e.target.value)}
                 placeholder="物品名"
                 aria-label="新增关键物品名称"
-                className="min-w-0 flex-1"
+                className="min-w-0"
               />
               <Button
                 size="xs"

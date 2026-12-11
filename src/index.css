@@ -388,6 +388,9 @@
   padding: 0.625rem 0.875rem;
   line-height: 1.7;
   transition: box-shadow 0.2s ease;
+  /* 窄屏防溢出：长英文串 / URL / 连续标点也要在气泡内换行 */
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .bubble-user {

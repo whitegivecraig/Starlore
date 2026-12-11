@@ -7,6 +7,7 @@ export const ALL_SIDECAR_TASKS: SidecarTaskType[] = [
   'characterGen',
   'mediaDirector',
   'extensionGen',
+  'worldEvolve',
 ];
 
 export const SIDECAR_TASK_LABELS: Record<
@@ -32,6 +33,10 @@ export const SIDECAR_TASK_LABELS: Record<
   extensionGen: {
     label: '扩展面板生成',
     desc: '根据角色与世界观一键生成自定义 HTML/JS 状态栏扩展',
+  },
+  worldEvolve: {
+    label: '世界账本演化',
+    desc: '每轮回复后增量更新地点、时间、天气、在场人物与关键物品',
   },
 };
 

@@ -7,6 +7,7 @@ import type {
 } from '../../types/index.ts';
 import type { ParsedImport, StoryDraft } from '../../utils/importAssets.ts';
 import { uid } from '../../utils/id.ts';
+import type { VariableMap } from '../../utils/macroEngine.ts';
 import { normalizePlotPlan } from '../../utils/plotPlan.ts';
 import {
   applyWorldStatePatch,
@@ -250,8 +251,36 @@ export function switchMessageSwipeInState(
   };
 }
 
-export function dropMessageSwipeInState(
-  prev: PersistedState,
+/**
+ * 取「某条消息之前」的变量基线，用于生成后解析 MVU 增量。
+ *
+ * - 更早的消息里有快照 → 用最近的一份（正常追加生成、重抽中间消息都走这里）；
+ * - 更早没有快照时：若存档最新 variables 恰好就是目标消息自己的旧快照
+ *   （重抽「最早产生变量的那条」），返回 undefined 从零重算，避免好感重复叠加；
+ * - 其余情况（新生成 / 续写 / 导入时带进来的变量）沿用存档最新 variables。
+ */
+export function resolveVariablesBeforeMessage(
+  messages: readonly ChatMessage[],
+  msgId: string,
+  sessionVariables?: VariableMap
+): VariableMap | undefined {
+  const earlier = [...messages].reverse().find((m) => m.id !== msgId && m.variables)?.variables;
+  if (earlier) return { ...earlier };
+  if (!sessionVariables) return undefined;
+  // 目标消息自己的旧快照被同步进了存档：这份值不能当基线，否则增量会重复叠加
+  const targetVars = messages.find((m) => m.id === msgId)?.variables;
+  if (targetVars && sameVariableMap(targetVars, sessionVariables)) return undefined;
+  // 其余情况（新生成 / 续写 / 导入时带进来的变量）沿用存档最新值
+  return { ...sessionVariables };
+}
+
+function sameVariableMap(a: VariableMap, b: VariableMap): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((key) => a[key] === b[key]);
+}
+
+export function dropMessageSwipeInState(  prev: PersistedState,
   sessionId: string,
   messageId: string
 ): PersistedState {
@@ -415,20 +444,23 @@ export function updateSessionVariablesInState(
 /**
  * 更新当前存档的结构化世界状态。
  * - 默认按补丁幂等合并（数组去重、inventory/flags 浅合并）；
- * - `replace` 为 true 时以传入账本整体替换（用于删除字段 / 清空列表）。
+ * - `replace` 为 true 时以传入账本整体替换（用于删除字段 / 清空列表）；
+ * - `replacePresent` 为 true 时只让在场角色列表整体替换（允许角色离场）。
  * 旧存档没有 worldState 时按空账本处理，脏数据先归一化再写入。
  */
 export function updateWorldStateInState(
   prev: PersistedState,
   sessionId: string,
   patch: Partial<WorldLedger>,
-  opts?: { replace?: boolean }
+  opts?: { replace?: boolean; replacePresent?: boolean }
 ): PersistedState {
   const session = prev.sessions.find((s) => s.id === sessionId);
   if (!session) return prev;
   const worldState = opts?.replace
     ? normalizeWorldLedger(patch)
-    : applyWorldStatePatch(normalizeWorldLedger(session.worldState), patch);
+    : applyWorldStatePatch(normalizeWorldLedger(session.worldState), patch, {
+        replacePresent: opts?.replacePresent,
+      });
   return {
     ...prev,
     sessions: prev.sessions.map((s) =>
@@ -448,7 +480,14 @@ export function restorePendingDeleteInState(
         if (s.id !== pending.sessionId) return s;
         const messages = [...s.messages];
         messages.splice(Math.min(pending.index, messages.length), 0, pending.message);
-        return { ...s, messages, updatedAt: Date.now() };
+        // 撤销后把当前变量同步回「最后一条带快照的消息」，否则好感仍停留在删除时的回退值
+        const restoredVars = [...messages].reverse().find((m) => m.variables)?.variables;
+        return {
+          ...s,
+          messages,
+          variables: restoredVars ? { ...restoredVars } : undefined,
+          updatedAt: Date.now(),
+        };
       }),
     };
   }

@@ -1,13 +1,16 @@
 import React, { Suspense, useEffect, useRef, useState } from 'react';
 import {
   Cloud,
+  Copy,
   CornerDownLeft,
   Database,
   Download,
+  ExternalLink,
   FolderCheck,
   FolderOpen,
   ImageOff,
   Loader2,
+  MessageSquare,
   Package,
   RefreshCw,
   ShieldCheck,
@@ -19,6 +22,16 @@ import type { SyncModalMode } from '../SyncModal.tsx';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
 import { useAppStore } from '../../store/useAppStore.ts';
 import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater.ts';
+import {
+  buildDiagnosticsText,
+  buildFeedbackMarkdown,
+  buildIssueTitle,
+  buildIssueUrl,
+  isOnline,
+  suggestFeedbackFileName,
+  type FeedbackKind,
+} from '../../utils/feedback.ts';
+import { copyText } from '../../utils/clipboard.ts';
 import {
   exportStateAsBlob,
   getBrowserPersistenceStatus,
@@ -58,6 +71,7 @@ export const SyncAndAboutPanel: React.FC = () => {
     personas,
     summaries,
     activeSessionId,
+    activeSession,
     apiConfig,
     mediaConfig,
     balance,
@@ -79,8 +93,30 @@ export const SyncAndAboutPanel: React.FC = () => {
   const [opfsInfo, setOpfsInfo] = useState<OpfsVaultInfo | null>(null);
   const [linkedDir, setLinkedDir] = useState<string | null>(null);
   const [lastBackupTs, setLastBackupTs] = useState<number>(() => getLastBackupTs());
+  const [feedbackMsg, setFeedbackMsg] = useState<string | null>(null);
+  const [diagnosticsPreview, setDiagnosticsPreview] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const { enterKeyMode, setEnterKeyMode } = useEnterBehavior();
+
+  /** 外网可用性：GitHub 打不开时自动降级为「复制 / 导出反馈模板」 */
+  const [online, setOnline] = useState<boolean>(() => isOnline());
+  useEffect(() => {
+    const sync = () => setOnline(isOnline());
+    window.addEventListener('online', sync);
+    window.addEventListener('offline', sync);
+    return () => {
+      window.removeEventListener('online', sync);
+      window.removeEventListener('offline', sync);
+    };
+  }, []);
+
+  /** 脱敏诊断文本：只含版本 / 平台 / 协议 / 模型名与开关 */
+  const diagnosticsText = () =>
+    buildDiagnosticsText({
+      apiConfig,
+      stageMode: activeSession?.stageMode,
+      sessionCount: sessions.length,
+    });
 
   const inTauri = isTauriVaultAvailable();
   const canPickDir = !inTauri && supportsDirectoryBackup();
@@ -157,6 +193,59 @@ export const SyncAndAboutPanel: React.FC = () => {
     const res = await importAllData(pendingBackup.json);
     setPendingBackup(null);
     setStatusMsg(res.ok ? '数据导入成功！' : `导入失败：${res.error}`);
+  };
+
+  /** 一键反馈：在线时直接打开 GitHub Issue；离线时改复制完整反馈模板，等有网再贴 */
+  const openFeedbackIssue = async (kind: FeedbackKind) => {
+    if (isOnline()) {
+      window.open(
+        buildIssueUrl({ kind, title: buildIssueTitle(kind) }),
+        '_blank',
+        'noopener,noreferrer'
+      );
+      return;
+    }
+    const markdown = buildFeedbackMarkdown({
+      kind,
+      title: buildIssueTitle(kind),
+      diagnostics: diagnosticsText(),
+    });
+    const ok = await copyText(markdown);
+    setDiagnosticsPreview(ok ? null : markdown);
+    setFeedbackMsg(
+      ok
+        ? '当前没有外网：已复制完整反馈模板，等能上网时直接贴进 GitHub Issue 即可。'
+        : '当前没有外网且浏览器拒绝了复制，请手动选中下面的模板复制。'
+    );
+  };
+
+  /** 离线也能用：把完整反馈模板导出成 .md，事后随邮件/网盘一起带走 */
+  const handleExportFeedback = (kind: FeedbackKind) => {
+    const markdown = buildFeedbackMarkdown({
+      kind,
+      title: buildIssueTitle(kind),
+      diagnostics: diagnosticsText(),
+    });
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = suggestFeedbackFileName(kind);
+    a.click();
+    URL.revokeObjectURL(url);
+    setFeedbackMsg(`已导出反馈文件，可在有网络时作为 Issue 正文粘贴或作为附件上传。`);
+  };
+
+  /** 复制脱敏环境信息：只含版本 / 平台 / 协议 / 模型名与开关，不含密钥、地址与聊天内容 */
+  const handleCopyDiagnostics = async () => {
+    const text = diagnosticsText();
+    const ok = await copyText(text);
+    setDiagnosticsPreview(ok ? null : text);
+    setFeedbackMsg(
+      ok
+        ? '已复制脱敏环境信息，可直接粘贴到 Issue 的「脱敏环境信息」里。'
+        : '浏览器拒绝了自动复制，请手动选中下面的文本复制。'
+    );
   };
 
   const handleCheckUpdate = async () => {
@@ -507,6 +596,61 @@ export const SyncAndAboutPanel: React.FC = () => {
           {checkingUpdate ? '正在检查…' : `检查更新（当前 v${getAppVersion()}）`}
         </Button>
         {updateMsg && <Alert tone="info">{updateMsg}</Alert>}
+      </SectionCard>
+
+      <SectionCard
+        title="反馈与诊断"
+        icon={<MessageSquare className="h-3.5 w-3.5 text-accent" />}
+        aside={<Badge tone="neutral">不采集聊天内容</Badge>}
+        bodyClassName="space-y-2.5"
+      >
+        <p className="text-xs leading-relaxed text-fg-muted">
+          遇到问题或想提建议，可一键跳到 GitHub（标题自动带上版本号与平台）。排错信息只包含版本、平台、协议、模型名与几个开关状态，<strong className="text-fg">不含 API Key、接口地址和任何聊天内容</strong>。
+        </p>
+        {!online && (
+          <Alert tone="warn">
+            当前没有外网：GitHub 打不开也没关系。点「反馈问题 / 提建议」会改为复制完整反馈模板，
+            也可以用「导出反馈文件」存成 .md，等能上网时再贴进 Issue。
+          </Alert>
+        )}
+        <div className="flex flex-wrap gap-2">
+          <Button
+            size="sm"
+            variant="primary"
+            icon={<ExternalLink className="h-3.5 w-3.5" />}
+            onClick={() => void openFeedbackIssue('bug')}
+          >
+            反馈问题
+          </Button>
+          <Button
+            size="sm"
+            icon={<MessageSquare className="h-3.5 w-3.5" />}
+            onClick={() => void openFeedbackIssue('feature')}
+          >
+            提建议
+          </Button>
+          <Button
+            size="sm"
+            icon={<Copy className="h-3.5 w-3.5" />}
+            onClick={() => void handleCopyDiagnostics()}
+          >
+            复制脱敏环境信息
+          </Button>
+          <Button
+            size="sm"
+            icon={<Download className="h-3.5 w-3.5" />}
+            title="导出完整反馈模板（含脱敏环境信息），离线也能用"
+            onClick={() => handleExportFeedback('bug')}
+          >
+            导出反馈文件
+          </Button>
+        </div>
+        {feedbackMsg && <Alert tone="info">{feedbackMsg}</Alert>}
+        {diagnosticsPreview && (
+          <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-inset px-2.5 py-2 text-[11px] leading-relaxed text-fg-muted">
+            {diagnosticsPreview}
+          </pre>
+        )}
       </SectionCard>
 
       {syncModalMode && (
