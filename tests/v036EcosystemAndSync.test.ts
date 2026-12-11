@@ -90,7 +90,9 @@ test('cardImport: extracts V3 emotion assets and group_only_greetings', () => {
   assert.equal(parsed.characters.length, 1);
   const c = parsed.characters[0];
   assert.equal(c.emotionAvatars?.happy, happyUri);
-  assert.equal(c.emotionAvatars?.angry, angryUri);
+  // 外链立绘不再导入：打开卡片就会向卡作者域名发请求，等于白送 IP 与访问时间
+  assert.equal(c.emotionAvatars?.angry, undefined);
+  assert.ok(parsed.warnings.some((w) => w.includes('外链立绘')));
   assert.deepEqual(c.tavernExtensions?.group_only_greetings, ['群聊开场白 A', '群聊开场白 B']);
 });
 

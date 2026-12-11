@@ -3,6 +3,15 @@ import { useAppStore } from '../store/useAppStore.ts';
 import type { ExtensionPermission } from '../types/index.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { hasExtensionPermission } from '../utils/extensionRegistry.ts';
+import {
+  allowCardHosts,
+  buildSandboxCsp,
+  detectExternalRefs,
+  injectSandboxCsp,
+  isCardHostAllowed,
+  subscribeCardConsent,
+} from '../utils/sandboxPolicy.ts';
+import { Button } from './ui/index.ts';
 
 function readHostTheme(): 'light' | 'dark' {
   return typeof document !== 'undefined' &&
@@ -55,6 +64,13 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     const frameId = useId();
     const iframeRef = useRef<HTMLIFrameElement | null>(null);
     const [height, setHeight] = useState(120);
+    // 用户点过「允许加载」后靠这个计数触发重渲染，重新计算域名授权
+    const [, bumpConsent] = useState(0);
+    const external = useMemo(() => detectExternalRefs(html), [html]);
+    const allowExternal =
+      external.hosts.length > 0 && external.hosts.every((host) => isCardHostAllowed(host));
+
+    useEffect(() => subscribeCardConsent(() => bumpConsent((v) => v + 1)), []);
     const {
       activeSession,
       activeCharacter,
@@ -341,17 +357,21 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
 })();
 </script>`;
 
+      const csp = buildSandboxCsp(allowExternal);
+
       if (/<html[\s>]/i.test(html)) {
-        if (/<\/body>/i.test(html)) {
-          return html.replace(/<\/body>/i, `${bridgeScript}</body>`);
+        const withCsp = injectSandboxCsp(html, csp);
+        if (/<\/body>/i.test(withCsp)) {
+          return withCsp.replace(/<\/body>/i, `${bridgeScript}</body>`);
         }
-        return `${html}${bridgeScript}`;
+        return `${withCsp}${bridgeScript}`;
       }
 
       return `<!doctype html>
 <html>
 <head>
 <meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="${csp}" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <style>
   :root {
@@ -376,17 +396,38 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
 </head>
 <body>${html}${bridgeScript}</body>
 </html>`;
-    }, [html, frameId, canReadVars, canWriteVars, canReadSession, canSendDirective]);
+    }, [html, frameId, canReadVars, canWriteVars, canReadSession, canSendDirective, allowExternal]);
 
     return (
-      <iframe
-        ref={iframeRef}
-        title={title}
-        sandbox="allow-scripts"
-        srcDoc={srcDoc}
-        style={{ height: `${height}px` }}
-        className="my-1.5 w-full rounded-xl border border-line/70 bg-transparent"
-      />
+      <div className="my-1.5 space-y-1">
+        {external.count > 0 && !allowExternal && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-fg-muted">
+            <span>
+              这张卡片引用了 {external.count} 处外部资源
+              {external.hosts.length > 0 && `（${external.hosts.slice(0, 3).join('、')}${
+                external.hosts.length > 3 ? ' 等' : ''
+              }）`}
+              ，已默认拦截，避免向第三方暴露你的 IP 与访问时间。
+            </span>
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => allowCardHosts(external.hosts)}
+              className="shrink-0"
+            >
+              允许加载
+            </Button>
+          </div>
+        )}
+        <iframe
+          ref={iframeRef}
+          title={title}
+          sandbox="allow-scripts"
+          srcDoc={srcDoc}
+          style={{ height: `${height}px` }}
+          className="w-full rounded-xl border border-line/70 bg-transparent"
+        />
+      </div>
     );
   }
 );

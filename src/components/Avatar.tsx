@@ -14,6 +14,9 @@ export const AvatarInline: React.FC<{ value: string; className?: string }> = ({
       <img
         src={value}
         alt=""
+        // 外链头像不外带 referer，减少第三方站点拿到的信息
+        referrerPolicy="no-referrer"
+        loading="lazy"
         className={`object-cover rounded-full shrink-0 ${className}`}
       />
     );

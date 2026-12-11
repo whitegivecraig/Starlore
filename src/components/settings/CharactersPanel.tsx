@@ -195,9 +195,9 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
       }
       const parts = [`已导入 ${added} 张角色卡`];
       if (wbCount > 0) parts.push(`连带 ${wbCount} 本世界书`);
-      if (addedRules > 0) parts.push(`${addedRules} 条正文正则`);
+      if (addedRules > 0) parts.push(`${addedRules} 条正文正则（默认未启用，可在「正文规则」里打开）`);
       if (renamed > 0) parts.push(`${renamed} 个重名已自动加后缀`);
-      if (parsed.warnings.length > 0) parts.push(parsed.warnings[0]);
+      if (parsed.warnings.length > 0) parts.push(parsed.warnings.slice(0, 2).join('；'));
       setNotice(parts.join('，'));
     } catch (err) {
       setError(err instanceof Error ? err.message : '导入角色卡失败');

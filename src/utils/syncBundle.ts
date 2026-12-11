@@ -6,6 +6,7 @@ import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { aeadOpen, aeadSeal } from './chacha.ts';
 import { uid } from './id.ts';
+import { inheritApiSecrets, inheritMediaSecrets, stripStateSecrets } from './syncSecrets.ts';
 import type { SyncDelta, SyncManifest } from './syncDelta.ts';
 
 export interface SyncBundle {
@@ -60,11 +61,13 @@ function stripSessionImages(sessions: ChatSession[]): ChatSession[] {
 }
 
 export function buildSyncBundle(state: PersistedState, includeImages = true): SyncBundle {
+  // 同步码可能被贴到群里：先把接口凭据清空，接收端再用本机已有的补回来
+  const stripped = stripStateSecrets(state);
   const normalizedState: PersistedState = includeImages
-    ? state
+    ? stripped
     : {
-        ...state,
-        sessions: stripSessionImages(state.sessions),
+        ...stripped,
+        sessions: stripSessionImages(stripped.sessions),
       };
 
   return {
@@ -313,8 +316,12 @@ export function mergePersistedState(
     activeSessionId: sessions.some((s) => s.id === current.activeSessionId)
       ? current.activeSessionId
       : incoming.activeSessionId || sessions[0].id,
-    apiConfig: keepConfig ? current.apiConfig : incoming.apiConfig,
-    mediaConfig: keepConfig ? current.mediaConfig : incoming.mediaConfig,
+    // 同步包里的凭据已在导出时清空：这里用本机同配置档的密钥补回来，
+    // 既不会把 key 传出去，也不会因为接收别人的包把自己本机的 key 抹掉
+    apiConfig: keepConfig ? current.apiConfig : inheritApiSecrets(incoming.apiConfig, current.apiConfig),
+    mediaConfig: keepConfig
+      ? current.mediaConfig
+      : inheritMediaSecrets(incoming.mediaConfig, current.mediaConfig),
     balance: keepConfig ? current.balance : incoming.balance,
     textRules: keepConfig ? current.textRules : incoming.textRules,
     extensions,

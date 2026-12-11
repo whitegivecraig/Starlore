@@ -319,14 +319,24 @@ const V3_EMOTION_MAP: Record<string, keyof NonNullable<Character['emotionAvatars
   惊讶: 'surprised',
 };
 
-function parseV3Assets(rawAssets: unknown): Character['emotionAvatars'] | undefined {
-  if (!Array.isArray(rawAssets)) return undefined;
+function parseV3Assets(rawAssets: unknown): {
+  sprites?: Character['emotionAvatars'];
+  droppedRemote: number;
+} {
   const sprites: NonNullable<Character['emotionAvatars']> = {};
+  let droppedRemote = 0;
+  if (!Array.isArray(rawAssets)) return { droppedRemote };
   for (const item of rawAssets) {
     const rec = asRecord(item);
     if (!rec) continue;
     const uri = str(rec.uri).trim();
-    if (!uri || (!uri.startsWith('data:') && !/^https?:\/\//i.test(uri))) continue;
+    if (!uri) continue;
+    // 只接受内嵌 data:，外链立绘一律不导入：否则打开卡/切表情就会向卡作者的域名
+    // 发请求，等于把「谁在什么时候用了这张卡」白送出去。需要的话用户可手动填地址。
+    if (!uri.startsWith('data:')) {
+      if (/^https?:\/\//i.test(uri)) droppedRemote += 1;
+      continue;
+    }
     const label = `${str(rec.name)} ${str(rec.type)}`.toLowerCase();
     for (const [token, emotion] of Object.entries(V3_EMOTION_MAP)) {
       if (label.includes(token) && !sprites[emotion]) {
@@ -335,7 +345,10 @@ function parseV3Assets(rawAssets: unknown): Character['emotionAvatars'] | undefi
       }
     }
   }
-  return Object.keys(sprites).length > 0 ? sprites : undefined;
+  return {
+    sprites: Object.keys(sprites).length > 0 ? sprites : undefined,
+    droppedRemote,
+  };
 }
 
 function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseResult {
@@ -358,7 +371,12 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
     groupOnlyGreetings.length > 0
       ? { ...(rawExtBase ?? {}), group_only_greetings: groupOnlyGreetings }
       : rawExtBase;
-  const emotionSprites = parseV3Assets(data.assets);
+  const { sprites: emotionSprites, droppedRemote } = parseV3Assets(data.assets);
+  if (droppedRemote > 0) {
+    warnings.push(
+      `${name}：已忽略 ${droppedRemote} 个外链立绘（外链会在打开卡片时向第三方暴露 IP，需要的话请手动填本地图片）`
+    );
+  }
 
   const importedTextRules: TextRule[] = [];
   if (rawExt && Array.isArray(rawExt.regex_scripts)) {
@@ -375,7 +393,9 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
           replace: str(script.replaceString),
           isRegex: parsedRegex.regex || true,
           flags: 'g',
-          enabled: script.disabled !== true,
+          // 卡里带来的正则默认不启用：这条链能在显示层任意改写正文（包括插入外链卡片），
+          // 由卡作者静默生效太危险，导入后在设置里由用户自己开。
+          enabled: false,
         })
       );
     }
