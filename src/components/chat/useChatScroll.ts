@@ -19,6 +19,7 @@ export const useChatScroll = ({
 }: UseChatScrollOptions) => {
   const scrollRef = useRef<HTMLElement | null>(null);
   const stickToBottom = useRef(true);
+  const scrollRaf = useRef<number | null>(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
 
   const isNearBottom = useCallback(() => {
@@ -35,11 +36,23 @@ export const useChatScroll = ({
     setShowJumpToBottom(false);
   }, []);
 
+  // 用 requestAnimationFrame 合并滚动检测，避免每次原生 scroll 事件都同步读取 scrollHeight 引发重排卡顿
   const handleScroll = useCallback(() => {
-    const near = isNearBottom();
-    stickToBottom.current = near;
-    setShowJumpToBottom((prev) => (prev === !near ? prev : !near));
+    if (scrollRaf.current !== null) return;
+    scrollRaf.current = requestAnimationFrame(() => {
+      scrollRaf.current = null;
+      const near = isNearBottom();
+      stickToBottom.current = near;
+      setShowJumpToBottom((prev) => (prev === !near ? prev : !near));
+    });
   }, [isNearBottom]);
+
+  useEffect(
+    () => () => {
+      if (scrollRaf.current !== null) cancelAnimationFrame(scrollRaf.current);
+    },
+    []
+  );
 
   /** 自己发言 / 重生成后强制跟到底 */
   const pinToBottom = useCallback(() => {

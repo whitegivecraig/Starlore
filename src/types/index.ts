@@ -67,6 +67,8 @@ export interface Character {
   bgmUrl?: string;
   /** 舞台形象联动配置（情绪差分 / VRM 3D / Live2D，按需加载） */
   stageModel?: StageModelConfig;
+  /** 异构多模型导演：为该角色绑定独立的接口配置档 id（缺省走全局当前档位） */
+  apiProfileId?: string;
 }
 
 export interface StageModelConfig {
@@ -123,6 +125,8 @@ export interface WorldbookEntry {
   depth?: number;
   /** @D 插入时的消息角色（默认 system） */
   role?: 'system' | 'user' | 'assistant';
+  /** 结构化世界状态触发条件：全部满足时才允许触发（缺省走原逻辑） */
+  worldConditions?: Array<{ key: string; op: 'eq' | 'neq' | 'includes'; value: string }>;
 }
 
 export interface Worldbook {
@@ -137,6 +141,25 @@ export interface Worldbook {
   chronicle?: string;
   /** 世界观专属背景音乐 URL（可选） */
   bgmUrl?: string;
+}
+
+/**
+ * 结构化世界状态：由模型随剧情增量维护，供上下文组装与「战争迷雾」信息隔离使用。
+ * 全部字段可选，旧存档没有该结构时按空账本处理。
+ */
+export interface WorldLedger {
+  /** 剧情内时间标签，如「黄昏」「第2天 14:30」 */
+  timeLabel?: string;
+  /** 天气 / 环境氛围 */
+  weather?: string;
+  /** 当前所在地点 */
+  location?: string;
+  /** 当前在场角色 id（含剧情自动登场的配角） */
+  presentCharacterIds?: string[];
+  /** 按角色 id 或 "player" 记录持有关键物品 */
+  inventory?: Record<string, string[]>;
+  /** 结构化世界标记：开关、计数、状态等 */
+  flags?: Record<string, string | number | boolean>;
 }
 
 /** 一段剧情的长期摘要：防止长对话丢设定、人设漂移 */
@@ -190,6 +213,13 @@ export interface ChatMessage {
   image?: MessageImage;
   /** MVU 变量快照：记录本条消息生成/处理后的存档变量状态，用于重生成/删消息/分支回滚 */
   variables?: Record<string, string | number>;
+  /**
+   * 战争迷雾：本条消息的知情角色 id 列表。
+   * 缺省或空数组表示全场公开；非空表示只有列表中的角色知道这件事。
+   */
+  visibleToCharacterIds?: string[];
+  /** 导演 2.0：角色发言前的私密内心独白（不注入其他角色上下文） */
+  innerThought?: string;
   /** 离线演示模式下生成的占位回复 */
   isDemo?: boolean;
 }
@@ -241,6 +271,10 @@ export interface ChatSession {
   castIds?: string[];
   /** 玩家规定的大致剧情与玩法（随存档保存、导入导出） */
   plot?: PlotPlan;
+  /** 结构化世界状态（时间 / 天气 / 地点 / 在场角色 / 物品 / 标记） */
+  worldState?: WorldLedger;
+  /** 舞台视图模式：chat 气泡流（默认） / vn 视觉小说双模舞台 */
+  stageMode?: 'chat' | 'vn';
   messages: ChatMessage[];
   /** 当前存档的 MVU 变量表（由最近一条带变量快照的消息同步） */
   variables?: Record<string, string | number>;
@@ -293,8 +327,16 @@ export interface ApiConfig {
   topP?: number;
   /** min_p：相对最高概率的阈值，比 top_p 更适合压制量化模型的长尾（仅本地服务发送） */
   minP?: number;
-  /** 重复惩罚：略大于 1 可减少退化循环，过高会伤害文风（仅本地服务发送） */
+  /** top_k：只从概率最高的 K 个 token 里采样（llama.cpp / LM Studio / vLLM 支持，Ollama 的 /v1 不认） */
+  topK?: number;
+  /** 重复惩罚：略大于 1 可减少退化循环，过高会伤害文风（仅本地服务发送；未填时按「抗复读」档位推导） */
   repetitionPenalty?: number;
+  /** 抗复读强度：按后端映射成各自支持的字段（repeat_penalty / presence_penalty / dry_multiplier 等） */
+  antiRepeat?: 'off' | 'mild' | 'strong';
+  /** 重复惩罚的回看窗口（token 数）：太小只能压住词级重复，压不住整句复读 */
+  repeatWindow?: number;
+  /** 采样后端：auto 按 Base URL 猜；猜错（比如自建在非常规端口）可手动指定 */
+  samplerBackend?: 'auto' | 'llamacpp' | 'lmstudio' | 'ollama' | 'vllm' | 'generic';
   maxTokens: number;
   contextWindow: number;
   /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
@@ -311,6 +353,8 @@ export interface ApiConfig {
   maxSwipes?: number;
   /** 允许剧情随情节自动引入新人物，并自动登记成角色卡 */
   autoCast?: boolean;
+  /** 导演 2.0：回复前先让当前角色思考 1–2 句私密内心独白，作为本次发言的隐藏动机 */
+  innerThought?: boolean;
   /** 空闲一段时间后 / 剧情累积足够长时，自动根据新对话微调角色卡 */
   autoRefineCards?: boolean;
   /** 多久没有操作就算「空闲」，单位分钟（默认 2） */

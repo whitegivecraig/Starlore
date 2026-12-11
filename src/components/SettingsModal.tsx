@@ -255,7 +255,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               })}
             </div>
           )}
-          <div ref={contentScrollRef} className="min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+          <div
+            ref={contentScrollRef}
+            className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4"
+            style={{ contain: 'layout paint', willChange: 'scroll-position' }}
+          >
             <PanelErrorBoundary key={activeTab}>
               <Suspense fallback={<PanelFallback />}>
                 {activeTab === 'characters' && <CharactersPanel onCloseModal={onClose} />}

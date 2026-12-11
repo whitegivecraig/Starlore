@@ -1,0 +1,265 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PRESET_CHARACTERS, PRESET_PERSONAS } from '../src/data/presets.ts';
+import {
+  setMessageVisibilityInState,
+  updateWorldStateInState,
+} from '../src/store/domains/sessionActions.ts';
+import { normalizePersistedState, parsePersistedState } from '../src/store/stateNormalizer.ts';
+import type { ChatMessage, ChatSession, WorldLedger } from '../src/types/index.ts';
+import {
+  applyWorldStatePatch,
+  composeVisibleTo,
+  filterMessagesForSpeaker,
+  normalizeWorldLedger,
+} from '../src/utils/worldState.ts';
+
+function makeSession(worldState?: unknown): ChatSession {
+  const base: ChatSession = {
+    id: 'sess-ledger',
+    title: '账本',
+    characterId: PRESET_CHARACTERS[0].id,
+    personaId: PRESET_PERSONAS[0].id,
+    messages: [],
+    updatedAt: 1,
+  };
+  return worldState === undefined ? base : { ...base, worldState: worldState as WorldLedger };
+}
+
+function makeMessage(
+  id: string,
+  visibleToCharacterIds?: string[],
+  extra: Partial<ChatMessage> = {}
+): ChatMessage {
+  return {
+    id,
+    role: 'assistant',
+    content: id,
+    timestamp: 1,
+    visibleToCharacterIds,
+    ...extra,
+  };
+}
+
+// ── 归一化：脏数据与旧存档不能抛错 ──────────────────────────────────────────
+
+test('世界账本: 缺失或非法输入收敛为空账本', () => {
+  const brokenInputs: unknown[] = [undefined, null, '', '坏数据', 42, true, [], [1, 2], () => 0];
+  for (const raw of brokenInputs) {
+    assert.deepEqual(normalizeWorldLedger(raw), {});
+  }
+});
+
+test('世界账本: 脏字段清洗（去空白、去重、非法值丢弃、原型键过滤）', () => {
+  const dirty = JSON.parse(`{
+    "timeLabel": "  黄昏  ",
+    "weather": 42,
+    "location": "   ",
+    "presentCharacterIds": ["c-a", " c-a ", "", null, "c-b", 7, "c-b"],
+    "inventory": {
+      "player": "断剑",
+      "c-a": ["药水", "药水", ""],
+      "c-b": [],
+      "  ": ["垃圾"],
+      "__proto__": ["污染"]
+    },
+    "flags": {
+      "rain": true,
+      "day": 3,
+      "label": " 夜 ",
+      "bad": { "nested": 1 },
+      "empty": "   "
+    }
+  }`) as unknown;
+
+  const ledger = normalizeWorldLedger(dirty);
+  assert.deepEqual(ledger, {
+    timeLabel: '黄昏',
+    presentCharacterIds: ['c-a', 'c-b', '7'],
+    inventory: { player: ['断剑'], 'c-a': ['药水'] },
+    flags: { rain: true, day: 3, label: '夜' },
+  });
+  // 原型污染键必须被丢弃，且结果对象的原型保持干净
+  assert.equal(Object.getPrototypeOf(ledger.inventory), Object.prototype);
+  assert.equal(Object.getPrototypeOf(ledger.flags), Object.prototype);
+  assert.equal(Object.prototype.hasOwnProperty.call(ledger.inventory ?? {}, '__proto__'), false);
+  // 幂等：归一化结果再过一遍保持不变
+  assert.deepEqual(normalizeWorldLedger(ledger), ledger);
+});
+
+test('存档归一化: 旧存档无 worldState 或 worldState 损坏时收敛为空账本', () => {
+  const legacy = normalizePersistedState({ sessions: [makeSession()] });
+  assert.deepEqual(legacy.sessions[0].worldState, {});
+
+  const brokenValues: unknown[] = ['坏数据', 42, [], null, { timeLabel: 123, inventory: 'x' }];
+  for (const broken of brokenValues) {
+    const state = normalizePersistedState({ sessions: [makeSession(broken)] });
+    assert.deepEqual(state.sessions[0].worldState, {});
+  }
+});
+
+test('存档归一化: 合法 worldState 原样保留（含 JSON 存档解析）', () => {
+  const parsed = parsePersistedState(
+    JSON.stringify({
+      sessions: [
+        makeSession({
+          timeLabel: '第2天 14:30',
+          weather: '暴雨',
+          location: '旧港',
+          presentCharacterIds: ['char-a', 'char-b'],
+          inventory: { player: ['断剑'] },
+          flags: { alarm: true },
+        }),
+      ],
+    })
+  );
+  assert.equal(parsed?.sessions[0].worldState?.timeLabel, '第2天 14:30');
+  assert.equal(parsed?.sessions[0].worldState?.location, '旧港');
+  assert.deepEqual(parsed?.sessions[0].worldState?.presentCharacterIds, ['char-a', 'char-b']);
+});
+
+// ── 战争迷雾：按发言角色隔离知情信息 ────────────────────────────────────────
+
+test('战争迷雾: 角色 A 看不到仅 B 知情的消息，公开消息两人都可见', () => {
+  const messages: ChatMessage[] = [
+    makeMessage('公开-无字段'),
+    makeMessage('公开-空数组', []),
+    makeMessage('仅B知情', ['char-b']),
+    makeMessage('A与B共同知情', ['char-a', 'char-b']),
+    makeMessage('仅A知情', ['char-a']),
+    makeMessage('系统旁白', [], { role: 'system' }),
+  ];
+
+  // 无目标角色（含空白字符串）返回全部
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages).map((m) => m.id),
+    messages.map((m) => m.id)
+  );
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages, '   ').map((m) => m.id),
+    messages.map((m) => m.id)
+  );
+
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages, 'char-a').map((m) => m.id),
+    ['公开-无字段', '公开-空数组', 'A与B共同知情', '仅A知情', '系统旁白']
+  );
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages, 'char-b').map((m) => m.id),
+    ['公开-无字段', '公开-空数组', '仅B知情', 'A与B共同知情', '系统旁白']
+  );
+});
+
+test('战争迷雾: 旁白开关与脏输入', () => {
+  const messages: ChatMessage[] = [
+    makeMessage('公开台词'),
+    makeMessage('系统', [], { role: 'system' }),
+    makeMessage('导演旁白', [], { role: 'user', kind: 'directive' }),
+    makeMessage('仅B', ['char-b']),
+  ];
+
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages, 'char-a', { includeNarration: false }).map((m) => m.id),
+    ['公开台词']
+  );
+  assert.deepEqual(filterMessagesForSpeaker([], 'char-a'), []);
+  assert.deepEqual(
+    filterMessagesForSpeaker(null as unknown as ChatMessage[], 'char-a'),
+    []
+  );
+});
+
+// ── 补丁合并：幂等、去重、浅合并、不改入参 ──────────────────────────────────
+
+test('世界账本补丁: 幂等合并、数组去重、对象浅合并且不改入参', () => {
+  const base: WorldLedger = {
+    timeLabel: '黄昏',
+    location: '旧港',
+    presentCharacterIds: ['char-a', 'char-a', 'char-b'],
+    inventory: { player: ['断剑'], 'char-a': ['药水'] },
+    flags: { rain: true, day: 1 },
+  };
+  const snapshot = structuredClone(base);
+  const patch: Partial<WorldLedger> = {
+    timeLabel: '  深夜 ',
+    presentCharacterIds: ['char-b', 'char-c', 'char-c'],
+    inventory: { 'char-a': ['药水', '火把'], 'char-c': ['地图'] },
+    flags: { day: 2, rain: false },
+  };
+
+  const merged = applyWorldStatePatch(base, patch);
+  assert.deepEqual(merged, {
+    timeLabel: '深夜',
+    location: '旧港',
+    presentCharacterIds: ['char-a', 'char-b', 'char-c'],
+    inventory: { player: ['断剑'], 'char-a': ['药水', '火把'], 'char-c': ['地图'] },
+    flags: { rain: false, day: 2 },
+  });
+  // 幂等：同一补丁重复应用不再产生变化
+  assert.deepEqual(applyWorldStatePatch(merged, patch), merged);
+  // 空补丁不改动原账本
+  assert.deepEqual(applyWorldStatePatch(base, {}), normalizeWorldLedger(base));
+  // 入参不被修改
+  assert.deepEqual(base, snapshot);
+});
+
+// ── 知情角色写入与存档动作 ──────────────────────────────────────────────────
+
+test('知情角色: composeVisibleTo 合并在场角色与发言目标并去重', () => {
+  assert.equal(composeVisibleTo({}), undefined);
+  assert.equal(composeVisibleTo({ presentCharacterIds: ['', '  '] }), undefined);
+  assert.deepEqual(
+    composeVisibleTo({
+      presentCharacterIds: ['char-a', ' char-a ', '', 'char-b'],
+      targetCharacterId: 'char-b',
+    }),
+    ['char-a', 'char-b']
+  );
+  assert.deepEqual(composeVisibleTo({ targetCharacterId: '  char-c ' }), ['char-c']);
+});
+
+test('存档动作: updateWorldStateInState 幂等合并且不串档', () => {
+  const state = normalizePersistedState({
+    sessions: [makeSession(), { ...makeSession(), id: 'sess-other' }],
+  });
+  const patch: Partial<WorldLedger> = {
+    location: '酒馆',
+    presentCharacterIds: ['char-a', 'char-b'],
+    flags: { metBoss: true },
+  };
+  const once = updateWorldStateInState(state, 'sess-ledger', patch);
+  const twice = updateWorldStateInState(once, 'sess-ledger', patch);
+  const session = twice.sessions.find((s) => s.id === 'sess-ledger');
+
+  assert.deepEqual(session?.worldState, {
+    location: '酒馆',
+    presentCharacterIds: ['char-a', 'char-b'],
+    flags: { metBoss: true },
+  });
+  assert.deepEqual(session?.worldState, once.sessions.find((s) => s.id === 'sess-ledger')?.worldState);
+  assert.deepEqual(twice.sessions.find((s) => s.id === 'sess-other')?.worldState, {});
+});
+
+test('存档动作: setMessageVisibilityInState 可设置与清除知情角色', () => {
+  const state = normalizePersistedState({ sessions: [makeSession()] });
+  const withMessage = {
+    ...state,
+    sessions: state.sessions.map((s) => ({
+      ...s,
+      messages: [{ id: 'msg-1', role: 'assistant' as const, content: '私密台词', timestamp: 1 }],
+    })),
+  };
+
+  const visible = setMessageVisibilityInState(withMessage, 'sess-ledger', 'msg-1', [
+    'char-a',
+    ' char-b ',
+    'char-a',
+  ]);
+  assert.deepEqual(
+    visible.sessions[0].messages[0].visibleToCharacterIds,
+    ['char-a', 'char-b']
+  );
+
+  const cleared = setMessageVisibilityInState(visible, 'sess-ledger', 'msg-1', undefined);
+  assert.equal('visibleToCharacterIds' in cleared.sessions[0].messages[0], false);
+});

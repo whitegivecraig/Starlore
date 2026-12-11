@@ -5,12 +5,13 @@ import { ImageStudio } from '../ImageStudio.tsx';
 import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, Field, Input, Select, Textarea } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
-import type { Character, Worldbook } from '../../types/index.ts';
+import type { ApiProfile, Character, Worldbook } from '../../types/index.ts';
 import { EmotionSpritesSection } from './EmotionSpritesSection.tsx';
 
 interface CharacterEditorFormProps {
   editing: Character;
   worldbooks: Worldbook[];
+  apiProfiles?: ApiProfile[];
   busyId: string | null;
   voiceBusy: boolean;
   notice: string | null;
@@ -30,6 +31,7 @@ interface CharacterEditorFormProps {
 export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
   editing,
   worldbooks,
+  apiProfiles,
   busyId,
   voiceBusy,
   notice,
@@ -207,6 +209,25 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
           ))}
         </Select>
       </Field>
+
+      {apiProfiles && apiProfiles.length > 0 && (
+        <Field
+          label="专属接口配置档（导演 2.0）"
+          hint="留空则跟随当前全局接口；绑定后在多人剧场中由该角色发言时自动切换到指定模型与密钥。"
+        >
+          <Select
+            value={editing.apiProfileId || ''}
+            onChange={(e) => onChange({ ...editing, apiProfileId: e.target.value || undefined })}
+          >
+            <option value="">跟随全局当前接口</option>
+            {apiProfiles.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}（{p.config.model || '未填模型'}）
+              </option>
+            ))}
+          </Select>
+        </Field>
+      )}
 
       <Field label="性格与核心设定（支持 {{char}} 与 {{user}}）">
         <Textarea

@@ -6,6 +6,7 @@ import type {
   PlotPlan,
   UserPersona,
   Worldbook,
+  WorldLedger,
 } from '../types/index.ts';
 import {
   applyWorldbookGlobalLoreBudget,
@@ -30,6 +31,7 @@ import {
 } from './promptSections.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
 import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch.ts';
+import { filterMessagesForSpeaker, normalizeWorldLedger } from './worldState.ts';
 
 export { matchWorldbookEntries };
 
@@ -78,6 +80,8 @@ export interface BuiltPromptResult {
   matchedEntries: string[];
   /** 被隔离（属于其他面具）而没进上下文的发言条数 */
   isolatedCount: number;
+  /** 因战争迷雾（仅其他角色知情）而没进上下文的消息条数 */
+  foggedCount: number;
   /** 本场景出现过的说话人名字（含当前面具） */
   speakerNames: string[];
   sceneMode: SceneMode;
@@ -111,6 +115,8 @@ export interface ContextBreakdown {
     tokens: number;
     kept: number;
     omitted: number;
+    /** 被战争迷雾过滤掉的消息条数 */
+    fogged: number;
     /** 预算上限：字符模式是字数，Token 模式是 token；Infinity 表示不限 */
     limit: number;
   };
@@ -147,6 +153,39 @@ const SECTION_LABELS: Record<BuiltinPromptKey, string> = {
   chat_history: '对话历史',
 };
 
+/** 世界状态文本块的字数上限：精简结构，不挤占世界书预算 */
+const WORLD_STATE_MAX_CHARS = 300;
+
+/**
+ * 把结构化世界账本压成一段精简的系统提示。
+ * 只放当前有效字段；超过上限时截断，避免长篇设定挤掉正文预算。
+ */
+function buildWorldStateSection(ledger?: WorldLedger): string {
+  if (!ledger) return '';
+  const lines: string[] = [];
+
+  const timeLabel = ledger.timeLabel?.trim();
+  if (timeLabel) lines.push(`时间：${timeLabel}`);
+  const weather = ledger.weather?.trim();
+  if (weather) lines.push(`天气：${weather}`);
+  const location = ledger.location?.trim();
+  if (location) lines.push(`地点：${location}`);
+
+  const present = (ledger.presentCharacterIds ?? []).map((id) => id.trim()).filter(Boolean);
+  if (present.length > 0) lines.push(`在场角色：${present.join('、')}`);
+
+  const flags = Object.entries(ledger.flags ?? {})
+    .filter(([key, value]) => key.trim() && (typeof value === 'string' ? value.trim() : true))
+    .map(([key, value]) => `${key.trim()}=${String(value)}`);
+  if (flags.length > 0) lines.push(`世界标记：${flags.join('，')}`);
+
+  if (lines.length === 0) return '';
+  const text = `【当前世界状态｜结构化事实，叙述需保持一致】\n${lines.join('\n')}`;
+  return text.length > WORLD_STATE_MAX_CHARS
+    ? `${text.slice(0, WORLD_STATE_MAX_CHARS - 1)}…`
+    : text;
+}
+
 export function buildPromptMessages(params: {
   character: Character;
   persona: UserPersona;
@@ -174,6 +213,10 @@ export function buildPromptMessages(params: {
   precomputedRagHits?: RagSnippet[];
   /** 是否在提示词中注入好感度与情绪追踪引导（默认开启） */
   trackAffection?: boolean;
+  /** 当前这条回复的发言角色 id：设置后按战争迷雾过滤只有其他角色知情的消息 */
+  targetCharacterId?: string;
+  /** 结构化世界状态：用于系统提示注入与世界书条件触发 */
+  worldState?: WorldLedger;
 }): BuiltPromptResult {
   const { character, persona, worldbook, history, apiConfig } = params;
   const cast = params.cast ?? [];
@@ -193,9 +236,17 @@ export function buildPromptMessages(params: {
   /** 实际注入的世界书条目，末尾统计占用时要用 */
   let budgetedEntriesForStats: NonNullable<typeof worldbook>['entries'] = [];
 
-  const validMessages = history.filter(
+  const worldState = params.worldState ? normalizeWorldLedger(params.worldState) : undefined;
+
+  // 战争迷雾：先按当前发言角色过滤，再做原有的 user / assistant 清洗
+  const conversationalMessages = history.filter(
     (m) => m.role === 'user' || m.role === 'assistant'
   );
+  const visibleMessages = params.targetCharacterId
+    ? filterMessagesForSpeaker(conversationalMessages, params.targetCharacterId)
+    : conversationalMessages;
+  const foggedCount = conversationalMessages.length - visibleMessages.length;
+  const validMessages = visibleMessages;
 
   const lastMessage = validMessages[validMessages.length - 1]?.content ?? '';
   const lastUserMessage =
@@ -247,7 +298,7 @@ export function buildPromptMessages(params: {
   const historyMessages: OpenAIMessage[] = [];
   if (openingMsg) {
     const rawOpening = openingMsg.rawContent ?? character.firstMessage;
-    const openingName = resolveOpeningName(history, userName, mode);
+    const openingName = resolveOpeningName(validMessages, userName, mode);
     historyMessages.push({
       role: 'assistant',
       content: rawOpening
@@ -312,6 +363,7 @@ export function buildPromptMessages(params: {
       fullText: texts.join('\n'),
       recent: texts,
       seed: validMessages[validMessages.length - 1]?.id ?? '',
+      worldState,
     }).entries;
 
     const budgeted = useTokenBudget
@@ -436,6 +488,10 @@ export function buildPromptMessages(params: {
     }),
     chat_history: [],
   };
+
+  // 结构化世界状态：作为场景事实注入系统提示，独立统计，不占用世界书预算
+  const worldStateSection = buildWorldStateSection(worldState);
+  if (worldStateSection) sections.scene_rules.push(worldStateSection);
 
   if (apiConfig.systemDirective.trim()) {
     sections.system_directive.push(rp(apiConfig.systemDirective.trim()));
@@ -622,6 +678,7 @@ export function buildPromptMessages(params: {
       tokens: historyTokens,
       kept: finalHistory.length,
       omitted: omittedCount,
+      fogged: foggedCount,
       limit: historyLimit,
     },
     worldbook: {
@@ -642,6 +699,7 @@ export function buildPromptMessages(params: {
     messages,
     matchedEntries,
     isolatedCount,
+    foggedCount,
     speakerNames,
     sceneMode: mode,
     omittedCount,

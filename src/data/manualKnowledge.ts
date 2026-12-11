@@ -147,16 +147,32 @@ export const MANUAL_SLICES: ManualSlice[] = [
   },
   {
     id: 'local-only-params',
-    title: '排错：改了 minP / 重复惩罚 / 关闭思考 但云端接口没反应',
+    title: '排错：改了抗复读 / minP / 关闭思考 但云端接口没反应',
     category: '排错',
-    keywords: 'minp 重复惩罚 repetition_penalty 关闭思考 disableThinking 云端 无效 没反应 不生效 本地',
+    keywords: 'minp 重复惩罚 抗复读 repetition_penalty repeat_penalty 关闭思考 disableThinking 云端 无效 没反应 不生效 本地',
     content:
-      'minP、重复惩罚（repetition_penalty）与「关闭思考」（disableThinking）这三项只对本地服务' +
-      '（LM Studio / Ollama 等 llama.cpp 系）发送，避免云端接口收到不兼容字段而报错。' +
-      '如果你在用云端接口，改它们对结果没有任何影响——这不是 bug。' +
-      '云端想调发散度请用温度与 topP。',
+      'minP（min_p）、抗复读（重复惩罚）与「关闭思考」（disableThinking）属于本地推理生态，' +
+      '只对本地/局域网服务发送，云端接口收到不认识的字段可能直接 400，所以一律不发——' +
+      '用云端接口时改它们没有任何效果，这不是 bug。云端想调发散度请用温度与 topP。' +
+      '本地也要注意后端差异：llama.cpp / LM Studio 认 repeat_penalty，vLLM / TGI 认 repetition_penalty，' +
+      'Ollama 的 /v1 只认 presence/frequency 两个惩罚字段。应用会自动按端口识别后端，' +
+      '识别错了可以在「设置 → 接口 → 采样后端」手动指定；面板上会直接显示当前发的是哪些字段。',
     tab: 'api',
     anchor: 'api-advanced',
+  },
+  {
+    id: 'repetition-loop',
+    title: '排错：角色开始复读、车轱辘话、整段抄上一轮',
+    category: '排错',
+    keywords: '复读 重复 车轱辘 循环 一直说同一句 重复上一句 卡住 repeat dry',
+    content:
+      '小模型（4B 一类）在长上下文里会自我强化：上文全是自己写过的句子，下一轮就照着抄。三个可调的地方：' +
+      '①「设置 → 接口 → 抗复读强度」选「温和」或「强」，会按后端分别发 repeat_penalty、回看窗口、presence/frequency，' +
+      'llama.cpp 还会发 DRY 采样器（专门惩罚连续重复的 token 序列）；' +
+      '②「采样后端」确认识别对不对——字段名发错了会被静默忽略，看起来调了其实没生效。' +
+      '另外两条不是参数能解决的：删掉已经复读的那几条回复（留着会被继续当范文喂回去），以及检查角色卡的「对话示例」是否本身就带这套句式。',
+    tab: 'api',
+    anchor: 'api-generation',
   },
   {
     id: 'stream-timeout',

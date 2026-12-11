@@ -1,4 +1,4 @@
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowDown } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import {
@@ -13,9 +13,9 @@ import { stripPlotProgress } from '../utils/plotPlan.ts';
 import { stripStreamingVariableTags } from '../utils/macroEngine.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { applyTextRules } from '../utils/regexRules.ts';
-import { bgmPlayer } from '../utils/bgmPlayer.ts';
+import { bgmPlayer, resolveSceneBgmUrl } from '../utils/bgmPlayer.ts';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
-import { resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat.ts';
 import { copyText } from '../utils/clipboard.ts';
@@ -30,11 +30,17 @@ import { ImageJobDock } from './ImageJobDock.tsx';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
 import { lazyWithRetry } from '../utils/lazyRetry.ts';
 
+// 按消息对象引用缓存清洗后的展示文本：未变化的历史消息在打字/流式时 O(1) 命中，不重复跑正则
+const msgDisplayCache = new WeakMap<ChatMessage, { key: string; text: string }>();
+
 const ImageStudio = lazyWithRetry(() =>
   import('./ImageStudio.tsx').then((m) => ({ default: m.ImageStudio }))
 );
 const StageDock = lazyWithRetry(() =>
   import('./StageDock.tsx').then((m) => ({ default: m.StageDock }))
+);
+const StageVnView = lazyWithRetry(() =>
+  import('./StageVnView.tsx').then((m) => ({ default: m.StageVnView }))
 );
 const StoryGraphModal = lazyWithRetry(() =>
   import('./StoryGraphModal.tsx').then((m) => ({ default: m.StoryGraphModal }))
@@ -74,6 +80,7 @@ import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
+import { composeVisibleTo } from '../utils/worldState.ts';
 import {
   BACKDROP_CHANGE_EVENT,
   readBackdropConfig,
@@ -113,6 +120,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     switchMessageSwipe,
     deleteMessage,
     setMessageImage,
+    setMessageVisibility,
     branchSessionFromMessage,
     updateSessionMeta,
     balance,
@@ -216,10 +224,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return activeCharacter;
   }, [lastAssistantMsg, activeSessionCast, activeCharacter]);
 
-  const activeBgmUrl = activeCharacter.bgmUrl || activeWorldbook?.bgmUrl;
+  const activeBgmUrl =
+    resolveSceneBgmUrl(
+      activeSession.worldState,
+      activeCharacter,
+      activeWorldbook,
+      mainAffection.mood
+    ) || undefined;
   useEffect(() => {
     if (bgmOn) {
-      bgmPlayer.start(activeBgmUrl);
+      void bgmPlayer.crossfade(activeBgmUrl);
     }
   }, [bgmOn, activeBgmUrl]);
 
@@ -340,11 +354,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => window.removeEventListener(TOGGLE_VIEW_EVENT, onToggleView);
   }, [theater]);
 
-  // 边打字边预览会激活哪些世界书条目，不用等生成完才知道
-  const liveEntries = useMemo(() => {
-    const recent = activeSession.messages.slice(-6).map((m) => m.content).join('\n');
-    return matchWorldbookEntries(activeWorldbook, `${recent}\n${input}`);
-  }, [activeSession.messages, activeWorldbook, input]);
+  // 边打字边预览会激活哪些世界书条目：用 useDeferredValue 延迟低优先级匹配，避免大世界书卡顿打字与流式渲染
+  const recentForLive = activeSession.messages.slice(-6).map((m) => m.content).join('\n');
+  const deferredLiveText = useDeferredValue(`${recentForLive}\n${input}`);
+  const liveEntries = useMemo(
+    () => matchWorldbookEntries(activeWorldbook, deferredLiveText),
+    [activeWorldbook, deferredLiveText]
+  );
 
   const locationStatus = useMemo(
     () =>
@@ -431,6 +447,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     void speak({ id: msg.id, text, profile });
   };
 
+  /** 私密 ↔ 公开：私密消息直接放开；公开消息收敛到在场角色（含发言人） */
+  const toggleMessageVisibility = (msg: ChatMessage) => {
+    if (msg.visibleToCharacterIds && msg.visibleToCharacterIds.length > 0) {
+      setMessageVisibility(activeSession.id, msg.id, undefined);
+      return;
+    }
+    setMessageVisibility(
+      activeSession.id,
+      msg.id,
+      composeVisibleTo({
+        presentCharacterIds: activeSession.worldState?.presentCharacterIds,
+        targetCharacterId: msg.speakerId || activeCharacter.id,
+      })
+    );
+  };
+
   const actionsRef = useRef({
     saveEdit,
     openImageStudio,
@@ -442,6 +474,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
     branchSessionFromMessage,
     deleteMessage,
     sessionId: activeSession.id,
+    toggleMessageVisibility,
   });
   useEffect(() => {
     actionsRef.current = {
@@ -455,6 +488,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       branchSessionFromMessage,
       deleteMessage,
       sessionId: activeSession.id,
+      toggleMessageVisibility,
     };
   });
 
@@ -491,6 +525,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     []
   );
   const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api'), [onOpenSettings]);
+  const onToggleVisibilityStable = useCallback(
+    (msg: ChatMessage) => actionsRef.current.toggleMessageVisibility(msg),
+    []
+  );
 
   const sceneMode = resolveSceneMode(activeSession);
   const openingId =
@@ -512,17 +550,25 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const multiSpeaker = sceneMode === 'multi' && speakerNames.length > 1;
 
   // 只有「单线隔离」模式才会把其他面具的发言挡在上下文外
-  const isIsolated = (m: ChatMessage) =>
-    sceneMode === 'solo' &&
-    m.kind !== 'directive' &&
-    m.id !== openingId &&
-    !!m.personaId &&
-    m.personaId !== activePersona.id;
-  const isolatedMessages = activeSession.messages.filter(isIsolated);
-  const isolatedCount = isolatedMessages.length;
-  const isolatedNames = Array.from(
-    new Set(isolatedMessages.map((m) => m.personaName).filter(Boolean) as string[])
+  const isIsolated = useCallback(
+    (m: ChatMessage) =>
+      sceneMode === 'solo' &&
+      m.kind !== 'directive' &&
+      m.id !== openingId &&
+      !!m.personaId &&
+      m.personaId !== activePersona.id,
+    [sceneMode, openingId, activePersona.id]
   );
+  const { isolatedCount, isolatedNames } = useMemo(() => {
+    if (sceneMode !== 'solo') return { isolatedCount: 0, isolatedNames: [] as string[] };
+    const list = activeSession.messages.filter(isIsolated);
+    return {
+      isolatedCount: list.length,
+      isolatedNames: Array.from(
+        new Set(list.map((m) => m.personaName).filter(Boolean) as string[])
+      ),
+    };
+  }, [sceneMode, activeSession.messages, isIsolated]);
   const openingName = resolveOpeningName(activeSession.messages, activePersona.name, sceneMode);
 
   // 顶栏余额速览：只显示与当前接口匹配、且不是本地服务的查询结果
@@ -542,7 +588,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return msg.speakerName ? 'cast' : 'ai';
   };
 
+  const displayRuleKey = useMemo(
+    () =>
+      `${openingId ?? ''}|${activeCharacter.name}|${openingName}|${textRules
+        .map((r) => `${r.id}:${r.enabled}:${r.find}:${r.replace}:${r.isRegex}`)
+        .join(';')}`,
+    [openingId, activeCharacter.name, openingName, textRules]
+  );
+
   const displayOf = (msg: ChatMessage) => {
+    const cached = msgDisplayCache.get(msg);
+    if (cached && cached.key === displayRuleKey) return cached.text;
     // 开场白按当前面具重新渲染，保证界面与发给模型的称呼一致
     const raw =
       msg.id === openingId && msg.rawContent
@@ -554,7 +610,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
         ? raw
         : stripStreamingVariableTags(stripPlotProgress(stripNpcMarkers(raw)));
     // 正文替换规则只影响显示，不改存档原文
-    return textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
+    const result = textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
+    msgDisplayCache.set(msg, { key: displayRuleKey, text: result });
+    return result;
   };
 
   const pendingChecks = useMemo(() => {
@@ -591,6 +649,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             style={{
               filter: backdrop.blurPx > 0 ? `blur(${backdrop.blurPx}px)` : undefined,
               transform: backdrop.blurPx > 0 ? 'scale(1.03)' : undefined,
+              willChange: backdrop.blurPx > 0 ? 'transform, filter' : undefined,
             }}
           />
           <div
@@ -655,9 +714,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
         omittedCount={gen.omittedCount}
         contextWindow={apiConfig.contextWindow}
         liveEntriesCount={liveEntries.length}
+        worldState={activeSession.worldState}
         stageEnabled={stageCharacter.stageModel?.type !== 'none'}
         stageOpen={stageOpen}
         onToggleStage={() => setStageOpen((v) => !v)}
+        vnMode={activeSession.stageMode === 'vn'}
+        onToggleVnMode={() =>
+          updateSessionMeta(activeSession.id, {
+            stageMode: activeSession.stageMode === 'vn' ? 'chat' : 'vn',
+          })
+        }
         locationCardOpen={locationCardOpen}
         onToggleLocationCard={() => toggleLocationCard()}
         onOpenArchive={() => setSceneStatusOpen(true)}
@@ -685,6 +751,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
+      {activeSession.stageMode === 'vn' && (
+        <Suspense fallback={null}>
+          <StageVnView
+            presentCharacters={(() => {
+              const allCast = [activeCharacter, ...activeSessionCast];
+              const presentIds = activeSession.worldState?.presentCharacterIds;
+              if (presentIds && presentIds.length > 0) {
+                const matched = presentIds
+                  .map((id) => allCast.find((c) => c.id === id))
+                  .filter((c): c is NonNullable<typeof c> => Boolean(c));
+                if (matched.length > 0) return matched;
+              }
+              return allCast;
+            })()}
+            activeSpeakerId={stageCharacter.id}
+            currentEmotion={detectEmotion(lastAssistantText, mainAffection.mood)}
+            latestMessage={
+              lastAssistantMsg ?? activeSession.messages[activeSession.messages.length - 1] ?? null
+            }
+            onSwitchToChat={() => updateSessionMeta(activeSession.id, { stageMode: 'chat' })}
+          />
+        </Suspense>
+      )}
+
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
       )}
@@ -702,7 +792,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ref={scrollRef}
           onScroll={handleScroll}
           aria-label="对话消息"
-          className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+          className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5"
+          style={{ contain: 'layout paint', willChange: 'scroll-position' }}
         >
           <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
           {(activeSession.messages.length > visibleLimit || (visibleLimit > 50 && activeSession.messages.length > 50)) && (
@@ -793,6 +884,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
                   onSwitchSwipe={onSwitchSwipeStable}
                   onBranch={onBranchStable}
                   onDelete={onDeleteStable}
+                  onToggleVisibility={onToggleVisibilityStable}
                   onOpenApiSettings={onOpenApiSettingsStable}
                 />
               );
@@ -971,6 +1063,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onStop={gen.stop}
         directiveMode={directiveMode}
         onToggleDirective={() => setDirectiveMode((v) => !v)}
+        privateMode={gen.privateMode}
+        onTogglePrivate={() => gen.setPrivateMode(!gen.privateMode)}
         diceTrayOpen={diceTrayOpen}
         onToggleDiceTray={() => setDiceTrayOpen((v) => !v)}
         personas={personas}

@@ -1,11 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Brain,
   Check,
   ChevronLeft,
   ChevronRight,
   Copy,
   Edit3,
+  Eye,
+  EyeOff,
   GitBranch,
   ImagePlus,
   Loader2,
@@ -63,6 +66,8 @@ interface MessageItemProps {
   onSwitchSwipe: (messageId: string, delta: number) => void;
   onBranch: (messageId: string) => void;
   onDelete: (messageId: string) => void;
+  /** 切换本条消息的知情范围：私密 ↔ 全场公开 */
+  onToggleVisibility?: (msg: ChatMessage) => void;
   onOpenApiSettings?: () => void;
 }
 
@@ -111,10 +116,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   onSwitchSwipe,
   onBranch,
   onDelete,
+  onToggleVisibility,
   onOpenApiSettings,
 }) => {
   const isUser = msg.role === 'user';
   const hasImage = !isUser && !!msg.image;
+  const visibleTo = msg.visibleToCharacterIds ?? [];
+  const isPrivate = visibleTo.length > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
 
   useEffect(() => {
@@ -137,6 +145,17 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         <span className="text-[11px] font-medium text-fg-muted">{speakerLabel}</span>
         {variant === 'cast' && <Badge tone="cast">AI 扮演</Badge>}
         {variant === 'directive' && <Badge tone="success">旁白指令</Badge>}
+        {isPrivate && onToggleVisibility && (
+          <button
+            type="button"
+            onClick={() => onToggleVisibility(msg)}
+            title="这条消息仅部分角色知情，点击改为全场公开"
+            aria-label={`私密消息，仅 ${visibleTo.length} 个角色知情，点击改为全场公开`}
+            className="cursor-pointer transition-opacity hover:opacity-80"
+          >
+            <Badge tone="cast">私密 · 仅 {visibleTo.length} 人可见</Badge>
+          </button>
+        )}
         {isolated && <Badge tone="neutral">已隔离</Badge>}
         <span className="text-[10px] text-fg-subtle tabular-nums">{formatTime(msg.timestamp)}</span>
       </div>
@@ -206,6 +225,19 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           </>
         )}
       </div>
+
+      {/* 导演 2.0：私密内心独白，默认折叠，不与正文抢注意力 */}
+      {!isUser && !isPending && msg.innerThought && (
+        <details className="mt-1 w-full px-1 text-[11px]">
+          <summary className="inline-flex cursor-pointer select-none items-center gap-1 text-fg-subtle transition-colors hover:text-fg-muted">
+            <Brain className="h-3 w-3" />
+            内心独白
+          </summary>
+          <p className="mt-1 whitespace-pre-wrap rounded-[var(--radius-control)] border border-line/60 bg-inset/70 px-2.5 py-1.5 italic leading-relaxed text-fg-muted">
+            {msg.innerThought}
+          </p>
+        </details>
+      )}
 
       {/* 被长度上限截断：就地续写 */}
       {truncated && (
@@ -313,6 +345,17 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 <ImagePlus className="h-3.5 w-3.5" />
               </IconButton>
             </>
+          )}
+
+          {onToggleVisibility && (
+            <IconButton
+              size="icon-sm"
+              label={isPrivate ? '改为全场公开' : '仅对在场角色可见'}
+              onClick={() => onToggleVisibility(msg)}
+              className={isPrivate ? 'text-cast-fg' : undefined}
+            >
+              {isPrivate ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+            </IconButton>
           )}
 
           <IconButton size="icon-sm" label="编辑消息" onClick={() => onStartEdit(msg, displayContent)}>

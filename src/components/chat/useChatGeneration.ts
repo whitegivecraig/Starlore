@@ -8,6 +8,7 @@ import {
 import {
   formatApiError,
   isLocalBaseUrl,
+  requestChatCompletion,
   resolveLocalModel,
   streamChatCompletion,
   streamDemoReply,
@@ -21,6 +22,12 @@ import {
   worldMemoryText,
 } from '../../utils/sessionMemory.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
+import {
+  buildInnerThoughtPrompt,
+  parseInnerThought,
+  resolveCharacterApiConfig,
+} from '../../utils/directorEngine.ts';
+import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
   inferSpeakerFromBody,
   parseSpeakerMarker,
@@ -37,6 +44,7 @@ import {
   resolveTheaterTurnPlan,
 } from './generationHelpers.ts';
 import type { SpeechProfile } from '../../hooks/useSpeech.ts';
+import { TURN_END_EVENT, type TurnEndDetail } from '../../utils/workbenchEvents.ts';
 import { AUTO_REPLY, type GenerationAttempt } from './types.ts';
 
 type Speak = (params: {
@@ -109,6 +117,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const setReplyAsId = (id: string) => {
     setReplyAsBySession((prev) => ({ ...prev, [activeSession.id]: id }));
   };
+  /** 下一条发言仅对在场角色可见（按存档记，默认关闭 = 全场公开） */
+  const [privateBySession, setPrivateBySession] = useState<Record<string, boolean>>({});
+  const privateMode = privateBySession[activeSession.id] ?? false;
+  const setPrivateMode = (on: boolean) => {
+    setPrivateBySession((prev) => ({ ...prev, [activeSession.id]: on }));
+  };
   /** 上一次请求的结束原因，length 说明被 max_tokens 截断，可以「继续」 */
   const [finishReasons, setFinishReasons] = useState<Record<string, string>>({});
   /** 上下文省略条数按存档记，切存档不会串味 */
@@ -148,6 +162,18 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const mainResponder = buildMainResponder(activeCharacter);
   const autoResponder = buildAutoResponder(responderCtx);
   const responder: Responder = resolveResponderById(replyAsId, responderCtx);
+
+  /**
+   * 新消息的知情角色：solo 单线隔离或手动勾选「私密」时才写入，
+   * 其余情况返回 undefined（全场公开，零打扰）。
+   */
+  const visibilityFor = (targetCharacterId?: string): string[] | undefined => {
+    if (!privateMode && resolveSceneMode(activeSession) !== 'solo') return undefined;
+    return composeVisibleTo({
+      presentCharacterIds: activeSession.worldState?.presentCharacterIds,
+      targetCharacterId: targetCharacterId ?? activeCharacter.id,
+    });
+  };
 
   /** 从已有消息还原发言人，供「重新生成 / 继续写 / 重试」沿用 */
   const responderFromMessage = (msg: ChatMessage): Responder =>
@@ -335,6 +361,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       });
     }
 
+    const requestResponder = opts?.responder ?? mainResponder;
+    // auto 模式由模型自行决定发言人，无法提前做战争迷雾隔离
+    const targetCharacterId =
+      requestResponder.kind === 'auto' ? undefined : requestResponder.id;
+    const targetCharObj =
+      requestResponder.kind === 'main'
+        ? activeCharacter
+        : requestResponder.kind === 'cast'
+          ? activeSessionCast.find((c) => c.id === requestResponder.id)
+          : undefined;
+    const effectiveApiConfig = resolveCharacterApiConfig(
+      targetCharObj,
+      apiConfig,
+      apiConfig.profiles
+    );
+
     const {
       messages,
       matchedEntries: hits,
@@ -356,6 +398,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       variables: activeSession.variables,
       precomputedRagHits,
       trackAffection: activeSession.trackAffection,
+      targetCharacterId,
+      worldState: activeSession.worldState,
     });
     setOmittedBySession((prev) =>
       prev[activeSession.id] === omitted ? prev : { ...prev, [activeSession.id]: omitted }
@@ -363,6 +407,46 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     // 续写需要一个 user 轮次来"推"模型继续，这一条只进 prompt、不入存档
     if (opts?.extraUserTurn) {
       messages.push({ role: 'user', content: opts.extraUserTurn });
+    }
+
+    // 导演 2.0 第一段：发言前先让角色悄悄说明动机，只作为本次生成的隐藏上下文，不落库到别处。
+    // 失败、超时或被中止都直接跳过——独白只是锦上添花，不能拖累正文。
+    let innerThought = '';
+    if (
+      apiConfig.innerThought === true &&
+      !demoMode &&
+      !opts?.prefix &&
+      targetCharObj &&
+      !controller.signal.aborted
+    ) {
+      try {
+        const raw = await requestChatCompletion({
+          apiConfig: effectiveApiConfig,
+          messages: [
+            {
+              role: 'user',
+              content: buildInnerThoughtPrompt(
+                targetCharObj,
+                historyForPrompt,
+                activeSession.worldState
+              ),
+            },
+          ],
+          signal: controller.signal,
+          maxTokens: 160,
+          temperature: Math.min(1.1, Math.max(0.5, (effectiveApiConfig.temperature ?? 0.75) + 0.1)),
+        });
+        innerThought = parseInnerThought(raw);
+      } catch {
+        innerThought = '';
+      }
+      if (innerThought) {
+        // 第二段：把私密动机喂给本次发言，但不写进存档，也不会进入其他角色的上下文
+        messages.push({
+          role: 'system',
+          content: `【${targetCharObj.name} 此刻的私密内心独白 · 只有你自己知道，不要复述给任何人】${innerThought}`,
+        });
+      }
     }
 
     try {
@@ -388,40 +472,68 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           },
         });
       } else {
-        finalContent = await streamChatCompletion({
-          apiConfig,
-          messages,
-          signal: controller.signal,
-          onToken: (partial) => {
-            if (!gotFirstToken) {
-              gotFirstToken = true;
-              stopWaitTimer();
-            }
-            setThinkingChars(0);
-            // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
-            const shown = stripSpeakerMarker(partial, false);
-            // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
-            const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
-            const picked = shown.name ? resolveResponderByName(shown.name) : null;
-            // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
-            const piece = dedupeContinuation(prefix, shownBody);
-            updateMessageContent(
-              activeSession.id,
-              targetAssistantMsgId,
-              prefix + piece,
-              false,
-              picked && picked.kind !== 'main'
-                ? { speakerId: picked.id, speakerName: picked.name }
-                : undefined
-            );
-          },
-          onReasoning: (full) => {
-            setThinkingChars(full.length);
-          },
-          onFinishReason: (reason) => {
-            setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason }));
-          },
-        });
+        // 48ms 节流合并流式分片：避免高吐字率模型每秒触发 100+ 次全量 store 重绘导致浏览器卡顿
+        let pendingFrame: {
+          text: string;
+          speaker?: { speakerId: string; speakerName: string };
+        } | null = null;
+        let flushTimer: number | null = null;
+        const flushStreamFrame = () => {
+          if (flushTimer !== null) {
+            window.clearTimeout(flushTimer);
+            flushTimer = null;
+          }
+          if (!pendingFrame) return;
+          const frame = pendingFrame;
+          pendingFrame = null;
+          updateMessageContent(
+            activeSession.id,
+            targetAssistantMsgId,
+            frame.text,
+            false,
+            frame.speaker
+          );
+        };
+
+        try {
+          finalContent = await streamChatCompletion({
+            apiConfig: effectiveApiConfig,
+            messages,
+            signal: controller.signal,
+            onToken: (partial) => {
+              if (!gotFirstToken) {
+                gotFirstToken = true;
+                stopWaitTimer();
+              }
+              setThinkingChars(0);
+              // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
+              const shown = stripSpeakerMarker(partial, false);
+              // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
+              const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
+              const picked = shown.name ? resolveResponderByName(shown.name) : null;
+              // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
+              const piece = dedupeContinuation(prefix, shownBody);
+              pendingFrame = {
+                text: prefix + piece,
+                speaker:
+                  picked && picked.kind !== 'main'
+                    ? { speakerId: picked.id, speakerName: picked.name }
+                    : undefined,
+              };
+              if (flushTimer === null) {
+                flushTimer = window.setTimeout(flushStreamFrame, 48);
+              }
+            },
+            onReasoning: (full) => {
+              setThinkingChars(full.length);
+            },
+            onFinishReason: (reason) => {
+              setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason }));
+            },
+          });
+        } finally {
+          flushStreamFrame();
+        }
       }
 
       if (finalContent) {
@@ -435,6 +547,22 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           prefix,
           autoCandidates
         );
+        // 第一段生成的私密独白挂到这条回复上，气泡里可折叠查看；失败时保持不写入
+        if (innerThought) {
+          updateMessageContent(activeSession.id, targetAssistantMsgId, cleanText, false, {
+            innerThought,
+          });
+        }
+        // 一轮回复真正落库后广播，供沙盒卡片 window.Starlore.onTurnEnd 回调
+        if (typeof window !== 'undefined') {
+          const turn: TurnEndDetail = {
+            sessionId: activeSession.id,
+            messageId: targetAssistantMsgId,
+            speakerName: opts?.responder?.name ?? targetCharObj?.name ?? activeCharacter.name,
+            content: cleanText,
+          };
+          window.dispatchEvent(new CustomEvent<TurnEndDetail>(TURN_END_EVENT, { detail: turn }));
+        }
         // 自动朗读：续写时不再从头念一遍，只念新生成的整条回复
         if (cleanText && mediaConfig.voice.autoRead && !opts?.prefix && !controller.signal.aborted) {
           const responderOpt = opts?.responder;
@@ -454,7 +582,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       if ((err as Error)?.name === 'AbortError') {
         // 用户主动中断，不用报错
       } else {
-        setErrorMsg({ ...formatApiError(err, apiConfig), sessionId: activeSession.id });
+        setErrorMsg({ ...formatApiError(err, effectiveApiConfig), sessionId: activeSession.id });
       }
       return false;
     } finally {
@@ -487,18 +615,24 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       return false;
     }
 
+    const responderTargetId =
+      responder.kind === 'auto' ? activeCharacter.id : responder.id;
+    const visibleTo = visibilityFor(responderTargetId);
+
     const userMsg = appendMessage(activeSession.id, {
       role: 'user',
       kind: directive ? 'directive' : undefined,
       content: trimmed,
       personaId: activePersona.id,
       personaName: activePersona.name,
+      ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
     });
 
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
       ...(demoMode ? { isDemo: true } : {}),
+      ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
       // auto 模式下发言人由模型标记决定，占位阶段不能预设成「AI 判断」
       speakerId:
         responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.id,
@@ -539,10 +673,14 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       ctx: responderCtx,
     });
 
+    const theaterResponderTargetId =
+      targetResponder.kind === 'auto' ? activeCharacter.id : targetResponder.id;
+    const theaterVisibleTo = visibilityFor(theaterResponderTargetId);
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
       ...(demoMode ? { isDemo: true } : {}),
+      ...(theaterVisibleTo ? { visibleToCharacterIds: theaterVisibleTo } : {}),
       speakerId:
         targetResponder.kind === 'main' || targetResponder.kind === 'auto'
           ? undefined
@@ -634,9 +772,13 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       });
       return;
     }
+    const retryVisibleTo = visibilityFor(
+      resp.kind === 'auto' ? activeCharacter.id : resp.id
+    );
     const placeholder = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
+      ...(retryVisibleTo ? { visibleToCharacterIds: retryVisibleTo } : {}),
       speakerId: resp.kind === 'main' || resp.kind === 'auto' ? undefined : resp.id,
       speakerName: resp.kind === 'main' || resp.kind === 'auto' ? undefined : resp.name,
     });
@@ -680,6 +822,9 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     replyAsId,
     setReplyAsId,
     responder,
+    /** 下一条发言是否仅对在场角色可见 */
+    privateMode,
+    setPrivateMode,
     // 动作
     send,
     stepTheaterTurn,

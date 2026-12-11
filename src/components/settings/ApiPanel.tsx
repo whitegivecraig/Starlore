@@ -8,7 +8,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
-import type { LlmProtocol } from '../../types/index.ts';
+import type { ApiConfig, LlmProtocol } from '../../types/index.ts';
 import {
   DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
   DEFAULT_IDLE_TIMEOUT_SEC,
@@ -36,6 +36,10 @@ import { SetupWizard } from './SetupWizard.tsx';
 import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
 import { ApiProfileBar } from './ApiProfileBar.tsx';
+import {
+  describeSamplingFields,
+  resolveAntiRepeatLevel,
+} from '../../utils/samplingProfile.ts';
 
 const API_PRESETS: Array<{
   label: string;
@@ -342,28 +346,28 @@ export const ApiPanel: React.FC = () => {
           <div>
             <span className="mb-1.5 block text-[11px] text-fg-muted">采样风格一键预设</span>
             <div className="flex flex-wrap gap-1.5">
-              {[
+              {([
                 {
                   label: '细腻剧情',
                   title: '均衡温度与低重复惩罚，适合日常长篇对话',
-                  patch: { temperature: 0.75, topP: 0.9, minP: 0.05, repetitionPenalty: 1.05, disableThinking: true },
+                  patch: { temperature: 0.75, topP: 0.9, minP: 0.05, antiRepeat: 'mild', disableThinking: true },
                 },
                 {
                   label: '严谨跑团',
                   title: '低随机性，适合 TRPG 规则判定与逻辑推理',
-                  patch: { temperature: 0.4, topP: 0.85, minP: 0.08, repetitionPenalty: 1.05, disableThinking: false },
+                  patch: { temperature: 0.4, topP: 0.85, minP: 0.08, antiRepeat: 'mild', disableThinking: false },
                 },
                 {
                   label: '脑洞发散',
                   title: '高创意度，适合开放式奇想与戏剧冲突',
-                  patch: { temperature: 1.05, topP: 0.95, minP: 0.03, repetitionPenalty: 1.08, disableThinking: true },
+                  patch: { temperature: 1.05, topP: 0.95, minP: 0.03, antiRepeat: 'strong', disableThinking: true },
                 },
                 {
                   label: '极速省流',
                   title: '关闭思考并收紧上下文与单次回复长度，降低首字延迟与费用',
                   patch: { temperature: 0.7, maxTokens: 1024, contextWindow: 14, disableThinking: true },
                 },
-              ].map((preset) => (
+              ] as const).map((preset) => (
                 <Button
                   key={preset.label}
                   size="xs"
@@ -384,6 +388,45 @@ export const ApiPanel: React.FC = () => {
                 value={apiConfig.temperature}
                 onChange={(e) => updateApiConfig({ temperature: parseFloat(e.target.value) })}
               />
+            </Field>
+            <Field label="抗复读强度">
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    { key: 'off', label: '关' },
+                    { key: 'mild', label: '温和' },
+                    { key: 'strong', label: '强' },
+                  ] as const
+                ).map((item) => (
+                  <Button
+                    key={item.key}
+                    size="xs"
+                    variant={
+                      resolveAntiRepeatLevel(apiConfig) === item.key ? 'primary' : 'secondary'
+                    }
+                    onClick={() => updateApiConfig({ antiRepeat: item.key })}
+                  >
+                    {item.label}
+                  </Button>
+                ))}
+              </div>
+            </Field>
+            <Field label="采样后端" hint="自动识别猜错时手动指定">
+              <Select
+                value={apiConfig.samplerBackend ?? 'auto'}
+                onChange={(e) =>
+                  updateApiConfig({
+                    samplerBackend: e.target.value as NonNullable<ApiConfig['samplerBackend']>,
+                  })
+                }
+              >
+                <option value="auto">自动识别</option>
+                <option value="llamacpp">llama.cpp</option>
+                <option value="lmstudio">LM Studio</option>
+                <option value="ollama">Ollama</option>
+                <option value="vllm">vLLM / TGI</option>
+                <option value="generic">云端 / 通用</option>
+              </Select>
             </Field>
             <Field label="最大回复 Token">
               <Input
@@ -425,6 +468,17 @@ export const ApiPanel: React.FC = () => {
               </Select>
             </Field>
           </div>
+          {(() => {
+            const info = describeSamplingFields(apiConfig);
+            const sent =
+              info.fields.length > 0 ? `实际发送 ${info.fields.join(' / ')}` : '云端只发标准字段';
+            return (
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
+                抗复读按后端自动换字段：{info.label}（{sent}）。小模型开始复读时先用「强」；
+                {info.warning ? ` ${info.warning}` : ''}
+              </p>
+            );
+          })()}
 
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="总提示词字数上限（0=不限）">
