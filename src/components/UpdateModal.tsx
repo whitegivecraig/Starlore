@@ -65,7 +65,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({ info, onClose, dismiss
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
           <Badge tone={forced ? 'danger' : 'success'}>v{info.latestVersion}</Badge>
-          <span>来源：{info.source === 'mirror' ? '镜像站' : 'GitHub Releases'}</span>
+          <span>
+            来源：
+            {info.source === 'mirror'
+              ? '镜像站'
+              : info.source === 'cdn'
+                ? 'jsDelivr 版本清单'
+                : 'GitHub Releases'}
+          </span>
         </div>
 
         {forced && info.forceHint.trim() !== '' && (

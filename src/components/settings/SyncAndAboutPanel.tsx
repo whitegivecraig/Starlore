@@ -21,7 +21,12 @@ import type { ModulePackMode } from './ModulePackModal.tsx';
 import type { SyncModalMode } from '../SyncModal.tsx';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
 import { useAppStore } from '../../store/useAppStore.ts';
-import { checkForAppUpdate, getAppVersion, type UpdateInfo } from '../../utils/appUpdater.ts';
+import {
+  checkForAppUpdate,
+  getAppVersion,
+  GITHUB_RELEASES_PAGE,
+  type UpdateInfo,
+} from '../../utils/appUpdater.ts';
 import {
   buildDiagnosticsText,
   buildFeedbackMarkdown,
@@ -254,7 +259,9 @@ export const SyncAndAboutPanel: React.FC = () => {
     try {
       const info = await checkForAppUpdate();
       if (!info) {
-        setUpdateMsg('暂时连不上更新服务，请稍后再试或前往 GitHub Releases 查看。');
+        setUpdateMsg(
+          '暂时连不上更新服务：api.github.com 在部分移动网络/境内网络不可达，CDN 兜底也没成功。可以点下面的按钮手动去 GitHub Releases 下载新版。'
+        );
         return;
       }
       if (!info.hasUpdate) {
@@ -587,14 +594,25 @@ export const SyncAndAboutPanel: React.FC = () => {
         <p className="text-xs leading-relaxed text-fg-muted">
           星语剧场（Starlore）采用本地优先架构，数据只存在你自己的设备中。发现新版本时仅提示一次，不会静默覆盖。
         </p>
-        <Button
-          size="sm"
-          icon={<RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />}
-          disabled={checkingUpdate}
-          onClick={() => void handleCheckUpdate()}
-        >
-          {checkingUpdate ? '正在检查…' : `检查更新（当前 v${getAppVersion()}）`}
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            size="sm"
+            icon={<RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />}
+            disabled={checkingUpdate}
+            onClick={() => void handleCheckUpdate()}
+          >
+            {checkingUpdate ? '正在检查…' : `检查更新（当前 v${getAppVersion()}）`}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() =>
+              window.open(GITHUB_RELEASES_PAGE, '_blank', 'noopener,noreferrer')
+            }
+          >
+            打开 Releases
+          </Button>
+        </div>
         {updateMsg && <Alert tone="info">{updateMsg}</Alert>}
       </SectionCard>
 

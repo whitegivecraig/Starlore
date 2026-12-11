@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  buildReleaseAssetUrl,
   compareSemver,
   isUpdateSnoozed,
   normalizePolicy,
+  parseCdnPackage,
   parseUpdatePayload,
   readGitHubPolicy,
   resolveUpdateLevel,
@@ -185,4 +187,33 @@ test('update policy: semver compare still handles prefixes and padding', () => {
   assert.equal(compareSemver('v0.3.0', '0.3.0'), 0);
   assert.equal(compareSemver('0.10.0', '0.9.9'), 1);
   assert.equal(compareSemver('0.3', '0.3.0'), 0);
+});
+
+test('update policy: CDN fallback builds a silent update with platform asset urls', () => {
+  const android = parseCdnPackage({ version: '0.4.1' }, '0.4.0', 'android');
+  assert.ok(android);
+  assert.equal(android.latestVersion, '0.4.1');
+  assert.equal(android.hasUpdate, true);
+  assert.equal(android.level, 'silent');
+  assert.equal(android.source, 'cdn');
+  assert.equal(
+    android.downloadUrl,
+    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/Starlore-Android-arm64.apk'
+  );
+
+  const windows = parseCdnPackage({ version: 'v0.4.1' }, '0.4.0', 'windows');
+  assert.equal(
+    windows?.downloadUrl,
+    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/Starlore-Setup-x64.exe'
+  );
+  assert.equal(
+    buildReleaseAssetUrl('0.4.1', 'web'),
+    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/starlore-v0.4.1-web.zip'
+  );
+});
+
+test('update policy: CDN payload without a version is ignored', () => {
+  assert.equal(parseCdnPackage({}, '0.4.0', 'android'), null);
+  assert.equal(parseCdnPackage({ version: '   ' }, '0.4.0', 'android'), null);
+  assert.equal(parseCdnPackage(null, '0.4.0', 'android'), null);
 });

@@ -34,10 +34,13 @@ export interface UpdateInfo {
   releaseUrl: string;
   downloadUrl: string;
   platform: ClientPlatform;
-  source: 'mirror' | 'github';
+  source: 'mirror' | 'github' | 'cdn';
 }
 
 const GITHUB_LATEST_URL = 'https://api.github.com/repos/whitegivecraig/textai/releases/latest';
+export const GITHUB_RELEASES_PAGE = 'https://github.com/whitegivecraig/textai/releases/latest';
+/** api.github.com 在部分移动网络/境内网络不可达时的兜底：jsDelivr 的仓库文件带 CORS，能直接读到版本号 */
+const CDN_PACKAGE_URL = 'https://cdn.jsdelivr.net/gh/whitegivecraig/textai@main/package.json';
 const SEEN_VERSION_KEY = 'starlore.seenUpdateVersion';
 const SNOOZE_KEY = 'starlore.updateSnoozeUntil';
 
@@ -247,6 +250,43 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unk
   return res.json();
 }
 
+/** 各平台的发布产物名由 release.yml 固定，拿到版本号就能拼出直链，不必再请求 API */
+export function buildReleaseAssetUrl(version: string, platform: ClientPlatform): string {
+  const tag = `v${normalizeVersion(version)}`;
+  const base = `https://github.com/whitegivecraig/textai/releases/download/${tag}`;
+  if (platform === 'android') return `${base}/Starlore-Android-arm64.apk`;
+  if (platform === 'windows') return `${base}/Starlore-Setup-x64.exe`;
+  return `${base}/starlore-${tag}-web.zip`;
+}
+
+/**
+ * 兜底清单：CDN 上的 package.json 只有版本号，没有发布说明与自定义策略。
+ * 因此按 silent 处理，避免在用户没主动检查时凭空弹更新提示。
+ */
+export function parseCdnPackage(
+  raw: unknown,
+  currentVersion: string,
+  platform: ClientPlatform
+): UpdateInfo | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const version = (raw as { version?: unknown }).version;
+  if (typeof version !== 'string' || !version.trim()) return null;
+  const latestVersion = normalizeVersion(version);
+  return {
+    currentVersion,
+    latestVersion,
+    hasUpdate: compareSemver(latestVersion, currentVersion) > 0,
+    level: resolveUpdateLevel(currentVersion, latestVersion, '', 'silent'),
+    policy: 'silent',
+    forceHint: '',
+    notes: '',
+    releaseUrl: GITHUB_RELEASES_PAGE,
+    downloadUrl: buildReleaseAssetUrl(latestVersion, platform),
+    platform,
+    source: 'cdn',
+  };
+}
+
 export async function checkForAppUpdate(options?: {
   mirrorUrl?: string;
   currentVersion?: string;
@@ -261,7 +301,7 @@ export async function checkForAppUpdate(options?: {
 
   if (mirrorUrl) {
     try {
-      const data = await fetchJsonWithTimeout(mirrorUrl, 4000);
+      const data = await fetchJsonWithTimeout(mirrorUrl, 6000);
       const parsed = parseUpdatePayload(data, currentVersion, platform, 'mirror');
       if (parsed) return parsed;
     } catch {
@@ -270,9 +310,18 @@ export async function checkForAppUpdate(options?: {
   }
 
   try {
-    const data = await fetchJsonWithTimeout(GITHUB_LATEST_URL, 6000);
+    // 移动网络首次 DNS + TLS 经常超过 6 秒，给足时间再判失败
+    const data = await fetchJsonWithTimeout(GITHUB_LATEST_URL, 12000);
     return parseUpdatePayload(data, currentVersion, platform, 'github');
   } catch {
+    // api.github.com 被屏蔽 / 超时：试一次 CDN 上的版本清单
+    try {
+      const pkg = await fetchJsonWithTimeout(CDN_PACKAGE_URL, 8000);
+      const fallback = parseCdnPackage(pkg, currentVersion, platform);
+      if (fallback) return fallback;
+    } catch {
+      /* 两个通道都不通，交给界面提示手动前往 Releases */
+    }
     return null;
   }
 }
