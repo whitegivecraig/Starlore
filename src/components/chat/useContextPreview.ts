@@ -53,6 +53,7 @@ export function useContextPreview(): BuiltPromptResult | null {
       worldMemory,
       variables: activeSession.variables,
       trackAffection: activeSession.trackAffection,
+      worldState: activeSession.worldState,
     });
   }, [
     activeSession,

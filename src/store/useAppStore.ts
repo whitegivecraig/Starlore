@@ -14,6 +14,7 @@ import type {
   VoiceConfig,
   VoiceProfile,
   Worldbook,
+  WorldLedger,
 } from '../types/index.ts';
 import type { ParsedNpc, ParsedPlace } from '../utils/npcCast.ts';
 import type { ImportedCharacter } from '../utils/cardImport.ts';
@@ -109,6 +110,18 @@ export interface AppStoreContextValue extends PersistedState {
   clearAllImages: () => void;
   /** 安全更新当前存档的轻量变量表（供 MVU / 沙盒状态栏卡片同步） */
   updateSessionVariables: (sessionId: string, patch: Record<string, string | number>) => void;
+  /** 更新当前存档的结构化世界状态（默认补丁合并；replace=true 时整体替换） */
+  updateWorldState: (
+    sessionId: string,
+    patch: Partial<WorldLedger>,
+    opts?: { replace?: boolean }
+  ) => void;
+  /** 设置单条消息的知情角色：undefined / 空数组 = 全场公开 */
+  setMessageVisibility: (
+    sessionId: string,
+    messageId: string,
+    visibleToCharacterIds?: string[]
+  ) => void;
 
   /**
    * 保存角色卡。

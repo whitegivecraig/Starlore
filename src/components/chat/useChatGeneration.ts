@@ -21,6 +21,7 @@ import {
   worldMemoryText,
 } from '../../utils/sessionMemory.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
+import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
   inferSpeakerFromBody,
   parseSpeakerMarker,
@@ -109,6 +110,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const setReplyAsId = (id: string) => {
     setReplyAsBySession((prev) => ({ ...prev, [activeSession.id]: id }));
   };
+  /** 下一条发言仅对在场角色可见（按存档记，默认关闭 = 全场公开） */
+  const [privateBySession, setPrivateBySession] = useState<Record<string, boolean>>({});
+  const privateMode = privateBySession[activeSession.id] ?? false;
+  const setPrivateMode = (on: boolean) => {
+    setPrivateBySession((prev) => ({ ...prev, [activeSession.id]: on }));
+  };
   /** 上一次请求的结束原因，length 说明被 max_tokens 截断，可以「继续」 */
   const [finishReasons, setFinishReasons] = useState<Record<string, string>>({});
   /** 上下文省略条数按存档记，切存档不会串味 */
@@ -148,6 +155,18 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const mainResponder = buildMainResponder(activeCharacter);
   const autoResponder = buildAutoResponder(responderCtx);
   const responder: Responder = resolveResponderById(replyAsId, responderCtx);
+
+  /**
+   * 新消息的知情角色：solo 单线隔离或手动勾选「私密」时才写入，
+   * 其余情况返回 undefined（全场公开，零打扰）。
+   */
+  const visibilityFor = (targetCharacterId?: string): string[] | undefined => {
+    if (!privateMode && resolveSceneMode(activeSession) !== 'solo') return undefined;
+    return composeVisibleTo({
+      presentCharacterIds: activeSession.worldState?.presentCharacterIds,
+      targetCharacterId: targetCharacterId ?? activeCharacter.id,
+    });
+  };
 
   /** 从已有消息还原发言人，供「重新生成 / 继续写 / 重试」沿用 */
   const responderFromMessage = (msg: ChatMessage): Responder =>
@@ -335,6 +354,11 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       });
     }
 
+    const requestResponder = opts?.responder ?? mainResponder;
+    // auto 模式由模型自行决定发言人，无法提前做战争迷雾隔离
+    const targetCharacterId =
+      requestResponder.kind === 'auto' ? undefined : requestResponder.id;
+
     const {
       messages,
       matchedEntries: hits,
@@ -356,6 +380,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       variables: activeSession.variables,
       precomputedRagHits,
       trackAffection: activeSession.trackAffection,
+      targetCharacterId,
+      worldState: activeSession.worldState,
     });
     setOmittedBySession((prev) =>
       prev[activeSession.id] === omitted ? prev : { ...prev, [activeSession.id]: omitted }
@@ -487,18 +513,24 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       return false;
     }
 
+    const responderTargetId =
+      responder.kind === 'auto' ? activeCharacter.id : responder.id;
+    const visibleTo = visibilityFor(responderTargetId);
+
     const userMsg = appendMessage(activeSession.id, {
       role: 'user',
       kind: directive ? 'directive' : undefined,
       content: trimmed,
       personaId: activePersona.id,
       personaName: activePersona.name,
+      ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
     });
 
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
       ...(demoMode ? { isDemo: true } : {}),
+      ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
       // auto 模式下发言人由模型标记决定，占位阶段不能预设成「AI 判断」
       speakerId:
         responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.id,
@@ -539,10 +571,14 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       ctx: responderCtx,
     });
 
+    const theaterResponderTargetId =
+      targetResponder.kind === 'auto' ? activeCharacter.id : targetResponder.id;
+    const theaterVisibleTo = visibilityFor(theaterResponderTargetId);
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
       ...(demoMode ? { isDemo: true } : {}),
+      ...(theaterVisibleTo ? { visibleToCharacterIds: theaterVisibleTo } : {}),
       speakerId:
         targetResponder.kind === 'main' || targetResponder.kind === 'auto'
           ? undefined
@@ -634,9 +670,13 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       });
       return;
     }
+    const retryVisibleTo = visibilityFor(
+      resp.kind === 'auto' ? activeCharacter.id : resp.id
+    );
     const placeholder = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
+      ...(retryVisibleTo ? { visibleToCharacterIds: retryVisibleTo } : {}),
       speakerId: resp.kind === 'main' || resp.kind === 'auto' ? undefined : resp.id,
       speakerName: resp.kind === 'main' || resp.kind === 'auto' ? undefined : resp.name,
     });
@@ -680,6 +720,9 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     replyAsId,
     setReplyAsId,
     responder,
+    /** 下一条发言是否仅对在场角色可见 */
+    privateMode,
+    setPrivateMode,
     // 动作
     send,
     stepTheaterTurn,

@@ -3,6 +3,7 @@ import {
   Check,
   ChevronDown,
   Dices,
+  EyeOff,
   FastForward,
   Loader2,
   Mic,
@@ -38,6 +39,9 @@ interface ComposerProps {
   /** 推进剧情：这条输入作为旁白指令发送 */
   directiveMode: boolean;
   onToggleDirective: () => void;
+  /** 私密发言：这条消息只对当前在场角色可见 */
+  privateMode: boolean;
+  onTogglePrivate: () => void;
   /** 骰子盘开关（TRPG 快捷投骰） */
   diceTrayOpen?: boolean;
   onToggleDiceTray?: () => void;
@@ -133,6 +137,8 @@ export const Composer: React.FC<ComposerProps> = ({
   onStop,
   directiveMode,
   onToggleDirective,
+  privateMode,
+  onTogglePrivate,
   diceTrayOpen = false,
   onToggleDiceTray,
   personas,
@@ -211,6 +217,11 @@ export const Composer: React.FC<ComposerProps> = ({
         <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），
           不是角色的台词；发送后自动切回普通发言。
+        </p>
+      )}
+      {privateMode && !directiveMode && (
+        <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-cast-fg">
+          私密发言：这条消息只写入当前在场角色的知情范围，其他角色不会在上下文里看到。
         </p>
       )}
       {voiceInput.recording && (
@@ -348,6 +359,16 @@ export const Composer: React.FC<ComposerProps> = ({
                   setActionsMenuOpen(false);
                 }}
               />
+              <MenuItem
+                active={privateMode}
+                activeTone="cast"
+                name="私密发言"
+                note={privateMode ? '已开启' : undefined}
+                onClick={() => {
+                  onTogglePrivate();
+                  setActionsMenuOpen(false);
+                }}
+              />
               {onToggleDiceTray && (
                 <MenuItem
                   active={diceTrayOpen}
@@ -406,6 +427,23 @@ export const Composer: React.FC<ComposerProps> = ({
           >
             <FastForward className="h-3.5 w-3.5" />
             <span>推进剧情</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onTogglePrivate}
+            aria-pressed={privateMode}
+            aria-label={privateMode ? '关闭私密发言' : '开启私密发言'}
+            title="私密发言：这条消息只对当前在场角色可见，其他角色不会在上下文里看到"
+            className={cn(
+              'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
+              privateMode
+                ? 'border-cast-line bg-cast-soft text-cast-fg'
+                : 'border-line bg-hover text-fg-muted hover:text-fg'
+            )}
+          >
+            <EyeOff className="h-3.5 w-3.5" />
+            <span>私密</span>
           </button>
 
           {onToggleDiceTray && (
