@@ -13,9 +13,9 @@ import { stripPlotProgress } from '../utils/plotPlan.ts';
 import { stripStreamingVariableTags } from '../utils/macroEngine.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { applyTextRules } from '../utils/regexRules.ts';
-import { bgmPlayer } from '../utils/bgmPlayer.ts';
+import { bgmPlayer, resolveSceneBgmUrl } from '../utils/bgmPlayer.ts';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
-import { resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat.ts';
 import { copyText } from '../utils/clipboard.ts';
@@ -35,6 +35,9 @@ const ImageStudio = lazyWithRetry(() =>
 );
 const StageDock = lazyWithRetry(() =>
   import('./StageDock.tsx').then((m) => ({ default: m.StageDock }))
+);
+const StageVnView = lazyWithRetry(() =>
+  import('./StageVnView.tsx').then((m) => ({ default: m.StageVnView }))
 );
 const StoryGraphModal = lazyWithRetry(() =>
   import('./StoryGraphModal.tsx').then((m) => ({ default: m.StoryGraphModal }))
@@ -218,10 +221,16 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return activeCharacter;
   }, [lastAssistantMsg, activeSessionCast, activeCharacter]);
 
-  const activeBgmUrl = activeCharacter.bgmUrl || activeWorldbook?.bgmUrl;
+  const activeBgmUrl =
+    resolveSceneBgmUrl(
+      activeSession.worldState,
+      activeCharacter,
+      activeWorldbook,
+      mainAffection.mood
+    ) || undefined;
   useEffect(() => {
     if (bgmOn) {
-      bgmPlayer.start(activeBgmUrl);
+      void bgmPlayer.crossfade(activeBgmUrl);
     }
   }, [bgmOn, activeBgmUrl]);
 
@@ -683,6 +692,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
         stageEnabled={stageCharacter.stageModel?.type !== 'none'}
         stageOpen={stageOpen}
         onToggleStage={() => setStageOpen((v) => !v)}
+        vnMode={activeSession.stageMode === 'vn'}
+        onToggleVnMode={() =>
+          updateSessionMeta(activeSession.id, {
+            stageMode: activeSession.stageMode === 'vn' ? 'chat' : 'vn',
+          })
+        }
         locationCardOpen={locationCardOpen}
         onToggleLocationCard={() => toggleLocationCard()}
         onOpenArchive={() => setSceneStatusOpen(true)}
@@ -708,6 +723,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
             />
           </Suspense>
         </div>
+      )}
+
+      {activeSession.stageMode === 'vn' && (
+        <Suspense fallback={null}>
+          <StageVnView
+            presentCharacters={(() => {
+              const allCast = [activeCharacter, ...activeSessionCast];
+              const presentIds = activeSession.worldState?.presentCharacterIds;
+              if (presentIds && presentIds.length > 0) {
+                const matched = presentIds
+                  .map((id) => allCast.find((c) => c.id === id))
+                  .filter((c): c is NonNullable<typeof c> => Boolean(c));
+                if (matched.length > 0) return matched;
+              }
+              return allCast;
+            })()}
+            activeSpeakerId={stageCharacter.id}
+            currentEmotion={detectEmotion(lastAssistantText, mainAffection.mood)}
+            latestMessage={
+              lastAssistantMsg ?? activeSession.messages[activeSession.messages.length - 1] ?? null
+            }
+            onSwitchToChat={() => updateSessionMeta(activeSession.id, { stageMode: 'chat' })}
+          />
+        </Suspense>
       )}
 
       {gen.demoMode && (

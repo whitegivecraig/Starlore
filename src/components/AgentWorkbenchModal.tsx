@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { Alert, Badge, Button, IconButton, Input, Modal } from './ui/index.ts';
+import { PackLinterPanel } from './workbench/PackLinterPanel.tsx';
 import {
   applyActions,
   captureSnapshot,
@@ -140,6 +141,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
     updateSessionMeta,
   } = useAppStore();
 
+  const [workbenchTab, setWorkbenchTab] = useState<'chat' | 'linter'>('chat');
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -450,6 +452,44 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         </div>
       }
     >
+      {/* 顶部模式切换：AI 管家 / 模组体检 & 试跑 */}
+      <div className="flex shrink-0 items-center gap-1.5 border-b border-line pb-2">
+        <button
+          type="button"
+          onClick={() => setWorkbenchTab('chat')}
+          className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+            workbenchTab === 'chat'
+              ? 'bg-accent/15 text-accent'
+              : 'text-fg-muted hover:bg-raised hover:text-fg'
+          }`}
+        >
+          AI 管家
+        </button>
+        <button
+          type="button"
+          onClick={() => setWorkbenchTab('linter')}
+          className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+            workbenchTab === 'linter'
+              ? 'bg-accent/15 text-accent'
+              : 'text-fg-muted hover:bg-raised hover:text-fg'
+          }`}
+        >
+          模组体检 & 试跑
+        </button>
+      </div>
+
+      {workbenchTab === 'linter' ? (
+        <PackLinterPanel
+          character={characters.find((c) => c.id === activeSession?.characterId)}
+          worldbook={worldbooks.find(
+            (w) => w.id === resolvedWorldbookId(activeSession, characters)
+          )}
+          regexRules={textRules}
+          persona={personas.find((p) => p.id === activeSession?.personaId)}
+          variables={activeSession?.variables}
+        />
+      ) : (
+        <>
       {/* 快捷指令胶囊 */}
       <div className="flex shrink-0 flex-wrap gap-1.5">
         {QUICK_PROMPTS.map((p) => (
@@ -716,6 +756,8 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           发送
         </Button>
       </form>
+        </>
+      )}
     </Modal>
   );
 };

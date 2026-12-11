@@ -311,6 +311,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
       <CharacterEditorForm
         editing={editing}
         worldbooks={worldbooks}
+        apiProfiles={apiConfig.profiles}
         busyId={busyId}
         voiceBusy={voiceBusy}
         notice={notice}

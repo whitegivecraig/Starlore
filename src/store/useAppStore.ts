@@ -77,7 +77,14 @@ export interface AppStoreContextValue extends PersistedState {
     patch: Partial<
       Pick<
         ChatSession,
-        'title' | 'personaId' | 'worldbookId' | 'sceneMode' | 'plot' | 'trackAffection' | 'castIds'
+        | 'title'
+        | 'personaId'
+        | 'worldbookId'
+        | 'sceneMode'
+        | 'stageMode'
+        | 'plot'
+        | 'trackAffection'
+        | 'castIds'
       >
     >
   ) => void;

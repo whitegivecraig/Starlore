@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { resolveTheaterBeat, THEATER_BEAT_LABELS } from '../../utils/directorEngine.ts';
 
 interface UseTheaterAutoPlayOptions {
   sessionId: string;
@@ -50,7 +51,11 @@ export function useTheaterAutoPlay({
 
     const timer = window.setTimeout(() => {
       void (async () => {
-        const ok = await stepRef.current(goal, speakerId);
+        const turnIdx = total > 0 ? Math.max(0, total - remaining) : 0;
+        const beat = resolveTheaterBeat(turnIdx, total > 0 ? total : undefined);
+        const beatDirective = `[节奏阶段：${THEATER_BEAT_LABELS[beat.phase]}] ${beat.prompt}`;
+        const combinedGoal = goal.trim() ? `${goal.trim()}\n${beatDirective}` : beatDirective;
+        const ok = await stepRef.current(combinedGoal, speakerId);
         if (!ok) {
           setRemaining(0);
         } else {
@@ -62,6 +67,7 @@ export function useTheaterAutoPlay({
     return () => window.clearTimeout(timer);
   }, [
     remaining,
+    total,
     goal,
     delaySec,
     speakerId,

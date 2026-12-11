@@ -21,6 +21,7 @@ import {
   worldMemoryText,
 } from '../../utils/sessionMemory.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
+import { resolveCharacterApiConfig } from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
   inferSpeakerFromBody,
@@ -358,6 +359,17 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     // auto 模式由模型自行决定发言人，无法提前做战争迷雾隔离
     const targetCharacterId =
       requestResponder.kind === 'auto' ? undefined : requestResponder.id;
+    const targetCharObj =
+      requestResponder.kind === 'main'
+        ? activeCharacter
+        : requestResponder.kind === 'cast'
+          ? activeSessionCast.find((c) => c.id === requestResponder.id)
+          : undefined;
+    const effectiveApiConfig = resolveCharacterApiConfig(
+      targetCharObj,
+      apiConfig,
+      apiConfig.profiles
+    );
 
     const {
       messages,
@@ -415,7 +427,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         });
       } else {
         finalContent = await streamChatCompletion({
-          apiConfig,
+          apiConfig: effectiveApiConfig,
           messages,
           signal: controller.signal,
           onToken: (partial) => {
@@ -480,7 +492,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       if ((err as Error)?.name === 'AbortError') {
         // 用户主动中断，不用报错
       } else {
-        setErrorMsg({ ...formatApiError(err, apiConfig), sessionId: activeSession.id });
+        setErrorMsg({ ...formatApiError(err, effectiveApiConfig), sessionId: activeSession.id });
       }
       return false;
     } finally {

@@ -32,6 +32,8 @@ interface SceneStatusBarProps {
   stageEnabled?: boolean;
   stageOpen?: boolean;
   onToggleStage?: () => void;
+  vnMode?: boolean;
+  onToggleVnMode?: () => void;
   locationCardOpen?: boolean;
   onToggleLocationCard?: () => void;
   onOpenArchive: () => void;
@@ -93,6 +95,8 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   stageEnabled = true,
   stageOpen = false,
   onToggleStage,
+  vnMode = false,
+  onToggleVnMode,
   locationCardOpen = false,
   onToggleLocationCard,
   onOpenArchive,
@@ -191,7 +195,20 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
       }
     : null;
 
-  const compactItems = [sceneModeItem, castItem, ragItem].filter(
+  const vnItem: SecondaryItem | null = onToggleVnMode
+    ? {
+        key: 'vn',
+        icon: <Clapperboard className="h-4 w-4" />,
+        label: 'VN 剧场模式',
+        badge: vnMode
+          ? { text: '开启中', tone: 'info' }
+          : { text: '对话流', tone: 'neutral' },
+        title: vnMode ? '切回气泡对话流' : '切换到全屏视觉小说（VN）舞台',
+        onSelect: act(onToggleVnMode),
+      }
+    : null;
+
+  const compactItems = [sceneModeItem, castItem, ragItem, vnItem].filter(
     (x): x is SecondaryItem => x !== null
   );
   // 宽屏时舞台/地点已在栏内直出，菜单不再重复一遍
