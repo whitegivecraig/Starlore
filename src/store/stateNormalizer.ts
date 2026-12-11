@@ -22,6 +22,7 @@ import {
 } from '../utils/llmClient.ts';
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
 import { normalizeSummary, resolveSummaryCharLimit } from '../utils/sessionMemory.ts';
+import { normalizeWorldLedger } from '../utils/worldState.ts';
 import type { PersistedState } from './useAppStore.ts';
 
 export function numOrNow(value: number | undefined, fallback: number): number {
@@ -118,14 +119,23 @@ function mergeNewPresets<T extends { id: string }>(
   return additions.length > 0 ? [...current, ...additions] : current;
 }
 
+/**
+ * 存档条目收敛：旧存档没有 worldState，外部工具也可能把它写成字符串/数组，
+ * 这里统一归一成合法账本，避免读取剧情上下文时抛错。
+ */
+function normalizeSessionRecord(session: ChatSession): ChatSession {
+  if (!session || typeof session !== 'object') return session;
+  return { ...session, worldState: normalizeWorldLedger(session.worldState) };
+}
+
 export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {
   const seeded = new Set(Array.isArray(parsed.seededPresetIds) ? parsed.seededPresetIds : []);
   const characters = mergeNewPresets(parsed.characters, PRESET_CHARACTERS, seeded);
   const worldbooks = mergeNewPresets(parsed.worldbooks, PRESET_WORLDBOOKS, seeded);
   const personas = mergeNewPresets(parsed.personas, PRESET_PERSONAS, seeded);
-  const sessions = parsed.sessions?.length
-    ? parsed.sessions
-    : [buildInitialSession(characters[0], personas[0])];
+  const sessions = (
+    parsed.sessions?.length ? parsed.sessions : [buildInitialSession(characters[0], personas[0])]
+  ).map(normalizeSessionRecord);
   const activeSessionId =
     parsed.activeSessionId && sessions.some((s) => s.id === parsed.activeSessionId)
       ? parsed.activeSessionId
