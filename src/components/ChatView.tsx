@@ -792,7 +792,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           ref={scrollRef}
           onScroll={handleScroll}
           aria-label="对话消息"
-          className="flex-1 overflow-y-auto px-3 py-4 sm:px-5"
+          className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5"
+          style={{ contain: 'layout paint', willChange: 'scroll-position' }}
         >
           <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
           {(activeSession.messages.length > visibleLimit || (visibleLimit > 50 && activeSession.messages.length > 50)) && (
