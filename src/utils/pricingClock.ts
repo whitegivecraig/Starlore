@@ -2,7 +2,11 @@
  * 峰谷时段判定
  *
  * 时段窗口按设备本地时区解释：以本机当天 0 点为基准换算分钟数，
- * 不写死 UTC+8，设备在哪个时区就按哪个时区的墙钟判峰谷。
+ * 不写死 UTC+8，设备在哪个时区就按哪个时区的墙钟判峰谷；
+ * 星期与节假日也都按本机日历判定。
+ *
+ * windows（peakWindows）是「峰时窗口」：落在窗口内才是标准价，
+ * 其余时间——夜间、周末、法定节假日——都是谷时半价。
  */
 
 import type { ModelPricing, PricingWindow } from './pricingCatalog.ts';
@@ -15,18 +19,12 @@ export interface PricingPhase {
   phase: 'peak' | 'offpeak';
   /** 当前档位相对标准价的比例（0.5 = 五折）；峰时恒为 1 */
   ratio: number;
-  /** 当前时段标签，峰时为「标准价」 */
+  /** 当前时段标签：峰时「标准价」，谷时「谷时 N 折」 */
   label: string;
   /** 下一次切换的时刻（epoch ms）；没有时段配置时为 0 */
   nextChangeAt: number;
   /** 距下一次切换的毫秒数；没有时段配置时为 Infinity */
   msUntilChange: number;
-}
-
-interface Interval {
-  start: number;
-  end: number;
-  label: string;
 }
 
 /** 本地当天 0 点的时间戳 */
@@ -49,30 +47,83 @@ export function formatMinuteOfDay(min: number): string {
   return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}`;
 }
 
-/** 时段区间的展示文案，例如「00:30–08:30」 */
+/** 时段区间的展示文案，例如「09:00–12:00」 */
 export function formatWindowRange(window: PricingWindow): string {
   return `${formatMinuteOfDay(window.startMin)}–${formatMinuteOfDay(window.endMin)}`;
 }
 
-/** 把一条时段摊成不给定时区的区间；跨零点时终点顺延一天 */
-function toInterval(window: PricingWindow, dayStart: number): Interval {
-  const start = dayStart + window.startMin * MINUTE_MS;
-  const end = dayStart + window.endMin * MINUTE_MS;
-  return {
-    start,
-    end: window.endMin > window.startMin ? end : end + DAY_MS,
-    label: window.label,
-  };
+/**
+ * 中国法定节假日（全天谷时）。
+ *
+ * 数据来自国务院办公厅每年发布的放假安排，需要逐年更新；
+ * 表未覆盖的年份只按周末判定，不影响多数使用场景。
+ */
+const CN_PUBLIC_HOLIDAYS = new Set<string>([
+  // 2027 年（国务院办公厅 2026-11 通知）
+  '2027-01-01', '2027-01-02', '2027-01-03', // 元旦
+  '2027-02-05', '2027-02-06', '2027-02-07', '2027-02-08', '2027-02-09',
+  '2027-02-10', '2027-02-11', '2027-02-12', '2027-02-13', // 春节（含除夕）
+  '2027-04-03', '2027-04-04', '2027-04-05', // 清明
+  '2027-05-01', '2027-05-02', '2027-05-03', '2027-05-04', '2027-05-05', // 劳动节
+  '2027-06-09', // 端午
+  '2027-09-15', // 中秋
+  '2027-10-01', '2027-10-02', '2027-10-03', '2027-10-04', '2027-10-05',
+  '2027-10-06', '2027-10-07', // 国庆
+]);
+
+/**
+ * 调休上班日：这些周六/周日要按工作日计峰时。
+ * 同样来自国务院放假安排，逐年更新。
+ */
+const CN_WORKDAY_SWAPS = new Set<string>([
+  '2027-01-31', '2027-02-14', // 春节调休
+  '2027-05-08', // 劳动节调休
+  '2027-09-26', '2027-10-09', // 国庆调休
+]);
+
+function dayKey(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 是否「休息日」（谷时日）：周末、法定节假日；调休上班日除外 */
+export function isRestDay(ms: number): boolean {
+  if (CN_WORKDAY_SWAPS.has(dayKey(ms))) return false;
+  if (CN_PUBLIC_HOLIDAYS.has(dayKey(ms))) return true;
+  const wd = new Date(ms).getDay();
+  return wd === 0 || wd === 6;
+}
+
+/** 把折扣比例写成「5 折 / 2.5 折」 */
+function formatDiscount(ratio: number): string {
+  const n = ratio * 10;
+  return Number.isInteger(n) ? String(n) : n.toFixed(1);
+}
+
+/** 找到 now 之后的下一个峰时起点（跳过周末与节假日） */
+function nextPeakStartAfter(now: number, dayStart: number, windows: PricingWindow[]): number {
+  for (let offset = 0; offset < 8; offset++) {
+    const dayMs = dayStart + offset * DAY_MS;
+    if (isRestDay(dayMs + 12 * 60 * MINUTE_MS)) continue;
+    let best = Number.POSITIVE_INFINITY;
+    for (const w of windows) {
+      const start = dayMs + w.startMin * MINUTE_MS;
+      if (start > now && start < best) best = start;
+    }
+    if (best !== Number.POSITIVE_INFINITY) return best;
+  }
+  // 兜底：表覆盖之外或异常数据，给出一天后的估计
+  return now + DAY_MS;
 }
 
 /**
  * 判断某个时刻落在峰时还是谷时。
  *
- * 前后各多铺一天，跨零点窗口（startMin > endMin）也能被覆盖到；
- * 边界按左闭右开处理：00:30 已经进谷时，08:30 已经回标准价。
+ * 休息日（周末/节假日）全天空闲；工作日落在 peakWindows 内是标准价。
+ * 边界按左闭右开处理：09:00 已经进高峰，12:00 已经回空闲。
  */
 export function resolvePricingPhase(now: number, pricing: ModelPricing): PricingPhase {
-  const windows = pricing.windows ?? [];
+  const windows = pricing.peakWindows ?? [];
   if (windows.length === 0) {
     return {
       phase: 'peak',
@@ -84,31 +135,34 @@ export function resolvePricingPhase(now: number, pricing: ModelPricing): Pricing
   }
 
   const dayStart = localDayStart(now);
-  const intervals: Interval[] = [];
-  for (const offset of [-1, 0, 1]) {
-    for (const window of windows) {
-      intervals.push(toInterval(window, dayStart + offset * DAY_MS));
+
+  if (!isRestDay(now)) {
+    // 每段窗口按「当天轮」和「昨天轮」各试一次，跨零点窗口的凌晨部分才能落到上一轮
+    for (const w of windows) {
+      const rawSpan = (w.endMin - w.startMin) * MINUTE_MS;
+      const span = rawSpan > 0 ? rawSpan : rawSpan + DAY_MS; // 跨零点时终点顺延到次日
+      for (const offset of [0, -1]) {
+        const start = dayStart + offset * DAY_MS + w.startMin * MINUTE_MS;
+        const end = start + span;
+        if (now >= start && now < end) {
+          return {
+            phase: 'peak',
+            ratio: 1,
+            label: '标准价',
+            nextChangeAt: end,
+            msUntilChange: end - now,
+          };
+        }
+      }
     }
   }
-  intervals.sort((a, b) => a.start - b.start);
 
-  const active = intervals.find((item) => now >= item.start && now < item.end);
-  if (active) {
-    return {
-      phase: 'offpeak',
-      ratio: offPeakRatio(pricing),
-      label: active.label,
-      nextChangeAt: active.end,
-      msUntilChange: active.end - now,
-    };
-  }
-
-  const next = intervals.find((item) => item.start > now);
-  const nextStart = next ? next.start : now + DAY_MS;
+  const nextStart = nextPeakStartAfter(now, dayStart, windows);
+  const ratio = offPeakRatio(pricing);
   return {
-    phase: 'peak',
-    ratio: 1,
-    label: '标准价',
+    phase: 'offpeak',
+    ratio,
+    label: `谷时 ${formatDiscount(ratio)} 折`,
     nextChangeAt: nextStart,
     msUntilChange: nextStart - now,
   };
@@ -156,8 +210,8 @@ export function buildPeakOffPeakChip(
   pricing: ModelPricing,
   phase: PricingPhase
 ): PeakOffPeakChip | null {
-  const windowsText = (pricing.windows ?? []).map(formatWindowRange).join('、');
-  const base = `${pricing.label} · 本地时间${windowsText ? ` ${windowsText}` : ''}`;
+  const windowsText = (pricing.peakWindows ?? []).map(formatWindowRange).join('、');
+  const base = `${pricing.label} · 本地时间${windowsText ? ` 高峰 ${windowsText}` : ''}`;
 
   if (phase.phase === 'offpeak') {
     return {

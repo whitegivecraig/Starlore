@@ -26,7 +26,7 @@ const fmtPrice = (n: number) => (n < 0.01 ? `$${n.toFixed(3)}` : `$${n.toFixed(2
 export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
   const isLocal = isLocalBaseUrl(apiConfig.baseUrl);
   const { pricing, phase, now } = usePricingPhase(apiConfig);
-  const windows = pricing?.windows ?? [];
+  const windows = pricing?.peakWindows ?? [];
 
   return (
     <details className="group rounded-xl border border-line bg-surface/40">
@@ -93,11 +93,13 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
               </div>
             </div>
 
-            <PricingTimeline windows={windows} nowMinute={localMinuteOfDay(now)} />
+            <PricingTimeline peakWindows={windows} nowMinute={localMinuteOfDay(now)} />
 
             <p className="text-[10px] leading-relaxed text-fg-subtle">
               当前本地时间 {formatMinuteOfDay(localMinuteOfDay(now))}（按本机时区判峰谷）· 时段跟随设备时区
-              {windows.length > 0 ? `，谷时 ${windows.map(formatWindowRange).join('、')}` : ''}。
+              {windows.length > 0
+                ? `，高峰 ${windows.map(formatWindowRange).join('、')}，其余时间（含周末及法定节假日）谷时半价`
+                : ''}。
               {pricing.source} · 价目更新于 {pricing.updatedAt}；这里只是估算，实际账单以服务商为准。
             </p>
           </div>

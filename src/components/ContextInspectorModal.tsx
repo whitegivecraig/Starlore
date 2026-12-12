@@ -160,7 +160,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   });
   const fmtUsd = (n: number) =>
     n <= 0 ? '$0.00' : n < 0.001 ? `$${n.toFixed(5)}` : `$${n.toFixed(4)}`;
-  const windowsText = (pricing?.windows ?? []).map(formatWindowRange).join('、');
+  const windowsText = (pricing?.peakWindows ?? []).map(formatWindowRange).join('、');
 
   return (
     <Modal
@@ -260,12 +260,12 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
                 )}
               </div>
               <PricingTimeline
-                windows={pricing.windows ?? []}
+                peakWindows={pricing.peakWindows ?? []}
                 nowMinute={localMinuteOfDay(nowMs)}
               />
               <p className="text-[10px] leading-relaxed text-fg-subtle">
                 按本地时间 {formatMinuteOfDay(localMinuteOfDay(nowMs))}（本机时区）判峰谷
-                {windowsText ? ` ${windowsText} ` : ' '} · 价目更新于 {pricing.updatedAt}
+                {windowsText ? `，高峰 ${windowsText}，其余时间谷时半价` : ''} · 价目更新于 {pricing.updatedAt}
               </p>
             </div>
           )}

@@ -1,9 +1,10 @@
 import React from 'react';
 import type { PricingWindow } from '../utils/pricingCatalog.ts';
+import { formatWindowRange } from '../utils/pricingClock.ts';
 
 interface PricingTimelineProps {
-  /** 谷时时段（分钟数），跨零点会自动拆成两段 */
-  windows: PricingWindow[];
+  /** 高峰时段（分钟数）；其余时间都是谷时半价 */
+  peakWindows: PricingWindow[];
   /** 当前本地时间分钟数：给了就画一根「现在」指针 */
   nowMinute?: number;
   className?: string;
@@ -13,15 +14,15 @@ const AXIS_LABELS = ['00:00', '06:00', '12:00', '18:00', '24:00'];
 const MINUTES_PER_DAY = 1440;
 
 /**
- * 24 小时时段条：把谷时窗口涂色，撑起「现在值不值得发」这一眼。
+ * 24 小时时段条：把高峰窗口涂色，撑起「现在值不值得发」这一眼。
  * 只是示意图，真正的判定在 pricingClock 里，这里不参与计价。
  */
 export const PricingTimeline: React.FC<PricingTimelineProps> = ({
-  windows,
+  peakWindows,
   nowMinute,
   className,
 }) => {
-  const segments = windows.flatMap((w) => {
+  const segments = peakWindows.flatMap((w) => {
     if (w.endMin > w.startMin) {
       return [{ left: w.startMin, width: w.endMin - w.startMin }];
     }
@@ -32,8 +33,8 @@ export const PricingTimeline: React.FC<PricingTimelineProps> = ({
     ];
   });
 
-  const label = windows.length
-    ? `谷时 ${windows.map((w) => w.label).join('、')}`
+  const label = peakWindows.length
+    ? `高峰 ${peakWindows.map((w) => `${formatWindowRange(w)}（${w.label}）`).join('、')}`
     : '无错峰时段';
 
   return (
@@ -42,7 +43,7 @@ export const PricingTimeline: React.FC<PricingTimelineProps> = ({
         {segments.map((seg, i) => (
           <span
             key={`${seg.left}-${i}`}
-            className="absolute inset-y-0 bg-success/80"
+            className="absolute inset-y-0 bg-warning/80"
             style={{
               left: `${(seg.left / MINUTES_PER_DAY) * 100}%`,
               width: `${(seg.width / MINUTES_PER_DAY) * 100}%`,
