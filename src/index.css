@@ -466,4 +466,7 @@
 
 .starlore-msg-item {
   contain: layout style;
+  /* 长对话里屏幕外的消息跳过排版与绘制；记住上次渲染高度，滚动时不会来回跳 */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120px;
 }

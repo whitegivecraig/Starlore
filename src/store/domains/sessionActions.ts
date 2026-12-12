@@ -192,36 +192,64 @@ export function updateMessageContentInState(
   addAsSwipe = false,
   extra?: Partial<ChatMessage>
 ): PersistedState {
-  return {
-    ...prev,
-    sessions: prev.sessions.map((s) => {
-      if (s.id !== sessionId) return s;
-      const nextMessages = s.messages.map((m) => {
-        if (m.id !== messageId) return m;
-        if (addAsSwipe) {
-          const swipes = [...(m.swipes || [m.content]), newContent];
-          return {
-            ...m,
-            ...extra,
-            content: newContent,
-            swipes,
-            swipeIndex: swipes.length - 1,
-          };
-        }
-        const swipes = m.swipes ? [...m.swipes] : undefined;
-        if (swipes && typeof m.swipeIndex === 'number') {
-          swipes[m.swipeIndex] = newContent;
-        }
-        return { ...m, ...extra, content: newContent, swipes };
-      });
-      return {
-        ...s,
-        updatedAt: Date.now(),
-        ...(extra?.variables ? { variables: { ...extra.variables } } : {}),
-        messages: nextMessages,
-      };
-    }),
+  // 流式更新通常命中最近活跃会话与最后一条消息；从尾部定位，避免每帧扫描全部历史。
+  let sessionIndex = -1;
+  for (let i = prev.sessions.length - 1; i >= 0; i -= 1) {
+    if (prev.sessions[i].id === sessionId) {
+      sessionIndex = i;
+      break;
+    }
+  }
+  if (sessionIndex < 0) return prev;
+
+  const session = prev.sessions[sessionIndex];
+  let messageIndex = -1;
+  for (let i = session.messages.length - 1; i >= 0; i -= 1) {
+    if (session.messages[i].id === messageId) {
+      messageIndex = i;
+      break;
+    }
+  }
+  if (messageIndex < 0) return prev;
+
+  const message = session.messages[messageIndex];
+  const extraUnchanged =
+    !extra ||
+    Object.entries(extra).every(([key, value]) =>
+      Object.is(message[key as keyof ChatMessage], value)
+    );
+
+  let nextMessage: ChatMessage;
+  if (addAsSwipe) {
+    const swipes = [...(message.swipes || [message.content]), newContent];
+    nextMessage = {
+      ...message,
+      ...extra,
+      content: newContent,
+      swipes,
+      swipeIndex: swipes.length - 1,
+    };
+  } else {
+    // 高频流式分片可能解析出完全相同的展示文本；此时不要让整棵聊天树重渲染。
+    if (message.content === newContent && extraUnchanged) return prev;
+    const swipes = message.swipes ? [...message.swipes] : undefined;
+    if (swipes && typeof message.swipeIndex === 'number') {
+      swipes[message.swipeIndex] = newContent;
+    }
+    nextMessage = { ...message, ...extra, content: newContent, swipes };
+  }
+
+  const nextMessages = session.messages.slice();
+  nextMessages[messageIndex] = nextMessage;
+  const nextSession: ChatSession = {
+    ...session,
+    updatedAt: Date.now(),
+    ...(extra?.variables ? { variables: { ...extra.variables } } : {}),
+    messages: nextMessages,
   };
+  const sessions = prev.sessions.slice();
+  sessions[sessionIndex] = nextSession;
+  return { ...prev, sessions };
 }
 
 export function switchMessageSwipeInState(

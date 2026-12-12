@@ -295,7 +295,7 @@ try {
     `return document.querySelector('#root')?.children.length > 0 && !!document.querySelector('button[aria-label*="AI 管家"]');`,
     'app initial mount'
   );
-  console.log('[e2e] 1/11 首屏挂载正常');
+  console.log('[e2e] 1/12 首屏挂载正常');
 
   // 2. 新建会话
   await cdp.eval(`(() => {
@@ -312,7 +312,7 @@ try {
   );
   assert(createdSessionTitle === true, 'failed to create new session');
   await sleep(250);
-  console.log('[e2e] 2/11 新建剧情存档成功');
+  console.log('[e2e] 2/12 新建剧情存档成功');
 
   // 3. 导入世界书 JSON（真实 <input type="file"> 上传）
   const clickedWb = await cdp.eval(`(() => {
@@ -345,7 +345,7 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(200);
-  console.log('[e2e] 3/11 导入世界书 JSON 成功');
+  console.log('[e2e] 3/12 导入世界书 JSON 成功');
 
   // 4. AI 管家一句话改配置 + 应用
   // 先把接口地址清空：本机如果正好开着 LM Studio / 中转站，在线引擎会接管规划，
@@ -422,7 +422,7 @@ try {
       : '[e2e] 4b 离线模式创作引导提示正常'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
-  console.log('[e2e] 4/11 AI 管家离线解析并应用浅色主题成功');
+  console.log('[e2e] 4/12 AI 管家离线解析并应用浅色主题成功');
 
   // 5. 刷新验证持久化
   await cdp.call('Page.reload', { ignoreCache: false });
@@ -442,7 +442,7 @@ try {
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(150);
-  console.log('[e2e] 5/11 刷新页面持久化验证通过');
+  console.log('[e2e] 5/12 刷新页面持久化验证通过');
 
   // 6. 上下文透视台（花费诊断台）检查
   await cdp.eval(`(() => {
@@ -465,7 +465,7 @@ try {
   );
   await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
   await sleep(120);
-  console.log('[e2e] 6/11 上下文透视、花费诊断与好感度记录渲染通过');
+  console.log('[e2e] 6/12 上下文透视、花费诊断与好感度记录渲染通过');
 
   // 7. 接口配置档：另存一档 → 改模型 → 切回验证各档互不污染 → 刷新持久化
   await cdp.eval(`(() => {
@@ -570,7 +570,7 @@ try {
     'api profiles persisted after reload'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
-  console.log('[e2e] 7/11 接口配置档创建/切换/持久化通过');
+  console.log('[e2e] 7/12 接口配置档创建/切换/持久化通过');
 
   // 8. VN 视觉小说舞台：场景菜单切到 VN → 全屏舞台渲染 → 回到对话流
   await cdp.eval(`document.querySelector('button[aria-label="更多场景状态"]')?.click()`);
@@ -600,7 +600,7 @@ try {
     `return !document.querySelector('[aria-label="视觉小说舞台"]');`,
     'VN stage closed'
   );
-  console.log('[e2e] 8/11 VN 舞台切换/渲染/回到对话通过');
+  console.log('[e2e] 8/12 VN 舞台切换/渲染/回到对话通过');
 
   // 9. AI 管家「模组体检 & 试跑」标签页
   await cdp.eval(`(() => {
@@ -623,7 +623,7 @@ try {
     'mod linter tab rendered'
   );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
-  console.log('[e2e] 9/11 模组体检标签页静态体检与 Dry-Run 渲染通过');
+  console.log('[e2e] 9/12 模组体检标签页静态体检与 Dry-Run 渲染通过');
 
   // 10. 战争迷雾：私密发言开关 → 知情范围提示出现 → 关掉后消失
   const privateOn = await cdp.eval(`(() => {
@@ -645,7 +645,90 @@ try {
     `return !document.body.innerText.includes('私密发言：这条消息只写入当前在场角色的知情范围');`,
     'fog-of-war private hint cleared'
   );
-  console.log('[e2e] 10/11 战争迷雾私密发言开关通过');
+  console.log('[e2e] 10/12 战争迷雾私密发言开关通过');
+
+  // 10b. 长对话渲染窗口：超过 50 条只渲染最近一页；加载更早后眼前消息不跳走
+  // 页面卸载时会 flush 内存里的旧状态，直接改 localStorage 会被覆盖；
+  // 因此在新文档脚本执行前注入种子，确保 app 启动读到的就是长会话。
+  const longSeedScript = await cdp.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const key = 'starlore_rp_state_v1';
+      let raw;
+      try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch { return; }
+      if (!raw || !Array.isArray(raw.sessions) || raw.sessions.length === 0) return;
+      const session = raw.sessions.find((s) => s.id === raw.activeSessionId) || raw.sessions[0];
+      if (!session || !Array.isArray(session.messages)) return;
+      if (session.messages.some((m) => m.id === 'e2e-long-0')) return;
+      const base = session.messages.length;
+      for (let i = 0; i < 260; i += 1) {
+        session.messages.push({
+          id: 'e2e-long-' + i,
+          role: i % 2 === 0 ? 'user' : 'assistant',
+          content: '长对话回归消息 #' + (base + i) + '：用于验证分页窗口与滚动锚点。' + '内容'.repeat(30),
+          timestamp: Date.now() + i,
+        });
+      }
+      session.updatedAt = Date.now();
+      localStorage.setItem(key, JSON.stringify(raw));
+      localStorage.setItem('starlore_rp_state_ts_v1', String(Date.now()));
+    })();`,
+  });
+  assert(longSeedScript?.identifier, '长对话种子注入脚本注册失败');
+  await cdp.call('Page.reload', { ignoreCache: false });
+  await waitForExpr(
+    cdp,
+    `return document.querySelectorAll('[data-msg-id]').length > 0 && document.body.innerText.includes('显示更早消息');`,
+    'long conversation paged view'
+  );
+  await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
+    identifier: longSeedScript.identifier,
+  });
+  const pagedCount = await cdp.eval(`document.querySelectorAll('[data-msg-id]').length`);
+  assert(pagedCount <= 60, `长对话首屏渲染条数异常：${pagedCount}`);
+
+  const anchorInfo = await cdp.eval(`(() => {
+    const list = document.querySelector('[data-msg-id]')?.closest('.overflow-y-auto');
+    const topId = () => {
+      if (!list) return null;
+      const rect = list.getBoundingClientRect();
+      return [...list.querySelectorAll('[data-msg-id]')]
+        .filter((el) => el.getBoundingClientRect().bottom > rect.top + 8)
+        .map((el) => el.getAttribute('data-msg-id'))[0] || null;
+    };
+    const before = topId();
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('显示更早消息'));
+    if (!btn) return { before, after: null, clicked: false };
+    btn.click();
+    return { before, clicked: true };
+  })()`);
+  assert(anchorInfo.clicked, '长对话缺少「显示更早消息」按钮');
+  await sleep(350);
+  const anchorAfter = await cdp.eval(`(() => {
+    const list = document.querySelector('[data-msg-id]')?.closest('.overflow-y-auto');
+    if (!list) return { count: 0, top: null };
+    const rect = list.getBoundingClientRect();
+    const top = [...list.querySelectorAll('[data-msg-id]')]
+      .filter((el) => el.getBoundingClientRect().bottom > rect.top + 8)
+      .map((el) => el.getAttribute('data-msg-id'))[0] || null;
+    return { count: list.querySelectorAll('[data-msg-id]').length, top };
+  })()`);
+  assert(anchorAfter.count > pagedCount, `加载更早消息后条数未增加：${anchorAfter.count}`);
+  assert(
+    anchorAfter.top === anchorInfo.before,
+    `加载更早消息后视口顶部消息跳动：${anchorInfo.before} → ${anchorAfter.top}`
+  );
+
+  const collapsed = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('收起至最近 50 条'));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(collapsed, '长对话缺少「收起至最近 50 条」按钮');
+  await sleep(300);
+  const collapsedCount = await cdp.eval(`document.querySelectorAll('[data-msg-id]').length`);
+  assert(collapsedCount <= 60, `收起后渲染条数异常：${collapsedCount}`);
+  console.log('[e2e] 11/12 长对话分页与滚动锚点通过');
 
   // 11. 手机比例适配：9:20（360×800）与 3:4（600×800）不允许出现横向溢出
   const viewports = [
@@ -729,7 +812,7 @@ try {
 
     await cdp.eval(`document.querySelector('[role="dialog"] button[aria-label="关闭"]')?.click()`);
     await sleep(150);
-    console.log(`[e2e] 11/11 ${vp.name} 手机比例适配通过`);
+    console.log(`[e2e] 12/12 ${vp.name} 手机比例适配通过`);
   }
   await cdp.call('Emulation.clearDeviceMetricsOverride');
   await sleep(200);

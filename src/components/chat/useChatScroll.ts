@@ -1,25 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 interface UseChatScrollOptions {
   sessionId: string;
   messageCount: number;
   /** 最后一条消息的正文：流式输出时长度在变，条数不变，需要单独跟随 */
   lastContent: string;
+  /** 渲染窗口变化标识（如「显示更早消息」前后）：用于加载历史后补偿滚动位置 */
+  renderKey?: string;
 }
 
 /**
  * 聊天区的滚动策略：
  * - 用户贴底时自动跟随新内容；
- * - 往回翻历史时绝不抢滚动，只亮出「回到底部」。
+ * - 往回翻历史时绝不抢滚动，只亮出「回到底部」；
+ * - 加载更早消息时保持眼前那条消息不动（scrollHeight 差值补偿）。
  */
 export const useChatScroll = ({
   sessionId,
   messageCount,
   lastContent,
+  renderKey,
 }: UseChatScrollOptions) => {
   const scrollRef = useRef<HTMLElement | null>(null);
   const stickToBottom = useRef(true);
   const scrollRaf = useRef<number | null>(null);
+  const anchorRef = useRef<{ height: number; top: number } | null>(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
 
   const isNearBottom = useCallback(() => {
@@ -59,6 +64,28 @@ export const useChatScroll = ({
     stickToBottom.current = true;
   }, []);
 
+  /** 定位到旧消息时先解除自动跟随，否则下一帧会被拉回底部 */
+  const releaseFollow = useCallback(() => {
+    stickToBottom.current = false;
+  }, []);
+
+  /** 在触发「加载更早消息」等会改变列表高度的操作前，记录当前滚动基准 */
+  const holdScrollAnchor = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    anchorRef.current = { height: el.scrollHeight, top: el.scrollTop };
+  }, []);
+
+  // 渲染窗口变化后（DOM 已提交、尚未绘制）按高度差回填滚动位置，眼前的消息不会跳走
+  useLayoutEffect(() => {
+    const saved = anchorRef.current;
+    const el = scrollRef.current;
+    if (!saved || !el) return;
+    anchorRef.current = null;
+    const delta = el.scrollHeight - saved.height;
+    if (delta !== 0) el.scrollTop = saved.top + delta;
+  }, [renderKey]);
+
   // 切换存档：直接跳到最新一条，不做动画
   useEffect(() => {
     stickToBottom.current = true;
@@ -77,5 +104,13 @@ export const useChatScroll = ({
     return () => cancelAnimationFrame(raf);
   }, [lastContent, scrollToBottom]);
 
-  return { scrollRef, showJumpToBottom, handleScroll, scrollToBottom, pinToBottom };
+  return {
+    scrollRef,
+    showJumpToBottom,
+    handleScroll,
+    scrollToBottom,
+    pinToBottom,
+    releaseFollow,
+    holdScrollAnchor,
+  };
 };

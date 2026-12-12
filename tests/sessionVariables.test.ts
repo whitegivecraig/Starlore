@@ -6,6 +6,7 @@ import {
   deleteMessageInState,
   resolveVariablesBeforeMessage,
   restorePendingDeleteInState,
+  updateMessageContentInState,
 } from '../src/store/domains/sessionActions.ts';
 import { extractVariableUpdates } from '../src/utils/macroEngine.ts';
 
@@ -47,6 +48,24 @@ test('resolveVariablesBeforeMessage: 存档变量与目标快照不同（如导�
     resolveVariablesBeforeMessage(messages, 'm1', { 艾琳_好感: 32, 钥匙: true }),
     { 艾琳_好感: 32, 钥匙: true }
   );
+});
+
+test('流式更新消息：其他会话、其他消息与未变化字段保持原引用', () => {
+  const m1 = msg('m1');
+  const m2 = msg('m2');
+  const other = { id: 's2', messages: [msg('other')] } as ChatSession;
+  const session = { id: 's1', messages: [m1, m2], updatedAt: 1 } as ChatSession;
+  const prev = { sessions: [session, other] } as unknown as PersistedState;
+
+  const next = updateMessageContentInState(prev, 's1', 'm2', '新内容');
+  const nextSession = next.sessions[0];
+
+  assert.equal(next.sessions[1], other);
+  assert.equal(nextSession.messages[0], m1);
+  assert.equal(nextSession.messages[1].content, '新内容');
+  assert.equal(nextSession.messages[1].id, 'm2');
+  assert.equal(updateMessageContentInState(next, 'missing', 'm2', 'x'), next);
+  assert.equal(updateMessageContentInState(next, 's1', 'missing', 'x'), next);
 });
 
 test('删除消息后撤销：variables 跟着恢复到被删消息的快照', () => {
