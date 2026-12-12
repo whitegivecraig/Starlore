@@ -102,6 +102,12 @@ export function normalizeWorldLedger(raw: unknown): WorldLedger {
   const flags = normalizeFlags(source.flags);
   if (Object.keys(flags).length > 0) ledger.flags = flags;
 
+  // 用户拖拽排序的展示顺序：完整列表写入，缺省键由 UI 补到尾部
+  const flagOrder = cleanStringList(source.flagOrder, true);
+  if (flagOrder.length > 0) ledger.flagOrder = flagOrder;
+  const inventoryOrder = cleanStringList(source.inventoryOrder, true);
+  if (inventoryOrder.length > 0) ledger.inventoryOrder = inventoryOrder;
+
   return ledger;
 }
 
@@ -139,6 +145,9 @@ export function applyWorldStatePatch(
   }
   if (next.inventory) merged.inventory = { ...(base.inventory ?? {}), ...next.inventory };
   if (next.flags) merged.flags = { ...(base.flags ?? {}), ...next.flags };
+  // 顺序字段是「拖出来的完整列表」，直接覆盖，不做并集
+  if (next.flagOrder) merged.flagOrder = next.flagOrder;
+  if (next.inventoryOrder) merged.inventoryOrder = next.inventoryOrder;
 
   return merged;
 }

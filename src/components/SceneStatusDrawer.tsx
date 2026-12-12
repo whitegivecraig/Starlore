@@ -3,6 +3,7 @@ import {
   BookOpen,
   Check,
   Copy,
+  GripVertical,
   Heart,
   History,
   Plus,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { readCharacterAffection, readCustomVariables } from '../utils/affection.ts';
+import { moveById, orderedKeys } from '../utils/arrayOrder.ts';
 import {
   buildAffectionHistory,
   formatAffectionHistory,
@@ -137,7 +139,76 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
 
   const [newFlagKey, setNewFlagKey] = useState('');
   const [newFlagValue, setNewFlagValue] = useState('');
-  const flagEntries = Object.entries(worldState.flags ?? {});
+  // 世界标记 / 物品分组的展示顺序：以用户拖出来的顺序为准，新条目补到尾部
+  const flagKeys = orderedKeys(Object.keys(worldState.flags ?? {}), worldState.flagOrder);
+  const inventoryHolders = orderedKeys(
+    Object.keys(worldState.inventory ?? {}),
+    worldState.inventoryOrder
+  );
+  /** 条目拖拽：id 带类目前缀（flag: / holder: / item:），跨类目不串拖 */
+  const [draggingEntry, setDraggingEntry] = useState<string | null>(null);
+  const [dropEntry, setDropEntry] = useState<string | null>(null);
+  // 物品 chip 嵌在持有者卡里、两层都可拖：阻止冒泡，避免父层把手覆盖 draggingEntry
+  const entryDragSource = (id: string) => ({
+    draggable: true,
+    onDragStart: (e: React.DragEvent) => {
+      e.stopPropagation();
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', id);
+      setDraggingEntry(id);
+    },
+    onDragEnd: () => {
+      setDraggingEntry(null);
+      setDropEntry(null);
+    },
+  });
+  const entryDropTarget = (
+    id: string,
+    scope: string,
+    onMove: (from: string, to: string) => void
+  ) => ({
+    onDragOver: (e: React.DragEvent) => {
+      e.stopPropagation();
+      if (!draggingEntry || draggingEntry === id || !draggingEntry.startsWith(scope)) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDropEntry(id);
+    },
+    onDragLeave: () => setDropEntry((prev) => (prev === id ? null : prev)),
+    onDrop: (e: React.DragEvent) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const from = draggingEntry;
+      setDraggingEntry(null);
+      setDropEntry(null);
+      if (from && from !== id) onMove(from, id);
+    },
+  });
+  const moveFlag = (fromId: string, toId: string) => {
+    const next = moveById(flagKeys, (key) => key, fromId.slice('flag:'.length), toId.slice('flag:'.length));
+    commitLedger({ ...worldState, flagOrder: next });
+  };
+  const moveHolder = (fromId: string, toId: string) => {
+    const next = moveById(
+      inventoryHolders,
+      (h) => h,
+      fromId.slice('holder:'.length),
+      toId.slice('holder:'.length)
+    );
+    commitLedger({ ...worldState, inventoryOrder: next });
+  };
+  const moveInventoryItem = (fromId: string, toId: string) => {
+    const [fromHolder, fromItem] = fromId.slice('item:'.length).split('∥');
+    const [toHolder, toItem] = toId.slice('item:'.length).split('∥');
+    if (fromHolder !== toHolder) return; // 组内排序，不跨持有者
+    const items = worldState.inventory?.[fromHolder];
+    if (!items) return;
+    const nextItems = moveById(items, (x) => x, fromItem, toItem);
+    commitLedger({
+      ...worldState,
+      inventory: { ...(worldState.inventory ?? {}), [fromHolder]: nextItems },
+    });
+  };
   const addFlag = () => {
     const key = newFlagKey.trim();
     if (!key) return;
@@ -156,7 +227,6 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
 
   const [newItemHolder, setNewItemHolder] = useState('player');
   const [newItemName, setNewItemName] = useState('');
-  const inventoryEntries = Object.entries(worldState.inventory ?? {});
   const addItem = () => {
     const holder = newItemHolder.trim() || 'player';
     const item = newItemName.trim();
@@ -283,29 +353,45 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
 
           <div>
             <div className="mb-1 text-[11px] text-fg-muted">世界标记</div>
-            {flagEntries.length === 0 ? (
+            {flagKeys.length === 0 ? (
               <p className="text-[11px] text-fg-subtle">暂无标记，例如 metBoss=true。</p>
             ) : (
               <div className="space-y-1">
-                {flagEntries.map(([key, value]) => (
-                  <div
-                    key={key}
-                    className="flex items-center gap-2 rounded-lg border border-line bg-inset/60 px-2 py-1"
-                  >
-                    <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{key}</span>
-                    <span className="shrink-0 text-[11px] font-medium text-fg tabular-nums">
-                      {String(value)}
-                    </span>
-                    <IconButton
-                      size="icon-sm"
-                      label={`删除标记 ${key}`}
-                      onClick={() => removeFlag(key)}
-                      className="h-8 w-8"
+                {flagKeys.map((key) => {
+                  const value = worldState.flags?.[key];
+                  const entryId = `flag:${key}`;
+                  return (
+                    <div
+                      key={key}
+                      {...entryDragSource(entryId)}
+                      {...entryDropTarget(entryId, 'flag:', moveFlag)}
+                      className={cn(
+                        'flex items-center gap-2 rounded-lg border bg-inset/60 px-2 py-1 transition-colors',
+                        dropEntry === entryId && draggingEntry !== entryId
+                          ? 'border-accent bg-accent-soft/30'
+                          : 'border-line',
+                        draggingEntry === entryId && 'opacity-50'
+                      )}
                     >
-                      <X className="h-3 w-3" />
-                    </IconButton>
-                  </div>
-                ))}
+                      <GripVertical
+                        className="h-3.5 w-3.5 shrink-0 cursor-grab text-fg-subtle active:cursor-grabbing"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 flex-1 truncate text-[11px] text-fg-muted">{key}</span>
+                      <span className="shrink-0 text-[11px] font-medium text-fg tabular-nums">
+                        {String(value)}
+                      </span>
+                      <IconButton
+                        size="icon-sm"
+                        label={`删除标记 ${key}`}
+                        onClick={() => removeFlag(key)}
+                        className="h-8 w-8"
+                      >
+                        <X className="h-3 w-3" />
+                      </IconButton>
+                    </div>
+                  );
+                })}
               </div>
             )}
             {/* 用网格分配列宽：Input 自带 w-full，靠 flex + 固定宽度会在窄屏把行撑出卡片 */}
@@ -339,39 +425,70 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
 
           <div>
             <div className="mb-1 text-[11px] text-fg-muted">关键物品</div>
-            {inventoryEntries.length === 0 ? (
+            {inventoryHolders.length === 0 ? (
               <p className="text-[11px] text-fg-subtle">暂无记录，按持有者登记关键物品。</p>
             ) : (
               <div className="space-y-1.5">
-                {inventoryEntries.map(([holder, items]) => {
+                {inventoryHolders.map((holder) => {
+                  const items = worldState.inventory?.[holder] ?? [];
                   const holderName =
                     holder === 'player'
                       ? '我（player）'
                       : people.find((p) => p.id === holder || p.name === holder)?.name ?? holder;
+                  const holderId = `holder:${holder}`;
                   return (
                     <div
                       key={holder}
-                      className="rounded-lg border border-line bg-inset/60 px-2 py-1.5"
+                      {...entryDragSource(holderId)}
+                      {...entryDropTarget(holderId, 'holder:', moveHolder)}
+                      className={cn(
+                        'rounded-lg border bg-inset/60 px-2 py-1.5 transition-colors',
+                        dropEntry === holderId && draggingEntry !== holderId
+                          ? 'border-accent bg-accent-soft/30'
+                          : 'border-line',
+                        draggingEntry === holderId && 'opacity-50'
+                      )}
                     >
-                      <div className="mb-1 text-[10px] text-fg-subtle">{holderName}</div>
+                      <div className="mb-1 flex items-center gap-1 text-[10px] text-fg-subtle">
+                        <GripVertical
+                          className="h-3 w-3 shrink-0 cursor-grab active:cursor-grabbing"
+                          aria-hidden="true"
+                        />
+                        {holderName}
+                      </div>
                       <div className="flex flex-wrap gap-1">
-                        {items.map((item) => (
-                          <span
-                            key={item}
-                            className="inline-flex max-w-full items-center gap-1 rounded-full border border-line bg-raised px-1.5 py-px text-[10px] break-words text-fg-muted"
-                          >
-                            {item}
-                            <button
-                              type="button"
-                              onClick={() => removeItem(holder, item)}
-                              title={`删除物品 ${item}`}
-                              aria-label={`删除物品 ${item}`}
-                              className="-m-1 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-subtle transition-colors hover:text-danger-fg"
+                        {items.map((item) => {
+                          const itemId = `item:${holder}∥${item}`;
+                          return (
+                            <span
+                              key={item}
+                              {...entryDragSource(itemId)}
+                              {...entryDropTarget(itemId, 'item:', moveInventoryItem)}
+                              className={cn(
+                                'inline-flex max-w-full cursor-grab items-center gap-1 rounded-full border bg-raised px-1.5 py-px text-[10px] break-words text-fg-muted active:cursor-grabbing',
+                                dropEntry === itemId && draggingEntry !== itemId
+                                  ? 'border-accent bg-accent-soft/40'
+                                  : 'border-line',
+                                draggingEntry === itemId && 'opacity-50'
+                              )}
                             >
-                              <X className="h-2.5 w-2.5" />
-                            </button>
-                          </span>
-                        ))}
+                              <GripVertical
+                                className="h-2.5 w-2.5 shrink-0 text-fg-subtle"
+                                aria-hidden="true"
+                              />
+                              {item}
+                              <button
+                                type="button"
+                                onClick={() => removeItem(holder, item)}
+                                title={`删除物品 ${item}`}
+                                aria-label={`删除物品 ${item}`}
+                                className="-m-1 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-subtle transition-colors hover:text-danger-fg"
+                              >
+                                <X className="h-2.5 w-2.5" />
+                              </button>
+                            </span>
+                          );
+                        })}
                       </div>
                     </div>
                   );

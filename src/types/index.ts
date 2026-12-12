@@ -76,9 +76,24 @@ export interface Character {
   innerThought?: boolean;
 }
 
+/** 本地导入的舞台模型资产（由 Rust 端按角色隔离落盘，经 Tauri asset 协议读取） */
+export interface StageModelLocalRef {
+  /** 模型种类（Live2D / VRM），由导入时的格式探测决定 */
+  kind: 'live2d' | 'vrm';
+  /** 入口文件的绝对路径（*.model3.json / *.vrm / *.glb / *.gltf） */
+  entryPath: string;
+  /** 用户导入时选择的原始文件名 / 目录名 */
+  displayName: string;
+  sizeBytes?: number;
+  importedAt: number;
+}
+
 export interface StageModelConfig {
   type: 'none' | 'sprite' | 'vrm' | 'live2d';
+  /** 远端模型地址（http/https/data），与 local 二选一 */
   modelUrl?: string;
+  /** 本地导入的模型资产；存在时优先于 modelUrl */
+  local?: StageModelLocalRef;
 }
 
 /** 一次角色卡优化（手动或自动）留下的水位线 */
@@ -165,6 +180,10 @@ export interface WorldLedger {
   inventory?: Record<string, string[]>;
   /** 结构化世界标记：开关、计数、状态等 */
   flags?: Record<string, string | number | boolean>;
+  /** 用户拖拽排序后的标记展示顺序（缺失键排后，旧键丢弃） */
+  flagOrder?: string[];
+  /** 用户拖拽排序后的物品持有者分组顺序 */
+  inventoryOrder?: string[];
 }
 
 /** 一段剧情的长期摘要：防止长对话丢设定、人设漂移 */
