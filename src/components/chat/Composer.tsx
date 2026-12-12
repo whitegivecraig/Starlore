@@ -58,6 +58,8 @@ interface ComposerProps {
   voiceInput: VoiceInputState;
   speechError: string | null;
   onDismissSpeechError: () => void;
+  /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
+  fullWidth?: boolean;
 }
 
 /** 输入框上方的弹出菜单：点外面关闭，Esc 也关 */
@@ -152,6 +154,7 @@ export const Composer: React.FC<ComposerProps> = ({
   voiceInput,
   speechError,
   onDismissSpeechError,
+  fullWidth = false,
 }) => {
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [personaMenuOpen, setPersonaMenuOpen] = useState(false);
@@ -212,7 +215,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   return (
     <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 py-2.5 sm:px-3">
-      <div className="mx-auto w-full max-w-4xl">
+      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），

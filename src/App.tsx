@@ -25,9 +25,17 @@ const SCENE_DOCK_MAX_WIDTH = 720;
 
 /** PC 左侧「剧情存档与分支」常驻列：拖出来的宽度记在本机 */
 const SESSIONS_WIDTH_KEY = 'starlore-sessions-width';
-const SESSIONS_DEFAULT_WIDTH = 320;
 const SESSIONS_MIN_WIDTH = 240;
 const SESSIONS_MAX_WIDTH = 560;
+
+/** 两列布局默认「存档:聊天」= 1:4，按视口五分之一给并夹在拖拽范围内 */
+function defaultSessionsWidth(): number {
+  const vw = typeof window === 'undefined' ? 1280 : window.innerWidth;
+  return Math.min(
+    SESSIONS_MAX_WIDTH,
+    Math.max(SESSIONS_MIN_WIDTH, Math.round(vw / 5))
+  );
+}
 
 function readSceneDockOpen(): boolean {
   try {
@@ -46,13 +54,13 @@ function readSceneDockWidth(): number {
 function readSessionsWidth(): number {
   try {
     const raw = Number(window.localStorage.getItem(SESSIONS_WIDTH_KEY));
-    if (!Number.isFinite(raw) || raw <= 0) return SESSIONS_DEFAULT_WIDTH;
+    if (!Number.isFinite(raw) || raw <= 0) return defaultSessionsWidth();
     return Math.min(
       SESSIONS_MAX_WIDTH,
       Math.max(SESSIONS_MIN_WIDTH, Math.round(raw))
     );
   } catch {
-    return SESSIONS_DEFAULT_WIDTH;
+    return defaultSessionsWidth();
   }
 }
 
@@ -434,6 +442,7 @@ export function App() {
                       archiveOpen={sceneDockVisible || mobileArchiveOpen}
                       onToggleArchive={toggleArchive}
                       dockSlotEl={sceneDockVisible ? sceneDockEl : null}
+                      contentFullWidth={!sceneDockVisible}
                       leadingExtra={columnDragHandle('chat', '聊天')}
                       dockHeaderExtra={columnDragHandle('dock', '本场剧场档案')}
                       paused={settingsOpen || sessionsOpen}

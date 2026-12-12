@@ -114,6 +114,8 @@ interface ChatViewProps {
   leadingExtra?: React.ReactNode;
   /** 停靠栏标题左侧插槽：同上，用于「本场剧场档案」列 */
   dockHeaderExtra?: React.ReactNode;
+  /** 只有聊天一列（档案栏关闭）时消息区铺满整列宽度 */
+  contentFullWidth?: boolean;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -128,6 +130,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   dockSlotEl = null,
   leadingExtra,
   dockHeaderExtra,
+  contentFullWidth = false,
 }) => {
   const {
     activeSession,
@@ -867,6 +870,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           icebreakers={icebreakers}
           onPickIcebreaker={setInput}
           showIcebreakers={activeSession.messages.length === 1}
+          fullWidth={contentFullWidth}
         />
       </div>
 
@@ -996,6 +1000,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         }}
         onRetry={() => void replySuggest.request()}
         onClose={replySuggest.close}
+        fullWidth={contentFullWidth}
       />
 
       <Composer
@@ -1021,6 +1026,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         voiceInput={voiceInput}
         speechError={speechError}
         onDismissSpeechError={dismissSpeechError}
+        fullWidth={contentFullWidth}
       />
 
       {imageTarget && (

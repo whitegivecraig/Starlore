@@ -4,6 +4,7 @@ import type { ChatMessage } from '../../types/index.ts';
 import type { ChatMessageRange } from '../../utils/chatHistoryView.ts';
 import type { MessageActionId } from '../../utils/messageActionBar.ts';
 import { Button } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
 import { MessageItem, type BubbleVariant } from './MessageItem.tsx';
 import type { useMessageActions } from './useMessageActions.ts';
 
@@ -53,6 +54,8 @@ interface MessageListProps {
   icebreakers: string[];
   onPickIcebreaker: (text: string) => void;
   showIcebreakers: boolean;
+  /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
+  fullWidth?: boolean;
 }
 
 /** 消息滚动区：分页入口 + 逐条渲染 + 破冰建议 + 回到底部 / 复制提示浮层 */
@@ -85,6 +88,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   icebreakers,
   onPickIcebreaker,
   showIcebreakers,
+  /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
+  fullWidth = false,
 }) => {
   const total = messages.length;
   return (
@@ -96,7 +101,12 @@ export const MessageList: React.FC<MessageListProps> = ({
         className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5"
         style={{ contain: 'layout paint', willChange: 'scroll-position' }}
       >
-        <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
+        <div
+          className={cn(
+            'mx-auto flex w-full flex-col space-y-4',
+            fullWidth ? 'max-w-none' : 'max-w-4xl'
+          )}
+        >
           {(messageRange.start > 0 || historyMode === 'anchor') && (
             <div className="flex flex-wrap items-center justify-center gap-2 pb-1">
               {messageRange.start > 0 && (

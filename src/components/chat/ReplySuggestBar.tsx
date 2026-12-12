@@ -1,6 +1,7 @@
 import React from 'react';
 import { Loader2, RefreshCw, Sparkles, X } from 'lucide-react';
 import { IconButton } from '../ui/index.ts';
+import { cn } from '../ui/cn.ts';
 
 interface ReplySuggestBarProps {
   open: boolean;
@@ -12,6 +13,8 @@ interface ReplySuggestBarProps {
   onPick: (text: string) => void;
   onRetry: () => void;
   onClose: () => void;
+  /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
+  fullWidth?: boolean;
 }
 
 /**
@@ -27,6 +30,7 @@ export const ReplySuggestBar: React.FC<ReplySuggestBarProps> = ({
   onPick,
   onRetry,
   onClose,
+  fullWidth = false,
 }) => {
   if (!open) return null;
 
@@ -35,7 +39,7 @@ export const ReplySuggestBar: React.FC<ReplySuggestBarProps> = ({
       data-reply-suggest="open"
       className="relative z-10 shrink-0 border-t border-line bg-raised/85 px-2.5 py-2 backdrop-blur-xs sm:px-3"
     >
-      <div className="mx-auto w-full max-w-4xl">
+      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
         <div className="mb-1.5 flex items-center gap-1.5 px-0.5">
           <Sparkles className="h-3 w-3 text-accent" />
           <span className="text-[11px] font-medium text-fg">接话选项</span>
