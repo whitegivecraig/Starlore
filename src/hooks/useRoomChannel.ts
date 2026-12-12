@@ -21,7 +21,7 @@ import {
   type RoomSnapshot,
 } from '../utils/roomProtocol.ts';
 import { createRoomTransport } from '../utils/roomTransport.ts';
-import { getLanRelayUrl, pingRelay } from '../utils/syncClient.ts';
+import { getRelayCandidates, pingRelay } from '../utils/syncClient.ts';
 import { uid } from '../utils/id.ts';
 import {
   ROOM_DIRECTIVE_EVENT,
@@ -73,12 +73,24 @@ export function useRoomChannel(): RoomChannel {
   const hostRef = useRef<RelayHost | null>(null);
   const peerRef = useRef<RoomPeerClient | null>(null);
 
-  const relayUrl = useMemo(
-    () => (apiConfig.syncRelayUrl || '').trim() || getLanRelayUrl(),
-    [apiConfig.syncRelayUrl]
-  );
-  /** 没有显式配置中转地址，走的是内置局域网中转（仅 vite dev / preview 可用） */
-  const usingLanFallback = !apiConfig.syncRelayUrl?.trim();
+  /**
+   * 中转地址候选：显式配置了就用它；否则按优先级尝试
+   * 1) 同源 /sync-relay 反代（个人站 nginx 已配置，生产零配置可用）
+   * 2) 内置 __lan_sync（仅 vite dev / preview）
+   */
+  const relayCandidates = useMemo(() => {
+    const explicit = (apiConfig.syncRelayUrl || '').trim();
+    return explicit ? [explicit] : getRelayCandidates();
+  }, [apiConfig.syncRelayUrl]);
+  /** 真正选中（探测可达）的中转地址，随探测结果更新 */
+  const [relayUrl, setRelayUrl] = useState(relayCandidates[0] || '');
+  /** 没有显式配置中转地址，走的是内置候选而不是用户填写的地址 */
+  const usingDefaultRelay = !apiConfig.syncRelayUrl?.trim();
+
+  // 配置变化后若当前选中的地址已不在候选里，渲染期直接退回首选候选
+  if (!relayCandidates.includes(relayUrl)) {
+    setRelayUrl(relayCandidates[0] || '');
+  }
 
   const patchState = useCallback((patch: Partial<RoomChannelState>) => {
     setState((prev) => ({ ...prev, ...patch }));
@@ -89,26 +101,35 @@ export function useRoomChannel(): RoomChannel {
    * 返回 false 时已向面板写入错误文案，调用方直接 return。
    */
   const ensureRelayReachable = useCallback(async (): Promise<boolean> => {
-    if (!relayUrl) {
+    if (relayCandidates.length === 0) {
       patchState({
-        error: '还没有可用的同步中转地址：请先在「设置 → 模型与数据」填写，或确认当前站点启用了局域网中转。',
+        error: '还没有可用的同步中转地址：请先在「设置 → 模型与数据」填写，或确认当前站点已配置同源 /sync-relay 反代。',
       });
       return false;
     }
-    const probe = await pingRelay(relayUrl);
-    if (probe.ok) return true;
-    const hint = usingLanFallback
-      ? `内置局域网中转在当前环境不可用（${probe.detail}）；它只在 vite dev / preview 下提供。` +
+    // 逐个候选探测，选中第一个可达的（显式配置时列表只有一项）
+    let lastDetail = '';
+    for (const candidate of relayCandidates) {
+      const probe = await pingRelay(candidate);
+      if (probe.ok) {
+        setRelayUrl(candidate);
+        return true;
+      }
+      lastDetail = probe.detail;
+    }
+    const hint = usingDefaultRelay
+      ? `内置同步中转都不可用（${lastDetail}）；当前站点会自动尝试同源 /sync-relay 反代与内置 __lan_sync。` +
         '请在「设置 → 模型与数据 → 同步中转地址」填写一个独立的同步中转服务（Cloudflare Worker 或自托管 Python 中转）。'
-      : `同步中转探测失败（${probe.detail}）。` +
+      : `同步中转探测失败（${lastDetail}）。` +
         '请检查「设置 → 模型与数据 → 同步中转地址」是否指向支持读写的同步中转服务，而不是剧场页面本身。';
     patchState({ busy: false, error: hint });
     return false;
-  }, [patchState, relayUrl, usingLanFallback]);
+  }, [patchState, relayCandidates, usingDefaultRelay]);
 
   useEffect(() => {
     return () => {
-      // 卸载（关窗）即停：房间随面板存活，面板关了就没有继续占中转的理由
+      // 仅在页面销毁时停止：面板收起不再结束房间（RoomModal 只隐藏 UI），
+      // 房间会一直保持在线，直到显式「关闭/离开房间」或页面关闭
       hostRef.current?.stop();
       peerRef.current?.stop();
     };

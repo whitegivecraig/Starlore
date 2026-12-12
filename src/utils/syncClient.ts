@@ -54,6 +54,34 @@ export function getLanRelayUrl(): string {
 }
 
 /**
+ * 同源反代中转地址：个人站（http://<host>/rp/）在 nginx 里把 /sync-relay/ 反代到
+ * 自托管 relay，因此生产构建下「零配置」应当优先用它——旧的默认值 ${base}/__lan_sync
+ * 在生产环境会被 SPA 回退成 HTML（GET 200 / PUT 405），导致房间假开播、成员永远为空。
+ */
+export function getSameOriginRelayUrl(): string {
+  if (typeof window === 'undefined') return '';
+  return `${window.location.origin}/sync-relay`;
+}
+
+/**
+ * 未显式配置「同步中转地址」时的候选列表，按优先级去重：
+ * 1) 同源 /sync-relay 反代（生产站点零配置可用）
+ * 2) 内置 __lan_sync（vite dev / preview）
+ */
+export function getRelayCandidates(): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const url of [getSameOriginRelayUrl(), getLanRelayUrl()]) {
+    const norm = normalizeRelayUrl(url);
+    if (norm && !seen.has(norm)) {
+      seen.add(norm);
+      out.push(norm);
+    }
+  }
+  return out;
+}
+
+/**
  * 探测当前站点是否支持零配置局域网同步中转，并顺带返回本机的局域网 IPv4 列表
  */
 export async function probeLanRelay(): Promise<{ ok: boolean; lanHosts: string[]; url: string }> {
@@ -115,7 +143,7 @@ export function parseCloudSyncCode(raw: string): { id: string; keyStr: string } 
 export async function pingRelay(
   relayUrl: string
 ): Promise<{ ok: boolean; detail: string }> {
-  const base = normalizeRelayUrl(relayUrl) || getLanRelayUrl();
+  const base = normalizeRelayUrl(relayUrl) || getRelayCandidates()[0];
   if (!base) return { ok: false, detail: '还没填地址' };
   try {
     const res = await fetch(`${base}/sync`, {
@@ -195,9 +223,8 @@ export async function uploadSyncPayload(
   relayUrl: string
 ): Promise<CloudSyncUploadResult> {
   const explicitBase = normalizeRelayUrl(relayUrl);
-  const lanBase = getLanRelayUrl();
-  const base = explicitBase || lanBase;
-  const usedLanRelay = !explicitBase || explicitBase === lanBase;
+  const base = explicitBase || getRelayCandidates()[0];
+  const usedLanRelay = !explicitBase;
   if (!base) {
     throw new Error('请先填写同步中转服务地址（Cloudflare Worker 等），或改用「离线压缩码」');
   }
@@ -273,7 +300,7 @@ export async function resolveSyncInput(
   }
 
   const explicitBase = normalizeRelayUrl(relayUrl);
-  const base = explicitBase || getLanRelayUrl();
+  const base = explicitBase || getRelayCandidates()[0];
   if (!base) {
     throw new Error('导入云端同步码需要先填写「同步中转服务地址」');
   }

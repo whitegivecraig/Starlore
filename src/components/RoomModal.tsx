@@ -5,7 +5,9 @@
  * - DM 创建房间：拿到邀请码 RM-<roomId>.<key>，把它发给朋友即可；
  * - 玩家粘贴邀请码加入：看到成员列表与「房间动态」流，发言走指令上行。
  *
- * 房间生命周期跟着面板走：关掉面板即离开/关闭房间（页面上有明示）。
+ * 房间生命周期独立于面板：DM 需要回聊天里跑团，面板随时可以收起
+ * （点 X / 面板外只隐藏 UI，host 继续广播、guest 继续轮询）；
+ * 只有显式点底部「关闭房间 / 离开房间」才结束会话。
  */
 
 import React, { useMemo, useState } from 'react';
@@ -114,9 +116,14 @@ export const RoomModal: React.FC<RoomModalProps> = ({ open, onClose }) => {
 
   const characterName = (id?: string) => characters.find((c) => c.id === id)?.name;
 
-  const handleClose = async () => {
-    if (state.phase !== 'setup') await actions.leaveRoom();
+  /** 收起面板：只隐藏 UI，房间（host 广播 / guest 轮询）在后台继续保持在线 */
+  const handleDismiss = () => {
     onClose();
+  };
+
+  /** 显式结束会话：host 关房 / guest 离房；结束后回到未加入状态 */
+  const handleLeave = async () => {
+    await actions.leaveRoom();
   };
 
   const handleCopy = async () => {
@@ -139,7 +146,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({ open, onClose }) => {
   return (
     <Modal
       open={open}
-      onClose={handleClose}
+      onClose={handleDismiss}
       title={
         state.phase === 'host'
           ? '联机房间 · 我是 DM'
@@ -165,7 +172,7 @@ export const RoomModal: React.FC<RoomModalProps> = ({ open, onClose }) => {
           <Button
             variant={state.phase === 'host' ? 'danger' : 'secondary'}
             icon={<LogOut className="h-3.5 w-3.5" />}
-            onClick={handleClose}
+            onClick={() => void handleLeave()}
           >
             {state.phase === 'host' ? '关闭房间' : '离开房间'}
           </Button>
@@ -331,6 +338,12 @@ export const RoomModal: React.FC<RoomModalProps> = ({ open, onClose }) => {
             </p>
           )}
         </div>
+      )}
+
+      {inRoom && (
+        <p className="text-center text-[10px] leading-relaxed text-fg-subtle/80">
+          收起面板（点 X / 面板外）房间仍保持在线；只有点下方按钮才会结束。
+        </p>
       )}
     </Modal>
   );
