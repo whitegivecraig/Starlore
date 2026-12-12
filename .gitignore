@@ -14,6 +14,10 @@ dist-ssr
 # 浏览器调试/截图缓存（体积很大，绝不能进构建扫描范围）
 .tmp-cdp2/
 .tmp-cdp2-shots/
+# E2E / CSP 冒烟与部署临时产物（运行期生成，不入库）
+.tmp-csp-profile-*/
+.tmp-deploy/
+.tmp-clean/
 .glm-*/
 .glm-*.mjs
 *.local
