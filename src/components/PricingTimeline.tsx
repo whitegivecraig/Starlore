@@ -4,7 +4,7 @@ import type { PricingWindow } from '../utils/pricingCatalog.ts';
 interface PricingTimelineProps {
   /** 谷时时段（分钟数），跨零点会自动拆成两段 */
   windows: PricingWindow[];
-  /** 当前北京时间分钟数：给了就画一根「现在」指针 */
+  /** 当前本地时间分钟数：给了就画一根「现在」指针 */
   nowMinute?: number;
   className?: string;
 }

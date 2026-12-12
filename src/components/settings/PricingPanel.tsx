@@ -3,10 +3,10 @@ import { ChevronRight, Clock } from 'lucide-react';
 import type { ApiConfig } from '../../types/index.ts';
 import { isLocalBaseUrl } from '../../utils/llmClient.ts';
 import {
-  beijingMinuteOfDay,
   formatMinuteOfDay,
   formatRemainingLong,
   formatWindowRange,
+  localMinuteOfDay,
 } from '../../utils/pricingClock.ts';
 import { usePricingPhase } from '../../hooks/usePricingPhase.ts';
 import { cn } from '../ui/index.ts';
@@ -93,10 +93,10 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
               </div>
             </div>
 
-            <PricingTimeline windows={windows} nowMinute={beijingMinuteOfDay(now)} />
+            <PricingTimeline windows={windows} nowMinute={localMinuteOfDay(now)} />
 
             <p className="text-[10px] leading-relaxed text-fg-subtle">
-              当前北京时间 {formatMinuteOfDay(beijingMinuteOfDay(now))}（按本机时钟判峰谷）· 时区固定按北京时间
+              当前本地时间 {formatMinuteOfDay(localMinuteOfDay(now))}（按本机时区判峰谷）· 时段跟随设备时区
               {windows.length > 0 ? `，谷时 ${windows.map(formatWindowRange).join('、')}` : ''}。
               {pricing.source} · 价目更新于 {pricing.updatedAt}；这里只是估算，实际账单以服务商为准。
             </p>

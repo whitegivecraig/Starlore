@@ -16,7 +16,7 @@ export interface TokenPrice {
 }
 
 export interface PricingWindow {
-  /** 时段起点：北京时间当天 0 点起的分钟数 */
+  /** 时段起点：本地当天 0 点起的分钟数（按设备时区解释） */
   startMin: number;
   /** 时段终点：分钟数；小于 startMin 表示跨零点 */
   endMin: number;
@@ -34,7 +34,7 @@ export interface ModelPricing {
   offPeak?: TokenPrice;
   /** 谷时时段；缺省表示全天标准价 */
   windows?: PricingWindow[];
-  /** 计时时区：官方口径固定北京时间 */
+  /** 官方价目原始时区；界面展示与峰谷判定统一按设备本地时区 */
   timezone: string;
   /** 价目表更新时间（YYYY-MM） */
   updatedAt: string;
@@ -57,7 +57,7 @@ const PRICING_TABLE: ReadonlyArray<{ match: RegExp; pricing: ModelPricing }> = [
       windows: [{ startMin: 30, endMin: 8 * 60 + 30, label: '谷时 2.5 折' }],
       timezone: 'Asia/Shanghai',
       updatedAt: '2026-12',
-      source: 'DeepSeek 官方价目 · 错峰优惠（北京时间 00:30–08:30）',
+      source: 'DeepSeek 官方价目 · 错峰优惠 00:30–08:30（按本机时区显示）',
     },
   },
   {
@@ -70,7 +70,7 @@ const PRICING_TABLE: ReadonlyArray<{ match: RegExp; pricing: ModelPricing }> = [
       windows: [{ startMin: 30, endMin: 8 * 60 + 30, label: '谷时 5 折' }],
       timezone: 'Asia/Shanghai',
       updatedAt: '2026-12',
-      source: 'DeepSeek 官方价目 · 错峰优惠（北京时间 00:30–08:30）',
+      source: 'DeepSeek 官方价目 · 错峰优惠 00:30–08:30（按本机时区显示）',
     },
   },
 ];

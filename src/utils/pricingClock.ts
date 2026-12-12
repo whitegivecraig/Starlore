@@ -1,14 +1,13 @@
 /**
  * 峰谷时段判定
  *
- * 官方错峰优惠一律按北京时间算，所以这里不跟随设备时区：中国没有夏令时，
- * 直接把时间戳平移 +08:00 再按 UTC 取值，比 Intl 更省也更好测。
+ * 时段窗口按设备本地时区解释：以本机当天 0 点为基准换算分钟数，
+ * 不写死 UTC+8，设备在哪个时区就按哪个时区的墙钟判峰谷。
  */
 
 import type { ModelPricing, PricingWindow } from './pricingCatalog.ts';
 import { offPeakRatio } from './pricingCatalog.ts';
 
-const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MINUTE_MS = 60 * 1000;
 
@@ -30,14 +29,16 @@ interface Interval {
   label: string;
 }
 
-/** 北京时间当天 0 点的时间戳 */
-export function beijingDayStart(ms: number): number {
-  return Math.floor((ms + BEIJING_OFFSET_MS) / DAY_MS) * DAY_MS - BEIJING_OFFSET_MS;
+/** 本地当天 0 点的时间戳 */
+export function localDayStart(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
 }
 
-/** 北京时间当天已过的分钟数（0–1439） */
-export function beijingMinuteOfDay(ms: number): number {
-  return Math.floor((ms - beijingDayStart(ms)) / MINUTE_MS);
+/** 本地当天已过的分钟数（0–1439） */
+export function localMinuteOfDay(ms: number): number {
+  return Math.floor((ms - localDayStart(ms)) / MINUTE_MS);
 }
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
@@ -82,7 +83,7 @@ export function resolvePricingPhase(now: number, pricing: ModelPricing): Pricing
     };
   }
 
-  const dayStart = beijingDayStart(now);
+  const dayStart = localDayStart(now);
   const intervals: Interval[] = [];
   for (const offset of [-1, 0, 1]) {
     for (const window of windows) {
@@ -156,7 +157,7 @@ export function buildPeakOffPeakChip(
   phase: PricingPhase
 ): PeakOffPeakChip | null {
   const windowsText = (pricing.windows ?? []).map(formatWindowRange).join('、');
-  const base = `${pricing.label} · 北京时间${windowsText ? ` ${windowsText}` : ''}`;
+  const base = `${pricing.label} · 本地时间${windowsText ? ` ${windowsText}` : ''}`;
 
   if (phase.phase === 'offpeak') {
     return {
