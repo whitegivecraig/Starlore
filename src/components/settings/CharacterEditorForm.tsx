@@ -1,11 +1,18 @@
-import React from 'react';
-import { AudioLines, Download, ImagePlus, Save, Sparkles } from 'lucide-react';
+import React, { useState } from 'react';
+import { AudioLines, Download, FolderDown, ImagePlus, Save, Sparkles, Trash2 } from 'lucide-react';
 import type { SceneDirection } from '../../utils/mediaDirector.ts';
 import { ImageStudio } from '../ImageStudio.tsx';
 import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, Field, Input, Select, Textarea } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
-import type { ApiProfile, Character, Worldbook } from '../../types/index.ts';
+import type { ApiProfile, Character, StageModelLocalRef, Worldbook } from '../../types/index.ts';
+import {
+  formatStageAssetSize,
+  importStageModel,
+  isStageAssetAvailable,
+  pickStageModelSource,
+  removeStageModel,
+} from '../../utils/stageAssets.ts';
 import { EmotionSpritesSection } from './EmotionSpritesSection.tsx';
 
 interface CharacterEditorFormProps {
@@ -49,6 +56,44 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
 }) => {
   const hasPortrait =
     editing.avatar.startsWith('data:') || editing.avatar.startsWith('http');
+
+  // 本地模型导入只在 Starlore 桌面客户端内可用（原生文件选择器 + asset 协议）。
+  const stageAssetAvailable = isStageAssetAvailable();
+  const [stageImportBusy, setStageImportBusy] = useState(false);
+  const [stageImportError, setStageImportError] = useState<string | null>(null);
+
+  const applyImportedStageModel = (local: StageModelLocalRef) => {
+    onChange({ ...editing, stageModel: { type: local.kind, local } });
+  };
+
+  const handlePickStageSource = async (kind: 'file' | 'dir') => {
+    setStageImportError(null);
+    try {
+      const source = await pickStageModelSource(kind);
+      if (!source) return;
+      setStageImportBusy(true);
+      const local = await importStageModel(editing.id, source);
+      applyImportedStageModel(local);
+    } catch (err) {
+      setStageImportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setStageImportBusy(false);
+    }
+  };
+
+  const handleRemoveStageLocal = async () => {
+    setStageImportError(null);
+    const prev = editing.stageModel;
+    try {
+      await removeStageModel(editing.id);
+      onChange({
+        ...editing,
+        stageModel: { type: prev?.type ?? 'sprite', modelUrl: prev?.modelUrl },
+      });
+    } catch (err) {
+      setStageImportError(err instanceof Error ? err.message : String(err));
+    }
+  };
 
   return (
     <form onSubmit={onSave} className="space-y-3">
@@ -405,26 +450,47 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
             <Field label="角色舞台形象" hint="在聊天状态栏点击「舞台」展开互动立绘 / 3D">
               <Select
                 value={editing.stageModel?.type || 'sprite'}
-                onChange={(e) =>
+                onChange={(e) => {
+                  const next = e.target.value as 'none' | 'sprite' | 'vrm' | 'live2d' | 'rig';
+                  const prev = editing.stageModel;
+                  // 换类型时丢掉不再适用的本地模型引用，避免舞台渲染错分支。
+                  const keepLocal =
+                    prev?.local &&
+                    (next === 'vrm' || next === 'live2d' || next === 'rig') &&
+                    prev.local.kind === next;
                   onChange({
                     ...editing,
                     stageModel: {
-                      ...editing.stageModel,
-                      type: e.target.value as 'none' | 'sprite' | 'vrm' | 'live2d',
+                      type: next,
+                      ...(prev?.modelUrl ? { modelUrl: prev.modelUrl } : {}),
+                      ...(keepLocal ? { local: prev.local } : {}),
                     },
-                  })
-                }
+                  });
+                }}
               >
                 <option value="sprite">情绪差分立绘（零依赖）</option>
                 <option value="vrm">VRM 3D 模型（按需加载）</option>
                 <option value="live2d">Live2D 适配器（按需加载）</option>
+                <option value="rig">自定义 2D 网格绑定 RIG（JSON + parts 贴图）</option>
                 <option value="none">关闭舞台</option>
               </Select>
             </Field>
-            {(editing.stageModel?.type === 'vrm' || editing.stageModel?.type === 'live2d') && (
+            {(editing.stageModel?.type === 'vrm' ||
+              editing.stageModel?.type === 'live2d' ||
+              editing.stageModel?.type === 'rig') && (
               <Field
-                label={editing.stageModel.type === 'vrm' ? 'VRM 模型 URL' : 'Live2D model3.json URL'}
-                hint="支持自托管 HTTPS 或本地CORS服务地址"
+                label={
+                  editing.stageModel.type === 'vrm'
+                    ? 'VRM 模型 URL'
+                    : editing.stageModel.type === 'rig'
+                      ? 'RIG 清单 JSON URL'
+                      : 'Live2D model3.json URL'
+                }
+                hint={
+                  editing.stageModel?.local
+                    ? '已导入本地模型，舞台优先使用本地资产；此处 URL 仅作备用'
+                    : '支持自托管 HTTPS 或本地 CORS 服务地址'
+                }
               >
                 <Input
                   type="url"
@@ -435,18 +501,90 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
                       stageModel: {
                         type: editing.stageModel?.type || 'vrm',
                         modelUrl: e.target.value,
+                        ...(editing.stageModel?.local ? { local: editing.stageModel.local } : {}),
                       },
                     })
                   }
                   placeholder={
                     editing.stageModel.type === 'vrm'
                       ? 'https://.../character.vrm'
-                      : 'https://.../model.model3.json'
+                      : editing.stageModel.type === 'rig'
+                        ? 'https://.../rig.json（含 parts/ 贴图）'
+                        : 'https://.../model.model3.json'
                   }
                 />
               </Field>
             )}
           </div>
+
+          {(editing.stageModel?.type === 'vrm' ||
+            editing.stageModel?.type === 'live2d' ||
+            editing.stageModel?.type === 'rig') && (
+            <Field
+              label="本地模型包导入"
+              hint={
+                stageAssetAvailable
+                  ? '支持 ZIP 压缩包、Live2D 的 *.model3.json（可选整目录）、VRM 的 *.vrm / *.glb / *.gltf，以及声明 "format": "custom-2d-mesh-rig-v1" 的 RIG JSON（连同 parts/ 贴图）。按角色隔离存放，重复导入同类型将替换旧模型。'
+                  : '本地导入仅在 Starlore 桌面客户端内可用，浏览器版请使用上方 URL。'
+              }
+            >
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  {stageAssetAvailable ? (
+                    <>
+                      <Button
+                        size="xs"
+                        variant="accent-soft"
+                        icon={<FolderDown className="h-3 w-3" />}
+                        loading={stageImportBusy}
+                        onClick={() => handlePickStageSource('file')}
+                      >
+                        导入模型文件（ZIP / RIG / VRM）
+                      </Button>
+                      <Button
+                        size="xs"
+                        variant="secondary"
+                        icon={<FolderDown className="h-3 w-3" />}
+                        loading={stageImportBusy}
+                        onClick={() => handlePickStageSource('dir')}
+                      >
+                        选择模型目录
+                      </Button>
+                    </>
+                  ) : null}
+                  {editing.stageModel?.local ? (
+                    <span className="inline-flex min-w-0 items-center gap-1.5 text-[11px] text-success-fg">
+                      <span className="max-w-64 truncate" title={editing.stageModel.local.entryPath}>
+                        {editing.stageModel.local.displayName}
+                      </span>
+                      <span>
+                        ·{' '}
+                        {editing.stageModel.local.kind === 'live2d'
+                          ? 'Live2D'
+                          : editing.stageModel.local.kind === 'rig'
+                            ? 'RIG'
+                            : 'VRM'}
+                      </span>
+                      {formatStageAssetSize(editing.stageModel.local.sizeBytes) ? (
+                        <span>· {formatStageAssetSize(editing.stageModel.local.sizeBytes)}</span>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={handleRemoveStageLocal}
+                        className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-danger-fg cursor-pointer"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                        移除
+                      </button>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] text-fg-subtle">未导入本地模型</span>
+                  )}
+                </div>
+                {stageImportError && <Alert tone="danger">{stageImportError}</Alert>}
+              </div>
+            </Field>
+          )}
 
           {(editing.stageModel?.type || 'sprite') === 'sprite' && (
             <EmotionSpritesSection editing={editing} onChange={onChange} />

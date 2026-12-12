@@ -1,4 +1,5 @@
 mod memory_db;
+mod stage_assets;
 
 use serde::{Deserialize, Serialize};
 use std::fs;
@@ -33,7 +34,7 @@ fn legacy_vault_file_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
   Ok(dir.join("starlore-vault.json"))
 }
 
-fn sanitize_id(id: &str) -> Result<String, String> {
+pub(crate) fn sanitize_id(id: &str) -> Result<String, String> {
   let clean: String = id
     .chars()
     .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_')
@@ -42,6 +43,26 @@ fn sanitize_id(id: &str) -> Result<String, String> {
     return Err("invalid shard id".to_string());
   }
   Ok(clean)
+}
+
+// 本地舞台模型导入命令（实现在 stage_assets 模块，包一层保证 Tauri 命令宏在同一模块展开）。
+#[tauri::command]
+fn pick_stage_model_source(kind: String) -> Result<Option<stage_assets::PickedStageSource>, String> {
+  stage_assets::pick_stage_model_source_impl(kind)
+}
+
+#[tauri::command]
+async fn import_stage_model(
+  app: tauri::AppHandle,
+  role_id: String,
+  source: stage_assets::PickedStageSource,
+) -> Result<stage_assets::StageModelAsset, String> {
+  stage_assets::import_stage_model_impl(app, role_id, source).await
+}
+
+#[tauri::command]
+async fn delete_stage_model(app: tauri::AppHandle, role_id: String) -> Result<(), String> {
+  stage_assets::delete_stage_model_impl(app, role_id).await
 }
 
 fn shard_path(vault_dir: &Path, shard_type: &str, shard_id: Option<&str>) -> Result<PathBuf, String> {
@@ -268,6 +289,9 @@ pub fn run() {
       vault_list_sessions,
       read_vault_snapshot,
       get_vault_info,
+      pick_stage_model_source,
+      import_stage_model,
+      delete_stage_model,
       memory_db::memory_index_session,
       memory_db::memory_index_summaries,
       memory_db::memory_search_fts,

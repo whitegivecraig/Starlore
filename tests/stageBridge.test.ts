@@ -29,4 +29,18 @@ test('stageBridge: buildStageHtml generates isolated VRM and Live2D stage docume
   });
   assert.ok(live2dHtml.includes('starlore-stage-state'));
   assert.ok(live2dHtml.includes('https://example.com/char.model3.json'));
+  assert.ok(live2dHtml.includes('pixi-live2d-display@0.4.0/dist/cubism4.min.js'));
+  assert.ok(live2dHtml.includes('live2dcubismcore.min.js'));
+  assert.ok(live2dHtml.includes('Live2DModel.from'));
+
+  const rigHtml = buildStageHtml({
+    type: 'rig',
+    modelUrl: 'http://asset.localhost/C:/models/rig.json',
+    characterName: '测试角色',
+  });
+  assert.ok(rigHtml.includes('starlore-stage-state'));
+  assert.ok(rigHtml.includes('custom-2d-mesh-rig-v1'));
+  assert.ok(rigHtml.includes('PIXI.SimpleMesh'));
+  assert.ok(rigHtml.includes('headPivot'));
+  assert.ok(rigHtml.includes('mouthOpen'));
 });

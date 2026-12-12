@@ -3,6 +3,7 @@ import { SlidersHorizontal, Volume2, X } from 'lucide-react';
 import type { Character } from '../types/index.ts';
 import { detectEmotion, type EmotionTag } from '../utils/emotionSprite.ts';
 import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge.ts';
+import { isStageAssetAvailable, toStageAssetUrl } from '../utils/stageAssets.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { Badge, IconButton } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
@@ -57,18 +58,28 @@ export const StageDock: React.FC<StageDockProps> = ({
   );
 
   const stageType = character.stageModel?.type ?? 'sprite';
-  const modelUrl = character.stageModel?.modelUrl?.trim() ?? '';
+  const localAsset = character.stageModel?.local;
+  // 本地导入的模型种类由导入时的格式探测决定，优先级高于手选类型，避免两者不一致时渲染错分支。
+  const effectiveStageType =
+    localAsset && (stageType === 'vrm' || stageType === 'live2d' || stageType === 'rig')
+      ? localAsset.kind
+      : stageType;
+  const remoteUrl = character.stageModel?.modelUrl?.trim() ?? '';
+  const modelUrl = localAsset ? toStageAssetUrl(localAsset.entryPath) : remoteUrl;
   const useSandboxModel =
-    (stageType === 'vrm' || stageType === 'live2d') && modelUrl.length > 0;
+    isStageAssetAvailable()
+      ? (effectiveStageType === 'vrm' || effectiveStageType === 'live2d' || effectiveStageType === 'rig') &&
+        modelUrl.length > 0
+      : false;
 
   const srcDoc = useMemo(() => {
     if (!useSandboxModel) return '';
     return buildStageHtml({
-      type: stageType as 'vrm' | 'live2d',
+      type: effectiveStageType as 'vrm' | 'live2d' | 'rig',
       modelUrl,
       characterName: character.name,
     });
-  }, [useSandboxModel, stageType, modelUrl, character.name]);
+  }, [useSandboxModel, effectiveStageType, modelUrl, character.name]);
 
   useEffect(() => {
     if (!useSandboxModel) return;
@@ -160,7 +171,7 @@ export const StageDock: React.FC<StageDockProps> = ({
               <span className="ml-2 text-[11px] font-normal text-fg-subtle">
                 {emotionCount > 0 ? `已配 ${emotionCount}/6 情绪立绘` : '未配差分立绘（沿用主头像）'}
               </span>
-              {stageType !== 'none' && stageType !== 'sprite' && !modelUrl && (
+              {effectiveStageType !== 'none' && effectiveStageType !== 'sprite' && !modelUrl && (
                 <span className="ml-2 text-[11px] font-normal text-warn-fg">
                   （未填写模型 URL，已自动回退到情绪差分立绘）
                 </span>
