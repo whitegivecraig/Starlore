@@ -513,11 +513,10 @@ export function App() {
                 />
               </Suspense>
             )}
-            {roomOpen && (
-              <Suspense fallback={null}>
-                <RoomModal open={roomOpen} onClose={() => setRoomOpen(false)} />
-              </Suspense>
-            )}
+            {/* 始终挂载：面板收起（roomOpen=false）时房间仍保持在线，只有显式「关闭/离开房间」才结束 */}
+            <Suspense fallback={null}>
+              <RoomModal open={roomOpen} onClose={() => setRoomOpen(false)} />
+            </Suspense>
             <UndoToast />
           </div>
         </div>
