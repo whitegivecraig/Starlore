@@ -2,9 +2,22 @@ import { useEffect } from 'react';
 import { fetchBalance } from '../utils/balanceClient.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
 import { useAppStore } from '../store/useAppStore.ts';
+import type { ApiConfig } from '../types/index.ts';
 
 /** 余额轮询间隔：5 分钟 */
-const BALANCE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+export const BALANCE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * 是否值得为该配置发起余额查询：
+ * 需要填好 Base URL 与 Key，且不是本地推理服务（本地服务没有账户余额概念）。
+ */
+export function shouldPollBalance(apiConfig: ApiConfig): boolean {
+  return (
+    !!apiConfig.baseUrl.trim() &&
+    !!apiConfig.apiKey.trim() &&
+    !isLocalBaseUrl(apiConfig.baseUrl)
+  );
+}
 
 /**
  * 余额自动轮询：进入应用即查一次，之后每 5 分钟查一次。
@@ -20,13 +33,8 @@ export function useBalancePolling(): void {
     let cancelled = false;
     let timer = 0;
 
-    const canPoll = () =>
-      !!apiConfig.baseUrl.trim() &&
-      !!apiConfig.apiKey.trim() &&
-      !isLocalBaseUrl(apiConfig.baseUrl);
-
     const poll = async () => {
-      if (cancelled || !canPoll()) return;
+      if (cancelled || !shouldPollBalance(apiConfig)) return;
       try {
         const res = await fetchBalance({ apiConfig });
         if (!cancelled) setBalance(res);
