@@ -1,5 +1,29 @@
 import type { ApiConfig } from '../types/index.ts';
 import type { BuiltPromptResult } from './promptBuilder.ts';
+import { resolveModelPricing } from './pricingCatalog.ts';
+import type { PricingCurrency, TokenPrice } from './pricingCatalog.ts';
+import { resolvePricingPhase } from './pricingClock.ts';
+
+/** 命中峰谷价目后的分时估算，未收录错峰价的模型不会有这一段 */
+export interface ContextPeakOffPeak {
+  label: string;
+  currency: PricingCurrency;
+  /** 当前所处时段 */
+  phase: 'peak' | 'offpeak';
+  /** 当前时段标签，如「谷时 5 折」 */
+  phaseLabel: string;
+  /** 按当前时段计价的单轮费用 */
+  currentRound: number;
+  /** 同一轮若按峰值计价 */
+  peakRound: number;
+  /** 同一轮若按谷时计价 */
+  offPeakRound: number;
+  /** 相比峰时省下的钱（峰时计费时为 0） */
+  savedRound: number;
+  /** 下一次切换的时刻 */
+  nextChangeAt: number;
+  updatedAt: string;
+}
 
 export interface ContextCostEstimate {
   isLocal: boolean;
@@ -12,6 +36,8 @@ export interface ContextCostEstimate {
   roundUsd: number;
   /** 按 100 轮长对话估算总费用（USD） */
   hundredRoundsUsd: number;
+  /** 峰谷价目命中时才有：谷时/峰时双价与当前时段 */
+  peakOffPeak?: ContextPeakOffPeak;
 }
 
 export interface ContextDiagnostic {
@@ -63,6 +89,8 @@ export function estimateContextCost(params: {
   inputTokens: number;
   apiConfig: ApiConfig;
   outputTokensEst?: number;
+  /** 判定峰谷用的时刻，默认取当前时间；单测里显式传入才能稳定 */
+  now?: number;
 }): ContextCostEstimate {
   const inputTokens = Math.max(0, Math.round(params.inputTokens));
   const outputTokensEst = Math.max(100, Math.round(params.outputTokensEst ?? 450));
@@ -76,6 +104,37 @@ export function estimateContextCost(params: {
       inputUsd: 0,
       roundUsd: 0,
       hundredRoundsUsd: 0,
+    };
+  }
+
+  // 收录了错峰价目的模型：按「当前时段」计价，同时把峰时/谷时两种口径一并给出去
+  const pricing = resolveModelPricing(params.apiConfig.model || '');
+  if (pricing?.offPeak) {
+    const phase = resolvePricingPhase(params.now ?? Date.now(), pricing);
+    const peakRound = roundTokenCost(pricing.peak, inputTokens, outputTokensEst);
+    const offPeakRound = roundTokenCost(pricing.offPeak, inputTokens, outputTokensEst);
+    const inOffPeak = phase.phase === 'offpeak';
+    const currentRound = inOffPeak ? offPeakRound : peakRound;
+    return {
+      isLocal: false,
+      tierLabel: `${pricing.label} · ${phase.label}`,
+      inputTokens,
+      outputTokensEst,
+      inputUsd: (inputTokens / 1_000_000) * (inOffPeak ? pricing.offPeak.inPerM : pricing.peak.inPerM),
+      roundUsd: currentRound,
+      hundredRoundsUsd: currentRound * 100,
+      peakOffPeak: {
+        label: pricing.label,
+        currency: pricing.currency,
+        phase: phase.phase,
+        phaseLabel: phase.label,
+        currentRound,
+        peakRound,
+        offPeakRound,
+        savedRound: peakRound - currentRound,
+        nextChangeAt: phase.nextChangeAt,
+        updatedAt: pricing.updatedAt,
+      },
     };
   }
 
@@ -93,6 +152,13 @@ export function estimateContextCost(params: {
     roundUsd,
     hundredRoundsUsd: roundUsd * 100,
   };
+}
+
+/** 一轮的输入 + 输出费用 */
+function roundTokenCost(price: TokenPrice, inputTokens: number, outputTokens: number): number {
+  return (
+    (inputTokens / 1_000_000) * price.inPerM + (outputTokens / 1_000_000) * price.outPerM
+  );
 }
 
 export function diagnoseContextCost(params: {

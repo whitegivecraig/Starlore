@@ -37,6 +37,7 @@ import { ScenePresetPicker } from './ScenePresetPicker.tsx';
 import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
 import { ApiProfileBar } from './ApiProfileBar.tsx';
+import { PricingPanel } from './PricingPanel.tsx';
 import {
   describeSamplingFields,
   resolveAntiRepeatLevel,
@@ -628,6 +629,9 @@ export const ApiPanel: React.FC = () => {
 
       {/* ── 旁路小模型（Sidecar）分流 ─────────────────────────── */}
       <SidecarConfigSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
+
+      {/* ── 峰谷定价（默认折叠） ─────────────────────────── */}
+      <PricingPanel apiConfig={apiConfig} />
 
       {/* ── 账户余额（默认折叠） ─────────────────────────── */}
       <details className="group rounded-xl border border-line bg-surface/40">

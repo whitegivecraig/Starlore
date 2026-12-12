@@ -294,9 +294,35 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
     }
   }
 
+  /** 读取 {"payload": "<密文>"} 请求体；超限 / 缺字段统一走 4xx 文本响应 */
+  const readPayloadBody = async (
+    request: Connect.IncomingMessage
+  ): Promise<{ ok: true; payload: string } | { ok: false; status: number; message: string }> => {
+    const chunks: Buffer[] = []
+    let total = 0
+    const MAX_BYTES = 24 * 1024 * 1024
+    for await (const chunk of request) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+      total += buf.length
+      if (total > MAX_BYTES) {
+        return { ok: false, status: 413, message: 'Payload too large' }
+      }
+      chunks.push(buf)
+    }
+    try {
+      const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { payload?: unknown }
+      if (!body || typeof body.payload !== 'string' || !body.payload) {
+        return { ok: false, status: 400, message: 'Missing payload' }
+      }
+      return { ok: true, payload: body.payload }
+    } catch {
+      return { ok: false, status: 400, message: 'Invalid JSON' }
+    }
+  }
+
   const corsHeaders = {
     'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
   }
 
@@ -316,7 +342,13 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
     }
 
     prune()
-    const subPath = reqUrl.slice(idx + prefix.length) || '/'
+    // 房间通道键含 `#u/<peerId>`，客户端会 encodeURIComponent，这里解回来再匹配
+    let subPath = reqUrl.slice(idx + prefix.length) || '/'
+    try {
+      subPath = decodeURIComponent(subPath) || '/'
+    } catch {
+      // 非法转义序列保留原样，交给后续正则拒绝
+    }
 
     if (req.method === 'GET' && (subPath === '/sync' || subPath === '/')) {
       res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
@@ -332,36 +364,65 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
     }
 
     if (req.method === 'POST' && subPath === '/sync') {
-      const chunks: Buffer[] = []
-      let total = 0
-      const MAX_BYTES = 24 * 1024 * 1024
-      for await (const chunk of req) {
-        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
-        total += buf.length
-        if (total > MAX_BYTES) {
-          res.writeHead(413, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
-          res.end('Payload too large')
-          return
-        }
-        chunks.push(buf)
+      const body = await readPayloadBody(req)
+      if (!body.ok) {
+        res.writeHead(body.status, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end(body.message)
+        return
       }
-      try {
-        const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { payload?: string }
-        if (!body?.payload || typeof body.payload !== 'string') {
-          res.writeHead(400, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
-          res.end('Missing payload')
-          return
-        }
-        let id = genId()
-        while (store.has(id)) id = genId()
-        const expiresAt = Date.now() + TTL_MS
-        store.set(id, { payload: body.payload, expiresAt })
-        res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
-        res.end(JSON.stringify({ id, expiresAt }))
-      } catch {
+      let id = genId()
+      while (store.has(id)) id = genId()
+      const expiresAt = Date.now() + TTL_MS
+      store.set(id, { payload: body.payload, expiresAt })
+      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ id, expiresAt }))
+      return
+    }
+
+    // 房间成员发现：列出同前缀的所有槽位键（host 快照键 + 各 guest 上行键）
+    if (req.method === 'GET' && subPath === '/index') {
+      const query = new URL(req.url || '/', 'http://localhost').searchParams
+      const prefixParam = (query.get('prefix') || '').trim()
+      if (!/^R[A-Za-z0-9_#./@-]{1,80}$/.test(prefixParam)) {
         res.writeHead(400, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
-        res.end('Invalid JSON')
+        res.end('Invalid prefix')
+        return
       }
+      const ids: string[] = []
+      for (const key of store.keys()) {
+        if (key.startsWith(prefixParam)) ids.push(key)
+      }
+      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ ids }))
+      return
+    }
+
+    // 房间通道：host 覆盖写自己的快照键，guest 覆盖写自己的上行槽位键
+    const roomKeyMatch = /^\/sync\/(R[A-Za-z0-9_#./@-]{1,80})$/.exec(subPath)
+    if (req.method === 'PUT' && roomKeyMatch) {
+      const body = await readPayloadBody(req)
+      if (!body.ok) {
+        res.writeHead(body.status, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end(body.message)
+        return
+      }
+      const expiresAt = Date.now() + TTL_MS
+      store.set(roomKeyMatch[1], { payload: body.payload, expiresAt })
+      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ id: roomKeyMatch[1], expiresAt }))
+      return
+    }
+
+    const roomKeyGet = /^\/sync\/(R[A-Za-z0-9_#./@-]{1,80})$/.exec(subPath)
+    if (req.method === 'GET' && roomKeyGet) {
+      const item = store.get(roomKeyGet[1])
+      if (!item || item.expiresAt <= Date.now()) {
+        res.writeHead(404, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
+        res.end('Not found or expired')
+        return
+      }
+      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+      res.end(JSON.stringify({ payload: item.payload }))
       return
     }
 

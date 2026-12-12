@@ -47,10 +47,12 @@ PROXY_AUTH_TOKEN = os.environ.get('PROXY_AUTH_TOKEN', '').strip()
 
 ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 ID_RE = re.compile(r'^[A-Z0-9]{4,32}$')
+# 房间命名空间：以 R 开头的通道键（房间快照 / 成员上行槽位），允许 `#u/<peerId>` 后缀
+ROOM_KEY_RE = re.compile(r'^R[A-Za-z0-9_#./@-]{1,80}$')
 
 CORS = {
     'Access-Control-Allow-Origin': os.environ.get('SYNC_ALLOWED_ORIGIN', '*'),
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base, X-Proxy-Token, x-api-key, anthropic-version, x-goog-api-key',
     'Access-Control-Max-Age': '86400',
 }
@@ -252,12 +254,34 @@ class SyncHandler(BaseHTTPRequestHandler):
         if path == '/llm-proxy' or path.startswith('/llm-proxy/'):
             self.handle_llm_proxy('GET')
             return
+        # 前缀列举：host 用 ?prefix=R<roomId>#u/ 发现已加入的成员槽位
+        if path == '/index':
+            query = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            prefix = (query.get('prefix') or [''])[0].strip()
+            if not prefix or len(prefix) > 96 or not ROOM_KEY_RE.match(prefix):
+                self.send_json({'error': 'Invalid prefix'}, 400)
+                return
+            ids = []
+            try:
+                names = os.listdir(DATA_DIR)
+            except OSError:
+                names = []
+            for name in names:
+                if not name.endswith('.json'):
+                    continue
+                key = name[:-len('.json')]
+                if not key.startswith(prefix):
+                    continue
+                if time.time() <= expire_at_path(os.path.join(DATA_DIR, name)):
+                    ids.append(key)
+            self.send_json({'ids': ids})
+            return
         if not path.startswith('/sync/'):
             self.send_json({'ok': True, 'service': 'starlore-sync-relay', 'ttl': TTL})
             return
 
-        sync_id = path[len('/sync/'):].strip()
-        if not ID_RE.match(sync_id):
+        sync_id = urllib.parse.unquote(path[len('/sync/'):]).strip()
+        if not (ID_RE.match(sync_id) or ROOM_KEY_RE.match(sync_id)):
             self.send_json({'error': 'Invalid id'}, 400)
             return
 
@@ -281,6 +305,59 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
 
         self.send_json({'payload': payload})
+
+    def do_PUT(self):
+        """房间通道覆盖写：host/成员用同一键反复发布快照与上行槽位。"""
+        path = strip_prefix(self.path.split('?', 1)[0].rstrip('/')) or '/'
+        if not path.startswith('/sync/'):
+            self.send_json({'error': 'Not found'}, 404)
+            return
+
+        sync_id = urllib.parse.unquote(path[len('/sync/'):]).strip()
+        if not ROOM_KEY_RE.match(sync_id):
+            self.send_json({'error': 'Invalid room key'}, 400)
+            return
+
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            self.send_json({'error': 'Invalid Content-Length'}, 400)
+            return
+        if length <= 0:
+            self.close_connection = True
+            self.send_json({'error': 'Empty body'}, 400)
+            return
+        if length > MAX_PAYLOAD * 2:
+            self.close_connection = True
+            self.send_json({'error': 'Payload too large'}, 413)
+            return
+
+        raw = self.rfile.read(length)
+        try:
+            data = json.loads(raw.decode('utf-8'))
+        except (ValueError, UnicodeDecodeError):
+            self.send_json({'error': 'Invalid JSON'}, 400)
+            return
+
+        payload = data.get('payload') if isinstance(data, dict) else None
+        if not isinstance(payload, str) or not payload:
+            self.send_json({'error': 'Payload missing'}, 400)
+            return
+        if len(payload) > MAX_PAYLOAD:
+            self.send_json({'error': 'Payload too large'}, 413)
+            return
+
+        tmp_path = os.path.join(DATA_DIR, sync_id + '.tmp')
+        file_path = os.path.join(DATA_DIR, sync_id + '.json')
+        try:
+            with open(tmp_path, 'w', encoding='utf-8') as handle:
+                handle.write(payload)
+            os.rename(tmp_path, file_path)
+        except OSError as exc:
+            self.send_json({'error': 'Store failed: %s' % exc}, 500)
+            return
+
+        self.send_json({'id': sync_id, 'expiresAt': int((time.time() + TTL) * 1000)}, 200)
 
     def do_POST(self):
         path = strip_prefix(self.path.split('?', 1)[0].rstrip('/')) or '/'

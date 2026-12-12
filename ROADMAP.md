@@ -3,6 +3,7 @@
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/textai/issues) 中补充建议或认领感兴趣的方向。
 
 > **当前版本：v0.4.2**。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
+> **v0.5.0 细化任务书**：[`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)（里程碑 / 交付物 / 验收标准）。
 
 ---
 
@@ -65,20 +66,24 @@
 - [x] **接话选项**：卡壳时一键让 AI 产出三条玩家视角候选（台词 / 动作），以胶囊贴在输入框上方；点一条只填入不发送，失败 / 离线演示都给降级文案与「换一批」重试。模型默认跟随主接口，配了 Sidecar 可路由到小模型（新增 `replySuggest` 任务分档）。
 - [x] **操作条自定义**：「界面与正文 → 消息操作条」可勾选显隐并用 ↑ ↓ 排序，偏好存进 `actionBarPrefs` 随存档导出 / 同步；脏数据在 `stateNormalizer` 统一收敛（`src/utils/messageActionBar.ts`）。
 
+### 工程自动化（先行落地）
+
+- [x] **增量同步 2.0**：`src/utils/syncDelta.ts` 提供 `buildSyncManifest` / `computeSyncDelta` / `applySyncDelta`，按会话 `updatedAt` 与内容哈希只传最小差异；同步弹窗带类型徽标与「强制全量」开关；`tests/v037SyncDeltaPipeline.test.ts` 覆盖首传 → 增量 → 合并与旧包兼容。
+- [x] **tag 触发全端发布**：`.github/workflows/release.yml` 已实现 `v*` tag 触发的 Web + Windows + Android 构建与 GitHub Releases 归档（softprops/action-gh-release），并支持 `workflow_dispatch` 的 `silent / notice / force` 更新策略；v0.5.0 只需按任务书 M4 验收。
+
 ---
 
 ## 近期计划（v0.5.0）
 
-- [ ] **关系图谱可视化**：把世界账本的势力 / 好感度 / 知情关系画成可缩放的关系图，支持按角色筛选「谁知道谁、谁恨谁」，并直接从图上跳到对应消息；底层复用 `affection.ts` 的分数与 `worldState.ts` 的在场角色。
-- [ ] **联机同房跑团**：同一存档多人同房（DM + 玩家），只同步消息增量与知情范围，不做全量存档广播；需要先把增量同步 2.0 的会话级 diff 接到实时通道上。
-- [ ] **媒体外置收尾**：给 OPFS 媒体池补上引用计数与垃圾回收（当前只做内容寻址写入与按需读回），按对象引用缓存沉降结果以省掉每次落盘的全量遍历，并让同步包按哈希跳过已存在的媒体。
-- [ ] **模块持续瘦身与测试补全**：`ChatView.tsx` 与 `AppStoreProvider.tsx` 已按职责拆到 `chat/` 与 `store/domains/`（各降到千行内），下一步继续拆 `useChatGeneration.ts`、`sessionMemory.ts` 与 `vite.config.ts` 内联的 dev 代理插件。
-- [ ] **推送 tag 自动全端构建发布**：`.github/workflows/` 目前只有 `ci.yml`（test / lint / build / e2e），尚无 `v*` tag 触发 Web + Windows + Android 的自动产出与 Releases 归档，发布仍靠手工打包。
+> 细化任务书见 [`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)；里程碑 M1→M4 顺序推进，M3（联机房）若拖期可顺延为 v0.5.1，不阻塞其余交付。
+
+- [ ] **关系图谱可视化（M1）**：把角色设定、好感度变化、共现互动聚合成可缩放关系图，支持按角色筛选「谁知道谁、谁恨谁」，并直接从图上跳到证据消息；纯派生自现有字段，旧存档零改动。底层新增 `src/utils/relationGraph.ts`，视图落在 `StoryGraphModal` 新标签页。
+- [ ] **媒体外置收尾（M2）**：OPFS 媒体池补引用索引与保守 GC（当前只写不删），保存落盘按引用缓存省掉全量遍历；同步包按哈希协商、仅补传缺失分片，接收端合并后重建索引。
+- [ ] **模块持续瘦身与测试补全（M2）**：继续拆 `useChatGeneration.ts`（905 行）、`sessionMemory.ts`（878 行）与 `vite.config.ts` 内联 dev 代理插件（抽至 `scripts/devProxyPlugin.ts`）；同步 / 导入 / 更新器补齐单测矩阵。
+- [ ] **联机同房跑团（M3，beta）**：前置已就绪（`syncDelta.ts` 会话级 diff + `syncClient.ts` 加密通道）；新增 `relayHost.ts`（host 权威状态、房间生命周期、回合事件广播）与 peer 客户端、房间面板 UI。只同步消息增量与知情范围，不做全量存档广播；房主移交 / 断线重连 / guest 越权拒绝需有测试。**进度**：协议层（`roomProtocol.ts`）、host 状态机（`relayHost.ts`）、guest 客户端（`roomPeerClient.ts`）、React 绑定（`useRoomChannel.ts`）与房间面板（`RoomModal.tsx`，顶栏入口）已落地；三处中转已支持房间键的覆盖写与前缀列举；`roomProtocol.test.ts` / `relayHost.test.ts` 通过，另完成浏览器双标签页真机验收（开房 → 加入 → 指令回填 → 关房）。房主移交、断线重连、扩展侧 `room:read` 权限为顺延项。
 
 ## 中长期探索（v0.6+）
 
-- [ ] **`.starlorepack` 统一模组包**：角色卡 + 世界书 + 预设 + 正则 + 扩展 + TRPG 规则 + 立绘/BGM 打包导入，媒体资源按内容哈希去重。
-- [ ] **增量同步 2.0**：基于 `session.updatedAt` 与媒体哈希做差异传输。注意中转三处（`vite.config.ts` 的局域网中转、`workers/sync-worker.js`、`server/sync-relay.py`）目前都是整包 payload，需同步改造协议。
 - [ ] **Web Worker 化重计算**：把 `ragMemory.ts` 的 BM25/向量计算与 `importAssets.ts` 的大文档切分移出主线程；改造时需保持现有单测的同步 import 路径可用。
 - [ ] **SQLite 摘要检索（Schema v2）**：现有 `memory_docs` 主键为 `(session_id, msg_index)`，而 `SessionSummary` 没有 `msg_index`，需新增 `doc_type` 列或独立摘要表，并重定义 `max_msg_index` 的过滤语义。
 - [ ] **更多酒馆生态规范**：完善 V3 角色卡扩展字段（`assets` 多资产差分、`group_only_greetings` 群聊专属开场白）的导入导出与预设兼容。

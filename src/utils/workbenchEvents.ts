@@ -27,3 +27,11 @@ export interface TurnEndDetail {
  * 用事件而不是从 store 推断消息变化，是因为「流式中的半截正文」与「已结束的一轮」很难可靠区分。
  */
 export const TURN_END_EVENT = 'starlore:turn-end';
+
+/** 联机房间：host 收到 guest 指令后广播，聊天页据此把指令填进输入框（不自动发送） */
+export const ROOM_DIRECTIVE_EVENT = 'starlore:room-directive';
+
+export interface RoomDirectiveDetail {
+  text: string;
+  authorName?: string;
+}

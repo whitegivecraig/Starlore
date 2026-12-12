@@ -14,6 +14,8 @@ import { useVoiceInput } from '../hooks/useVoiceInput.ts';
 import { useAutoCardRefine } from '../hooks/useAutoCardRefine.ts';
 import { useAutoSummary } from '../hooks/useAutoSummary.ts';
 import { useTheme } from '../hooks/useTheme.ts';
+import { usePricingPhase } from '../hooks/usePricingPhase.ts';
+import { buildPeakOffPeakChip } from '../utils/pricingClock.ts';
 import { ImageLightbox } from './MessageImage.tsx';
 import { ImageJobDock } from './ImageJobDock.tsx';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
@@ -74,7 +76,7 @@ import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import { RECENT_MESSAGE_LIMIT } from '../utils/chatHistoryView.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
-import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
+import { ROOM_DIRECTIVE_EVENT, TOGGLE_VIEW_EVENT, type RoomDirectiveDetail } from '../utils/workbenchEvents.ts';
 import { composeVisibleTo } from '../utils/worldState.ts';
 import {
   BACKDROP_CHANGE_EVENT,
@@ -88,6 +90,8 @@ interface ChatViewProps {
   onOpenSettings: (tab?: SettingsTab) => void;
   /** 打开 AI 管家 / 内置手册工作台 */
   onOpenWorkbench?: () => void;
+  /** 打开联机同房跑团面板 */
+  onOpenRoom?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
   /** 设置/会话抽屉等弹层打开时暂停自动优化角色卡 */
@@ -98,6 +102,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenSessions,
   onOpenSettings,
   onOpenWorkbench,
+  onOpenRoom,
   showMenuButton = true,
   paused = false,
 }) => {
@@ -301,6 +306,21 @@ export const ChatView: React.FC<ChatViewProps> = ({
       setInput(`${current}${joiner}${text}`);
     },
   });
+
+  // 联机房间：host 收到 guest 指令后填进输入框待 DM 编辑（不自动发送）
+  useEffect(() => {
+    const onDirective = (e: Event) => {
+      const detail = (e as CustomEvent<RoomDirectiveDetail>).detail;
+      if (!detail?.text) return;
+      const text = detail.authorName ? `${detail.authorName}：${detail.text}` : detail.text;
+      const current = inputRef.current;
+      const joiner = !current || /[\s\n]$/.test(current) ? '' : '\n';
+      const next = `${current}${joiner}${text}`;
+      setDrafts((prev) => (prev[activeSession.id] === next ? prev : { ...prev, [activeSession.id]: next }));
+    };
+    window.addEventListener(ROOM_DIRECTIVE_EVENT, onDirective);
+    return () => window.removeEventListener(ROOM_DIRECTIVE_EVENT, onDirective);
+  }, [activeSession.id]);
 
   // 自动优化角色卡：空闲后 / 剧情累积较长时，按新对话微调当前角色与登场人物
   const autoPaused =
@@ -567,6 +587,17 @@ export const ChatView: React.FC<ChatViewProps> = ({
       ? balance.items[0]
       : null;
 
+  const { pricing, phase } = usePricingPhase(apiConfig);
+
+  /**
+   * 顶栏峰谷速览：谷时直接亮折扣与剩余时间；峰时只在两小时内要进谷时才提示，
+   * 其余时间整块不渲染，避免顶栏常驻一条「原价」噪音。
+   */
+  const pricingChip = useMemo(
+    () => (pricing && phase ? buildPeakOffPeakChip(pricing, phase) : null),
+    [pricing, phase]
+  );
+
   const variantOf = (msg: ChatMessage): BubbleVariant => {
     if (msg.kind === 'directive') return 'directive';
     if (msg.role === 'user') {
@@ -657,6 +688,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             ? `${balance.provider} 余额 · ${formatBalanceTime(balance.checkedAt)}查询（点击重新查询）`
             : undefined
         }
+        pricing={pricingChip}
         autoRead={mediaConfig.voice.autoRead}
         onToggleAutoRead={() =>
           updateMediaConfig({ voice: { autoRead: !mediaConfig.voice.autoRead } })
@@ -669,6 +701,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenSessions={onOpenSessions}
         onOpenSettings={(tab) => onOpenSettings(tab)}
         onOpenStoryGraph={() => setStoryGraphOpen(true)}
+        onOpenRoom={onOpenRoom}
         theaterActive={theater.remaining !== 0}
         onToggleTheater={() => theater.setOpen((v) => !v)}
         onOpenWorkbench={onOpenWorkbench}

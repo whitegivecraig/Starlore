@@ -9,13 +9,15 @@
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type',
 };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 天有效期
 const MAX_PAYLOAD_CHARS = 12 * 1024 * 1024; // 单包最大约 12MB
+// 房间命名空间：以 R 开头的通道键（房间快照 / 成员上行槽位），与普通同步码隔离
+const ROOM_KEY_RE = /^R[A-Za-z0-9_#./@-]{1,80}$/;
 
 function randomId(length = 8) {
   const bytes = new Uint8Array(length);
@@ -66,7 +68,8 @@ export default {
 
     if (request.method === 'GET' && path.startsWith('/sync/')) {
       const id = decodeURIComponent(path.slice('/sync/'.length)).trim();
-      if (!id || id.length > 32) {
+      // 房间通道键最长 96（含 #u/<peerId>），普通同步码仍限 32
+      if (!id || (ROOM_KEY_RE.test(id) ? id.length > 96 : id.length > 32)) {
         return jsonResponse({ error: 'Invalid id' }, 400);
       }
       const payload = await env.SYNC_KV.get(`sync:${id}`);
@@ -74,6 +77,37 @@ export default {
         return jsonResponse({ error: 'Not found or expired' }, 404);
       }
       return jsonResponse({ payload });
+    }
+
+    // 房间快照覆盖写：host 周期性 PUT 同一键（KV 原生覆盖并续期 TTL）
+    if (request.method === 'PUT' && path.startsWith('/sync/')) {
+      const id = decodeURIComponent(path.slice('/sync/'.length)).trim();
+      if (!ROOM_KEY_RE.test(id)) {
+        return jsonResponse({ error: 'Invalid room key' }, 400);
+      }
+      let data;
+      try {
+        data = await request.json();
+      } catch {
+        return jsonResponse({ error: 'Invalid JSON' }, 400);
+      }
+      const payload = typeof data?.payload === 'string' ? data.payload : '';
+      if (!payload || payload.length > MAX_PAYLOAD_CHARS) {
+        return jsonResponse({ error: 'Payload missing or too large' }, 400);
+      }
+      await env.SYNC_KV.put(`sync:${id}`, payload, { expirationTtl: TTL_SECONDS });
+      const expiresAt = Date.now() + TTL_SECONDS * 1000;
+      return jsonResponse({ id, expiresAt }, 200);
+    }
+
+    // 前缀列举：host 用 `?prefix=R<roomId>#u/` 发现已加入的成员槽位
+    if (request.method === 'GET' && path === '/index') {
+      const prefix = (url.searchParams.get('prefix') || '').trim();
+      if (!prefix || !ROOM_KEY_RE.test(prefix) || prefix.length > 96) {
+        return jsonResponse({ error: 'Invalid prefix' }, 400);
+      }
+      const listed = await env.SYNC_KV.list({ prefix: `sync:${prefix}`, limit: 500 });
+      return jsonResponse({ ids: listed.keys.map((key) => key.name.slice('sync:'.length)) });
     }
 
     return jsonResponse({ ok: true, service: 'starlore-sync-relay' });

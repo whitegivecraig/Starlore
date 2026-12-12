@@ -29,6 +29,9 @@ const AgentWorkbenchModal = lazyWithRetry(() =>
     default: m.AgentWorkbenchModal,
   }))
 );
+const RoomModal = lazyWithRetry(() =>
+  import('./components/RoomModal.tsx').then((m) => ({ default: m.RoomModal }))
+);
 
 /** 删除消息/存档后的撤销条：6 秒内可反悔，避免误触丢剧情 */
 const UndoToast = () => {
@@ -64,6 +67,7 @@ export function App() {
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [roomOpen, setRoomOpen] = useState(false);
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
   useEffect(() => {
@@ -176,6 +180,7 @@ export function App() {
                 onOpenSessions={() => setSessionsOpen(true)}
                 onOpenSettings={handleOpenSettings}
                 onOpenWorkbench={() => setWorkbenchOpen(true)}
+                onOpenRoom={() => setRoomOpen(true)}
                 paused={settingsOpen || sessionsOpen}
               />
             </div>
@@ -221,6 +226,11 @@ export function App() {
                     window.dispatchEvent(new CustomEvent<string>(TOGGLE_VIEW_EVENT, { detail: view }));
                   }}
                 />
+              </Suspense>
+            )}
+            {roomOpen && (
+              <Suspense fallback={null}>
+                <RoomModal open={roomOpen} onClose={() => setRoomOpen(false)} />
               </Suspense>
             )}
             <UndoToast />

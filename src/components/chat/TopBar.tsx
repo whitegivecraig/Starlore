@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   BookOpen,
   Clapperboard,
+  Clock,
   EllipsisVertical,
   GitBranch,
   Menu,
@@ -12,6 +13,7 @@ import {
   Sparkles,
   Sun,
   User,
+  Users,
   Volume2,
   VolumeX,
   Wallet,
@@ -21,6 +23,17 @@ import { AvatarInline } from '../Avatar.tsx';
 import { cn, IconButton } from '../ui/index.ts';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
+
+/** 峰谷价速览：只有收录了错峰价目的云端模型才给 */
+export interface PricingChip {
+  /** 宽屏完整文案，例如「谷时 5 折 · 2h14m」 */
+  label: string;
+  /** 窄屏并入余额胶囊的短文案，例如「5 折」；峰时留空表示不占位 */
+  shortLabel?: string;
+  /** 悬停说明：时段、时区、剩余时间 */
+  title: string;
+  offPeak: boolean;
+}
 
 interface TopBarProps {
   character: Character;
@@ -32,6 +45,8 @@ interface TopBarProps {
   /** 余额速览：只在云端接口且有结果时给 */
   balanceLabel?: string | null;
   balanceTitle?: string;
+  /** 峰谷价速览：只对收录了错峰价目的云端模型给 */
+  pricing?: PricingChip | null;
   autoRead: boolean;
   onToggleAutoRead: () => void;
   avatarOverride?: string;
@@ -43,6 +58,8 @@ interface TopBarProps {
   onOpenSessions: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onOpenStoryGraph?: () => void;
+  /** 打开联机同房跑团面板 */
+  onOpenRoom?: () => void;
   theaterActive?: boolean;
   onToggleTheater?: () => void;
   /** 打开 AI 管家 / 内置手册工作台（Ctrl/Cmd + K） */
@@ -80,6 +97,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   plotActive = false,
   balanceLabel,
   balanceTitle,
+  pricing,
   autoRead,
   onToggleAutoRead,
   avatarOverride,
@@ -91,6 +109,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenSessions,
   onOpenSettings,
   onOpenStoryGraph,
+  onOpenRoom,
   theaterActive = false,
   onToggleTheater,
   onOpenWorkbench,
@@ -149,6 +168,17 @@ export const TopBar: React.FC<TopBarProps> = ({
           },
         ]
       : []),
+    ...(onOpenRoom
+      ? [
+          {
+            key: 'room',
+            icon: <Users className="h-4 w-4" />,
+            label: '联机同房跑团',
+            badge: { text: '同房', tone: 'off' as const },
+            onSelect: runItem(onOpenRoom),
+          },
+        ]
+      : []),
     ...(onToggleTheater
       ? [
           {
@@ -177,6 +207,20 @@ export const TopBar: React.FC<TopBarProps> = ({
             label: '背景氛围音',
             badge: bgmOn ? { text: '开', tone: 'on' as const } : { text: '关', tone: 'off' as const },
             onSelect: runItem(onToggleBgm),
+          },
+        ]
+      : []),
+    ...(pricing
+      ? [
+          {
+            key: 'pricing',
+            icon: <Clock className="h-4 w-4" />,
+            label: '峰谷定价',
+            badge: {
+              text: pricing.shortLabel || pricing.label,
+              tone: pricing.offPeak ? ('on' as const) : ('off' as const),
+            },
+            onSelect: runItem(() => onOpenSettings('api')),
           },
         ]
       : []),
@@ -254,6 +298,29 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <div className="flex shrink-0 items-center gap-0.5">
+        {/* 峰谷价：宽屏独立胶囊；窄屏并入余额胶囊的短后缀，峰时不占位 */}
+        {pricing && (
+          <button
+            type="button"
+            onClick={() => onOpenSettings('api')}
+            title={pricing.title}
+            aria-label={`峰谷定价 ${pricing.label}`}
+            className={cn(
+              'shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:brightness-110 cursor-pointer sm:px-2 sm:py-1',
+              pricing.offPeak
+                ? 'border-success-line bg-success-soft text-success-fg'
+                : 'border-line bg-hover text-fg-subtle',
+              balanceLabel ? 'hidden sm:inline-flex' : 'inline-flex'
+            )}
+          >
+            <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+            <span className="hidden whitespace-nowrap leading-none sm:inline">{pricing.label}</span>
+            {pricing.shortLabel && (
+              <span className="whitespace-nowrap leading-none sm:hidden">{pricing.shortLabel}</span>
+            )}
+          </button>
+        )}
+
         {/* 余额：全端可见（没有值就整块不渲染、不占位），窄屏走短胶囊，点进设置-接口页 */}
         {balanceLabel && (
           <button
@@ -264,7 +331,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             className="flex shrink-0 items-center gap-1 rounded-full border border-success-line bg-success-soft px-1.5 py-0.5 text-[11px] tabular-nums text-success-fg transition-colors hover:brightness-110 cursor-pointer sm:px-2 sm:py-1"
           >
             <Wallet className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
-            <span className="whitespace-nowrap leading-none">{balanceLabel}</span>
+            <span className="whitespace-nowrap leading-none">
+              {balanceLabel}
+              {/* 窄屏把峰谷折数并进同一颗胶囊，避免顶栏再多占 70px */}
+              {pricing?.shortLabel && <span className="sm:hidden"> · {pricing.shortLabel}</span>}
+            </span>
           </button>
         )}
 
@@ -371,6 +442,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               variant={theaterActive ? 'info' : 'ghost'}
             >
               <Clapperboard className="h-4 w-4" />
+            </IconButton>
+          )}
+          {onOpenRoom && (
+            <IconButton label="联机同房跑团" onClick={onOpenRoom}>
+              <Users className="h-4 w-4" />
             </IconButton>
           )}
           <IconButton

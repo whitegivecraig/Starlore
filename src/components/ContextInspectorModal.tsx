@@ -3,8 +3,11 @@ import { Coins, Eye, Layers, ScrollText, Sparkles, TriangleAlert } from 'lucide-
 import { Alert, Badge, Button, Modal, SectionCard, Select } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
+import { PricingTimeline } from './PricingTimeline.tsx';
 import { useAppStore } from '../store/useAppStore.ts';
 import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
+import { beijingMinuteOfDay, formatWindowRange } from '../utils/pricingClock.ts';
+import { usePricingPhase } from '../hooks/usePricingPhase.ts';
 import {
   partitionMessagesByVisibility,
   setCharacterKnown,
@@ -55,6 +58,8 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
     setMessageVisibility,
   } = useAppStore();
   const preview = useContextPreview();
+  // 峰谷状态：本地推理或未收录错峰价的模型拿到的是 null，后面整块不渲染
+  const { pricing, phase: phaseNow, now: nowMs } = usePricingPhase(apiConfig);
 
   // 战争迷雾透视：按角色切出「已知 vs 被隔离」，勾选后批量修正知情范围
   const [fogCharacterId, setFogCharacterId] = useState('');
@@ -145,6 +150,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   const cost = estimateContextCost({
     inputTokens: breakdown.total.tokens,
     apiConfig,
+    now: nowMs,
   });
   const diagnostics = diagnoseContextCost({
     preview,
@@ -154,6 +160,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   });
   const fmtUsd = (n: number) =>
     n <= 0 ? '$0.00' : n < 0.001 ? `$${n.toFixed(5)}` : `$${n.toFixed(4)}`;
+  const windowsText = (pricing?.windows ?? []).map(formatWindowRange).join('、');
 
   return (
     <Modal
@@ -218,6 +225,51 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
               </>
             )}
           </div>
+
+          {/* 峰谷分时：把「现在发」和「等到谷时发」的差价摊开 */}
+          {cost.peakOffPeak && pricing && phaseNow && (
+            <div className="space-y-1.5 rounded-lg border border-line bg-raised px-2.5 py-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-fg-muted">
+                <span
+                  className={cn(
+                    'inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+                    phaseNow.phase === 'offpeak'
+                      ? 'bg-success-soft text-success-fg'
+                      : 'bg-hover text-fg-subtle'
+                  )}
+                >
+                  {phaseNow.phase === 'offpeak' ? `${phaseNow.label}计费中` : '标准价计费中'}
+                </span>
+                <span>
+                  谷时{' '}
+                  <strong className="tabular-nums text-fg">
+                    {fmtUsd(cost.peakOffPeak.offPeakRound)}
+                  </strong>
+                </span>
+                <span>·</span>
+                <span>
+                  峰时{' '}
+                  <strong className="tabular-nums text-fg">
+                    {fmtUsd(cost.peakOffPeak.peakRound)}
+                  </strong>
+                </span>
+                {phaseNow.phase === 'offpeak' && (
+                  <span className="text-success-fg">
+                    本轮已省 {fmtUsd(cost.peakOffPeak.savedRound)}
+                  </span>
+                )}
+              </div>
+              <PricingTimeline
+                windows={pricing.windows ?? []}
+                nowMinute={beijingMinuteOfDay(nowMs)}
+              />
+              <p className="text-[10px] leading-relaxed text-fg-subtle">
+                按北京时间{windowsText ? ` ${windowsText} ` : ' '}判峰谷 · 价目更新于{' '}
+                {pricing.updatedAt}
+              </p>
+            </div>
+          )}
+
           <div className="space-y-1.5">
             {diagnostics.map((d) => (
               <Alert
