@@ -23,6 +23,12 @@ const SCENE_DOCK_DEFAULT_WIDTH = 400;
 const SCENE_DOCK_MIN_WIDTH = 300;
 const SCENE_DOCK_MAX_WIDTH = 720;
 
+/** PC 左侧「剧情存档与分支」常驻列：拖出来的宽度记在本机 */
+const SESSIONS_WIDTH_KEY = 'starlore-sessions-width';
+const SESSIONS_DEFAULT_WIDTH = 320;
+const SESSIONS_MIN_WIDTH = 240;
+const SESSIONS_MAX_WIDTH = 560;
+
 function readSceneDockOpen(): boolean {
   try {
     return window.localStorage.getItem(SCENE_DOCK_OPEN_KEY) === 'true';
@@ -35,6 +41,19 @@ function readSceneDockWidth(): number {
   const raw = Number(window.localStorage.getItem(SCENE_DOCK_WIDTH_KEY));
   if (!Number.isFinite(raw) || raw <= 0) return SCENE_DOCK_DEFAULT_WIDTH;
   return Math.min(SCENE_DOCK_MAX_WIDTH, Math.max(SCENE_DOCK_MIN_WIDTH, Math.round(raw)));
+}
+
+function readSessionsWidth(): number {
+  try {
+    const raw = Number(window.localStorage.getItem(SESSIONS_WIDTH_KEY));
+    if (!Number.isFinite(raw) || raw <= 0) return SESSIONS_DEFAULT_WIDTH;
+    return Math.min(
+      SESSIONS_MAX_WIDTH,
+      Math.max(SESSIONS_MIN_WIDTH, Math.round(raw))
+    );
+  } catch {
+    return SESSIONS_DEFAULT_WIDTH;
+  }
 }
 
 const SettingsModal = lazyWithRetry(() =>
@@ -96,6 +115,7 @@ export function App() {
   const [sceneDockWidth, setSceneDockWidth] = useState<number>(readSceneDockWidth);
   // ref 回调直接交出停靠列 DOM，ChatView 渲染 portal 时无需再等 effect 取节点
   const [sceneDockEl, setSceneDockEl] = useState<HTMLElement | null>(null);
+  const [sessionsWidth, setSessionsWidth] = useState<number>(readSessionsWidth);
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
   const sceneDockVisible = sceneDockWide && sceneDockOpen;
 
@@ -139,6 +159,35 @@ export function App() {
       window.addEventListener('pointerup', onUp);
     },
     [sceneDockWidth]
+  );
+
+  /** 拖动分隔条调存档列宽度：以左列右边界为基准，向右拖变宽 */
+  const startSessionsDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = sessionsWidth;
+      const apply = (next: number) => {
+        const clamped = Math.min(
+          SESSIONS_MAX_WIDTH,
+          Math.max(SESSIONS_MIN_WIDTH, Math.round(next))
+        );
+        setSessionsWidth(clamped);
+        try {
+          window.localStorage.setItem(SESSIONS_WIDTH_KEY, String(clamped));
+        } catch {
+          /* ignore */
+        }
+      };
+      const onMove = (ev: PointerEvent) => apply(startWidth + (ev.clientX - startX));
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [sessionsWidth]
   );
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
@@ -241,10 +290,23 @@ export function App() {
           )}
 
           <div className="flex min-h-0 w-full flex-1 justify-center">
-            {/* 宽屏：存档列表常驻左侧，不用每次开抽屉 */}
-            <aside className="hidden w-80 shrink-0 border-r border-line bg-surface lg:block">
+            {/* 宽屏：存档列表常驻左侧，不用每次开抽屉；右缘分隔条可拖 */}
+            <aside
+              className="hidden shrink-0 border-r border-line bg-surface lg:block"
+              style={{ width: sessionsWidth }}
+            >
               <SessionsPanel />
             </aside>
+
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="拖动调整存档列表宽度"
+              onPointerDown={startSessionsDrag}
+              className="group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none lg:block"
+            >
+              <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
+            </div>
 
             {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽；停靠栏打开时让出右侧空间 */}
             <div
