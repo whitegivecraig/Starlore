@@ -141,6 +141,13 @@ def strip_prefix(path):
     return path
 
 
+def storage_name(key):
+    """逻辑键 -> 文件名：键里允许出现 '/'（成员槽位 R<房间>#u/<peerId>），
+    直接当路径会写到不存在的子目录里（500）。百分号编码成安全文件名，
+    且对旧数据向后兼容（纯字母数字键编码后不变）。"""
+    return urllib.parse.quote(key, safe='')
+
+
 class SyncHandler(BaseHTTPRequestHandler):
     server_version = 'StarloreSync/1.0'
     protocol_version = 'HTTP/1.1'
@@ -262,6 +269,7 @@ class SyncHandler(BaseHTTPRequestHandler):
                 self.send_json({'error': 'Invalid prefix'}, 400)
                 return
             ids = []
+            quoted_prefix = urllib.parse.quote(prefix, safe='')
             try:
                 names = os.listdir(DATA_DIR)
             except OSError:
@@ -269,7 +277,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             for name in names:
                 if not name.endswith('.json'):
                     continue
-                key = name[:-len('.json')]
+                key = urllib.parse.unquote(name[:-len('.json')])
                 if not key.startswith(prefix):
                     continue
                 if time.time() <= expire_at_path(os.path.join(DATA_DIR, name)):
@@ -285,7 +293,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Invalid id'}, 400)
             return
 
-        file_path = os.path.join(DATA_DIR, sync_id + '.json')
+        file_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.json')
         if not os.path.isfile(file_path):
             self.send_json({'error': 'Not found or expired'}, 404)
             return
@@ -347,8 +355,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Payload too large'}, 413)
             return
 
-        tmp_path = os.path.join(DATA_DIR, sync_id + '.tmp')
-        file_path = os.path.join(DATA_DIR, sync_id + '.json')
+        tmp_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.tmp')
+        file_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.json')
         try:
             with open(tmp_path, 'w', encoding='utf-8') as handle:
                 handle.write(payload)
@@ -399,8 +407,8 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
 
         sync_id = ''.join(random.choice(ID_ALPHABET) for _ in range(8))
-        tmp_path = os.path.join(DATA_DIR, sync_id + '.tmp')
-        file_path = os.path.join(DATA_DIR, sync_id + '.json')
+        tmp_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.tmp')
+        file_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.json')
         try:
             with open(tmp_path, 'w', encoding='utf-8') as handle:
                 handle.write(payload)
