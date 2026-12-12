@@ -4,6 +4,7 @@ import type { ApiConfig } from '../../types/index.ts';
 import { isLocalBaseUrl } from '../../utils/llmClient.ts';
 import {
   beijingMinuteOfDay,
+  formatMinuteOfDay,
   formatRemainingLong,
   formatWindowRange,
 } from '../../utils/pricingClock.ts';
@@ -95,7 +96,7 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
             <PricingTimeline windows={windows} nowMinute={beijingMinuteOfDay(now)} />
 
             <p className="text-[10px] leading-relaxed text-fg-subtle">
-              时区固定按北京时间
+              当前北京时间 {formatMinuteOfDay(beijingMinuteOfDay(now))}（按本机时钟判峰谷）· 时区固定按北京时间
               {windows.length > 0 ? `，谷时 ${windows.map(formatWindowRange).join('、')}` : ''}。
               {pricing.source} · 价目更新于 {pricing.updatedAt}；这里只是估算，实际账单以服务商为准。
             </p>

@@ -6,7 +6,7 @@ import { useContextPreview } from './chat/useContextPreview.ts';
 import { PricingTimeline } from './PricingTimeline.tsx';
 import { useAppStore } from '../store/useAppStore.ts';
 import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
-import { beijingMinuteOfDay, formatWindowRange } from '../utils/pricingClock.ts';
+import { beijingMinuteOfDay, formatMinuteOfDay, formatWindowRange } from '../utils/pricingClock.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
 import {
   partitionMessagesByVisibility,
@@ -264,8 +264,8 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
                 nowMinute={beijingMinuteOfDay(nowMs)}
               />
               <p className="text-[10px] leading-relaxed text-fg-subtle">
-                按北京时间{windowsText ? ` ${windowsText} ` : ' '}判峰谷 · 价目更新于{' '}
-                {pricing.updatedAt}
+                按北京时间 {formatMinuteOfDay(beijingMinuteOfDay(nowMs))} 判峰谷（本机时钟）
+                {windowsText ? ` ${windowsText} ` : ' '} · 价目更新于 {pricing.updatedAt}
               </p>
             </div>
           )}
