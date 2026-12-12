@@ -627,6 +627,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
             sessionId: activeSession.id,
             messageId: targetAssistantMsgId,
             speakerName: opts?.responder?.name ?? targetCharObj?.name ?? activeCharacter.name,
+            // 只有「角色卡代发」才带稳定 id，旁白/面具/自动回复不进着色表
+            speakerId: opts?.responder?.kind === 'cast' ? opts.responder.id : undefined,
             content: cleanText,
           };
           window.dispatchEvent(new CustomEvent<TurnEndDetail>(TURN_END_EVENT, { detail: turn }));

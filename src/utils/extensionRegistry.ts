@@ -6,6 +6,7 @@ export const ALL_EXTENSION_PERMISSIONS: ExtensionPermission[] = [
   'vars:write',
   'session:read',
   'directive:send',
+  'room:read',
 ];
 
 export const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; desc: string }> = {
@@ -13,6 +14,10 @@ export const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; des
   'vars:write': { label: '修改变量', desc: '写入或更新当前存档的变量（如道具数量、状态值）' },
   'session:read': { label: '读取会话摘要', desc: '获取当前角色名、面具名与最新消息预览（不含 API Key）' },
   'directive:send': { label: '发送旁白指令', desc: '允许扩展按钮主动触发剧情旁白（如使用道具）' },
+  'room:read': {
+    label: '读取房间状态',
+    desc: '读取公开联机房间状态（是否在房 / 在线人数 / 当前节拍），不含私密剧情内容',
+  },
 };
 
 const PERMISSION_SET = new Set<string>(ALL_EXTENSION_PERMISSIONS);
@@ -57,6 +62,9 @@ export function parseExtensionInput(rawText: string, fileName?: string): Starlor
     const detectedPerms: ExtensionPermission[] = ['vars:read', 'vars:write', 'session:read'];
     if (/(?:sendDirective|triggerSlash)\s*\(/.test(trimmed)) {
       detectedPerms.push('directive:send');
+    }
+    if (/(?:getRoomInfo|onRoomChange)\s*\(/.test(trimmed)) {
+      detectedPerms.push('room:read');
     }
     return {
       id: uid('ext'),

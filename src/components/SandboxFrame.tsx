@@ -12,6 +12,8 @@ import {
   subscribeCardConsent,
 } from '../utils/sandboxPolicy.ts';
 import { TURN_END_EVENT, type TurnEndDetail } from '../utils/workbenchEvents.ts';
+import { useRoomStatus } from '../hooks/useRoomStatus.ts';
+import type { RoomBeatEvent } from '../utils/roomProtocol.ts';
 import { Button } from './ui/index.ts';
 
 function readHostTheme(): 'light' | 'dark' {
@@ -85,6 +87,9 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     const canWriteVars = hasExtensionPermission(permissions, 'vars:write');
     const canReadSession = hasExtensionPermission(permissions, 'session:read');
     const canSendDirective = hasExtensionPermission(permissions, 'directive:send');
+    // 房间状态只暴露公开信息（在房 / 身份 / 在线人数 / 当前节拍），不含任何私密剧情
+    const canReadRoom = hasExtensionPermission(permissions, 'room:read');
+    const roomStatus = useRoomStatus();
 
     const variablesRef = useRef(activeSession?.variables ?? {});
     /** 只读世界状态：卡片脚本拿到的是快照，改不动主站存档 */
@@ -179,6 +184,36 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       }
     }, [activeSession?.worldState, frameId, canReadSession]);
 
+    // 公开房间状态只读同步（room:read）：在房 / 身份 / 在线人数 / 当前节拍
+    const roomInfoRef = useRef<{
+      active: boolean;
+      phase: string | null;
+      onlineCount: number;
+      beat: RoomBeatEvent['beat'] | null;
+    }>({ active: false, phase: null, onlineCount: 0, beat: null });
+    useEffect(() => {
+      roomInfoRef.current = {
+        active: roomStatus.active,
+        phase: roomStatus.phase,
+        onlineCount: roomStatus.onlineCount,
+        beat: roomStatus.beat,
+      };
+      const win = iframeRef.current?.contentWindow;
+      if (win && canReadRoom) {
+        win.postMessage(
+          { type: 'starlore-room-sync', id: frameId, room: roomInfoRef.current },
+          '*'
+        );
+      }
+    }, [
+      roomStatus.active,
+      roomStatus.phase,
+      roomStatus.onlineCount,
+      roomStatus.beat,
+      frameId,
+      canReadRoom,
+    ]);
+
     useEffect(() => {
       castRef.current = (activeSessionCast ?? []).map((c) => ({
         id: c.id,
@@ -225,6 +260,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
           value?: unknown;
           patch?: unknown;
           text?: unknown;
+          room?: unknown;
         } | null;
         if (!data || data.id !== frameId) return;
 
@@ -264,6 +300,14 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
         if (data.type === 'starlore-cast-request' && canReadSession) {
           iframeRef.current?.contentWindow?.postMessage(
             { type: 'starlore-cast-sync', id: frameId, cast: castRef.current },
+            '*'
+          );
+          return;
+        }
+
+        if (data.type === 'starlore-room-request' && canReadRoom) {
+          iframeRef.current?.contentWindow?.postMessage(
+            { type: 'starlore-room-sync', id: frameId, room: roomInfoRef.current },
             '*'
           );
           return;
@@ -311,6 +355,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       canWriteVars,
       canReadSession,
       canSendDirective,
+      canReadRoom,
       onSendDirective,
     ]);
 
@@ -327,16 +372,19 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     varsWrite: canWriteVars,
     sessionRead: canReadSession,
     directiveSend: canSendDirective,
+    roomRead: canReadRoom,
   })};
   var cachedVars = {};
   var cachedWorldState = null;
   var cachedCast = [];
   var cachedTheme = ${JSON.stringify(initialTokens.theme)};
+  var cachedRoom = { active: false, phase: null, onlineCount: 0, beat: null };
   var listeners = [];
   var sessionListeners = [];
   var sessionResolvers = [];
   var turnEndListeners = [];
   var themeListeners = [];
+  var roomListeners = [];
   function warnPerm(perm, action) {
     try { console.warn('[Starlore Sandbox] 缺少权限 "' + perm + '"，已拦截 ' + action); } catch(e) {}
   }
@@ -394,6 +442,16 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       if (!perms.sessionRead) { warnPerm('session:read', 'getCast'); return []; }
       return cloneJson(cachedCast);
     },
+    /** 只读公开房间状态：在房 / 身份 / 在线人数 / 当前节拍；无私密剧情 */
+    getRoomInfo: function() {
+      if (!perms.roomRead) { warnPerm('room:read', 'getRoomInfo'); return null; }
+      return cloneJson(cachedRoom);
+    },
+    /** 订阅公开房间状态变化（节拍切换、成员上下线） */
+    onRoomChange: function(fn) {
+      if (!perms.roomRead) { warnPerm('room:read', 'onRoomChange'); return; }
+      if (typeof fn === 'function') roomListeners.push(fn);
+    },
     /** 订阅「一轮回复完成」；回调参数为 { messageId, speakerName, content } */
     onTurnEnd: function(fn) {
       if (!perms.sessionRead) { warnPerm('session:read', 'onTurnEnd'); return; }
@@ -426,6 +484,9 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       cachedWorldState = ev.data.worldState || null;
     } else if (ev.data.type === 'starlore-cast-sync') {
       cachedCast = ev.data.cast || [];
+    } else if (ev.data.type === 'starlore-room-sync') {
+      cachedRoom = ev.data.room || cachedRoom;
+      roomListeners.forEach(function(fn) { try { fn(cloneJson(cachedRoom)); } catch(e) {} });
     } else if (ev.data.type === 'starlore-turn-end') {
       var turn = ev.data.turn || {};
       turnEndListeners.forEach(function(fn) { try { fn(cloneJson(turn)); } catch(e) {} });
@@ -457,6 +518,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     window.parent.postMessage({ type: 'starlore-vars-request', id: id }, '*');
     window.parent.postMessage({ type: 'starlore-world-request', id: id }, '*');
     window.parent.postMessage({ type: 'starlore-cast-request', id: id }, '*');
+    window.parent.postMessage({ type: 'starlore-room-request', id: id }, '*');
   });
   setTimeout(postHeight, 50);
   setTimeout(postHeight, 250);
@@ -502,7 +564,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
 </head>
 <body>${html}${bridgeScript}</body>
 </html>`;
-    }, [html, frameId, canReadVars, canWriteVars, canReadSession, canSendDirective, allowExternal]);
+    }, [html, frameId, canReadVars, canWriteVars, canReadSession, canSendDirective, canReadRoom, allowExternal]);
 
     return (
       <div className="my-1.5 space-y-1">

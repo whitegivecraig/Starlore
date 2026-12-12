@@ -16,15 +16,22 @@
  *   9d. 内置示例包：模组工坊里把 .starlorepack 示例包一键直装
  *  10. 战争迷雾：私密发言开关写入知情范围提示，可正常开关；消息上的眼睛按钮可逐条勾选知情角色
  *  11. 手机比例适配：9:20（360×800）与 3:4（600×800）下聊天页与世界账本无横向溢出
+ *  11b. 关系图谱（M1）：剧情树弹窗切「关系」标签页 → 按角色筛选 → 点节点看明细 → 证据「定位」跳回消息
+ *  13. 联机同房跑团：双浏览器上下文（各自独立 localStorage）经真实 HTTP 中转真网联机——
+ *      建房拿邀请码 → 加入同一房间 → guest 指令上行 → host 收件箱填入输入框 → 房主移交接管。
+ *      默认使用脚本内嵌的迷你密文中转桩（镜像 workers/sync-worker.js 语义）；
+ *      设置 E2E_RELAY_URL=https://your-worker.dev 可直连真实 Cloudflare Worker 做真网压测。
  *
  * 第 4 步会先清空接口地址，确保管家走确定性的离线规则；
  * 万一仍有在线引擎接管创作，则跳过「需要模型生成内容」断言，避免本机服务导致误判。
  *
  * 用法：
  *   npm run build && npm run test:e2e
+ *   npm run build && E2E_RELAY_URL=https://starlore-sync.example.workers.dev npm run test:e2e
  *   E2E_BROWSER=/path/to/chrome npm run test:e2e
  */
 import { spawn } from 'node:child_process';
+import http from 'node:http';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -1107,6 +1114,147 @@ try {
   assert(collapsedCount <= 60, `收起后渲染条数异常：${collapsedCount}`);
   console.log('[e2e] 11/12 长对话分页与滚动锚点通过');
 
+  // 11b. 关系图谱（M1）：剧情树弹窗切「关系」标签页 → 按角色筛选 → 点节点看明细 → 点证据「定位」跳回消息。
+  // 关系数据（设定原文 / 好感变量快照 / 共现知情范围）同样用新文档种子注入，避免依赖模型生成。
+  const relationSeedScript = await cdp.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: `(() => {
+      const key = 'starlore_rp_state_v1';
+      let raw;
+      try { raw = JSON.parse(localStorage.getItem(key) || 'null'); } catch { return; }
+      if (!raw || !Array.isArray(raw.sessions) || raw.sessions.length === 0) return;
+      const session = raw.sessions.find((s) => s.id === raw.activeSessionId) || raw.sessions[0];
+      if (!session) return;
+
+      const fixture = [
+        { id: 'c-rel-lin', name: '林晚', relationships: '与沈默是旧友，对阿珍保持戒备。', initialAffection: 30 },
+        { id: 'c-rel-shen', name: '沈默', relationships: '欠林晚一条命。', initialAffection: 30 },
+        { id: 'c-rel-zhen', name: '阿珍' },
+      ];
+      if (!Array.isArray(raw.characters)) raw.characters = [];
+      for (const f of fixture) {
+        if (raw.characters.some((c) => c.id === f.id)) continue;
+        raw.characters.push({
+          id: f.id,
+          name: f.name,
+          avatar: '',
+          tagline: f.name,
+          personality: '',
+          scenario: '',
+          speakingStyle: '',
+          firstMessage: '',
+          exampleDialogue: '',
+          createdAt: Date.now(),
+          ...(f.relationships ? { relationships: f.relationships } : {}),
+          ...(f.initialAffection !== undefined ? { initialAffection: f.initialAffection } : {}),
+        });
+      }
+
+      session.castIds = Array.from(new Set([...(session.castIds || []), ...fixture.map((f) => f.id)]));
+      session.worldState = { ...(session.worldState || {}), presentCharacterIds: ['c-rel-lin', 'c-rel-shen'] };
+
+      if (!Array.isArray(session.messages)) session.messages = [];
+      if (!session.messages.some((m) => m.id === 'e2e-rel-1')) {
+        const now = Date.now();
+        session.messages.push(
+          { id: 'e2e-rel-1', role: 'assistant', content: '（林晚压低声音）沈默，借一步说话。', timestamp: now + 1, speakerId: 'c-rel-lin', speakerName: '林晚', visibleToCharacterIds: ['c-rel-shen'], variables: { '林晚_好感': 60 } },
+          { id: 'e2e-rel-2', role: 'assistant', content: '（沈默点头）好，我跟你走。', timestamp: now + 2, speakerId: 'c-rel-shen', speakerName: '沈默', visibleToCharacterIds: ['c-rel-lin'], variables: { '沈默_好感': 20, '林晚_好感': 60 } },
+          { id: 'e2e-rel-3', role: 'assistant', content: '（林晚瞥了阿珍一眼）先离开这里。', timestamp: now + 3, speakerId: 'c-rel-lin', speakerName: '林晚', visibleToCharacterIds: ['c-rel-shen', 'c-rel-zhen'], variables: { '林晚_好感': 60, '沈默_好感': 20 } }
+        );
+      }
+      session.updatedAt = Date.now();
+      localStorage.setItem(key, JSON.stringify(raw));
+      localStorage.setItem('starlore_rp_state_ts_v1', String(Date.now()));
+      window.__e2eRelationSeeded = true;
+    })();`,
+  });
+  assert(relationSeedScript?.identifier, '关系图谱种子注入脚本注册失败');
+  await cdp.call('Page.reload', { ignoreCache: false });
+  await waitForExpr(
+    cdp,
+    `return window.__e2eRelationSeeded === true && document.readyState === 'complete' && document.querySelectorAll('button').length > 5;`,
+    'relation seed hydrated'
+  );
+  await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
+    identifier: relationSeedScript.identifier,
+  });
+
+  const graphOpened = await cdp.eval(`(() => {
+    const btn = document.querySelector('button[aria-label="剧情树与时间线（Story Graph）"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(graphOpened, '剧情树按钮缺失');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('剧情树与时间线（Story Graph）');`,
+    'story graph modal opened'
+  );
+
+  const relationsTabClicked = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find((b) => (b.textContent || '').trim().startsWith('关系 ('));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(relationsTabClicked, '关系标签页按钮缺失');
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[data-testid="relation-canvas"]')
+       && document.querySelectorAll('[data-testid="relation-node"]').length >= 4
+       && document.querySelectorAll('[data-testid="relation-edge"]').length >= 5;`,
+    'relations graph rendered'
+  );
+
+  const filtered = await cdp.eval(`(() => {
+    const sel = document.querySelector('select[aria-label="关系图筛选角色"]');
+    if (!sel) return false;
+    const opt = [...sel.options].find((o) => (o.textContent || '').includes('林晚'));
+    if (!opt) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(sel, opt.value);
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+    return true;
+  })()`);
+  assert(filtered, '关系图角色筛选缺失');
+  await sleep(250);
+  const filterFocused = await cdp.eval(`(() => {
+    const canvas = document.querySelector('[data-testid="relation-canvas"]');
+    if (!canvas) return -1;
+    return canvas.querySelectorAll('[data-testid="relation-node"]').length;
+  })()`);
+  assert(filterFocused >= 2 && filterFocused <= 4, `筛选后可见节点数异常：${filterFocused}`);
+
+  const nodePicked = await cdp.eval(`(() => {
+    const g = document.querySelector('[data-testid="relation-node"][data-node-id="c-rel-lin"]');
+    if (!g) return false;
+    g.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    return true;
+  })()`);
+  assert(nodePicked, '关系图节点点击失败');
+  await waitForExpr(
+    cdp,
+    `return (document.querySelector('[data-testid="relation-detail"]')?.innerText || '').includes('本场好感汇总')
+       && [...document.querySelectorAll('[data-testid="relation-detail"] button')].some((b) => (b.textContent || '').trim().startsWith('定位'));`,
+    'relation detail with evidence'
+  );
+
+  const jumped = await cdp.eval(`(() => {
+    const panel = document.querySelector('[data-testid="relation-detail"]');
+    const btn = [...(panel?.querySelectorAll('button') || [])].find((b) => (b.textContent || '').trim().startsWith('定位'));
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(jumped, '关系证据「定位」按钮缺失');
+  await waitForExpr(
+    cdp,
+    `return !document.body.innerText.includes('剧情树与时间线（Story Graph）')
+       && !!document.querySelector('[data-msg-id="e2e-rel-1"], [data-msg-id="e2e-rel-2"], [data-msg-id="e2e-rel-3"]');`,
+    'jump back to evidence message'
+  );
+  console.log('[e2e] 11b 关系图谱标签页筛选与证据跳转通过');
+
   // 11. 手机比例适配：9:20（360×800）与 3:4（600×800）不允许出现横向溢出
   const viewports = [
     { name: '9:20', width: 360, height: 800 },
@@ -1231,6 +1379,255 @@ try {
   }
   await cdp.call('Emulation.clearDeviceMetricsOverride');
   await sleep(200);
+
+  // 13. 联机同房跑团：双浏览器上下文（各自独立 localStorage）经真实 HTTP 中转真网联机
+  let relayUrl = (process.env.E2E_RELAY_URL || '').trim();
+  let relayServer = null;
+  if (!relayUrl) {
+    // 内嵌迷你密文中转桩：镜像 workers/sync-worker.js 的 POST/PUT/GET /sync/<id> 与 /index?prefix= 语义
+    const store = new Map();
+    relayServer = http.createServer((req, res) => {
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const path = url.pathname.replace(/\/+$/, '');
+      const cors = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+        'Access-Control-Allow-Headers': 'Content-Type',
+      };
+      const json = (body, status = 200) => {
+        res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', ...cors });
+        res.end(JSON.stringify(body));
+      };
+      if (req.method === 'OPTIONS') {
+        res.writeHead(204, cors);
+        res.end();
+        return;
+      }
+      if (req.method === 'GET' && path === '/sync') {
+        return json({ ok: true, service: 'starlore-e2e-relay', ttl: 7 * 86400 });
+      }
+      let body = '';
+      req.on('data', (chunk) => {
+        body += chunk;
+      });
+      req.on('end', () => {
+        if ((req.method === 'PUT' || req.method === 'GET') && path.startsWith('/sync/')) {
+          const id = decodeURIComponent(path.slice('/sync/'.length)).trim();
+          if (req.method === 'PUT') {
+            try {
+              const payload = JSON.parse(body)?.payload;
+              if (typeof payload !== 'string' || !payload) return json({ error: 'Invalid payload' }, 400);
+              store.set(id, payload);
+              return json({ id });
+            } catch {
+              return json({ error: 'Invalid JSON' }, 400);
+            }
+          }
+          const value = store.get(id);
+          return value ? json({ payload: value }) : json({ error: 'Not found' }, 404);
+        }
+        if (req.method === 'GET' && path === '/index') {
+          const prefix = (url.searchParams.get('prefix') || '').trim();
+          return json({ ids: [...store.keys()].filter((key) => key.startsWith(prefix)) });
+        }
+        json({ ok: true, service: 'starlore-e2e-relay' });
+      });
+    });
+    await new Promise((resolve) => relayServer.listen(0, '127.0.0.1', resolve));
+    relayUrl = `http://127.0.0.1:${relayServer.address().port}`;
+  }
+  console.log(
+    `[e2e] 13/13 同步中转就绪：${relayUrl}${process.env.E2E_RELAY_URL ? '（远端真网 Worker）' : '（本地 HTTP 桩）'}`
+  );
+
+  // 每次文档加载前把中转地址写进存档，避免落盘防抖用内存旧值覆盖
+  const relayPatchSource = `(() => {
+    try {
+      const key = 'starlore_rp_state_v1';
+      const raw = JSON.parse(localStorage.getItem(key) || 'null') || {};
+      raw.apiConfig = Object.assign({}, raw.apiConfig || {}, { syncRelayUrl: ${JSON.stringify(relayUrl)} });
+      localStorage.setItem(key, JSON.stringify(raw));
+    } catch {}
+    // 标记新文档：旧文档（reload 前）没有该标记，避免误判 hydration 完成
+    window.__e2eRelayPatched = ${JSON.stringify(relayUrl)};
+  })();`;
+  const relayHydratedProbe = `return window.__e2eRelayPatched === ${JSON.stringify(relayUrl)}
+    && document.readyState === 'complete'
+    && document.querySelectorAll('button').length > 5;`;
+
+  const hostPatch = await cdp.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: relayPatchSource,
+  });
+  await cdp.call('Page.reload', { ignoreCache: false });
+  await waitForExpr(cdp, relayHydratedProbe, 'host tab hydrated after reload', 30_000);
+
+  // host：打开房间面板 → 填昵称 → 创建房间 → 抓 RM- 邀请码
+  const roomOpenedDbg = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="联机同房跑团"]')].find(b => b.getBoundingClientRect().width > 0);
+    if (!btn) return 'no-button';
+    btn.click();
+    return 'clicked';
+  })()`);
+  assert(roomOpenedDbg === 'clicked', `host 顶栏找不到「联机同房跑团」入口：${roomOpenedDbg}`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('input[placeholder^="例如：地下城主"]');`,
+    'room modal opened on host'
+  );
+  const setInputValue = (el, value) => {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value').set.call(el, value);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+  };
+  await cdp.eval(`(() => {
+    const setInputValue = ${setInputValue.toString()};
+    setInputValue(document.querySelector('input[placeholder^="例如：地下城主"]'), '地下城主E2E');
+  })()`);
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('创建房间并生成邀请码'));
+    btn?.click();
+  })()`);
+  const inviteCode = await waitForExpr(
+    cdp,
+    `const code = document.querySelector('code');
+     const text = code?.textContent?.trim() || '';
+     return /^RM-[A-Z0-9]{4,32}\\.\\S+$/.test(text) ? text : false;`,
+    'host room invitation code',
+    25_000
+  );
+  assert(/^RM-[A-Z0-9]{4,32}\./.test(inviteCode), `邀请码格式异常：${inviteCode}`);
+  console.log(`[e2e] 13a host 建房成功：${inviteCode}`);
+
+  // 第二个隔离浏览器上下文（独立存储）= 玩家侧
+  const browserInfo = await waitForJson(`http://127.0.0.1:${cdpPort}/json/version`);
+  const browserCdp = new CdpClient(browserInfo.webSocketDebuggerUrl);
+  const { browserContextId } = await browserCdp.call('Target.createBrowserContext', {});
+  const { targetId: guestTargetId } = await browserCdp.call('Target.createTarget', {
+    url: 'about:blank',
+    browserContextId,
+  });
+  let guestTarget = null;
+  const guestDeadline = Date.now() + 15_000;
+  while (Date.now() < guestDeadline && !guestTarget) {
+    const list = await waitForJson(`http://127.0.0.1:${cdpPort}/json/list`, 5_000);
+    guestTarget = Array.isArray(list)
+      ? list.find((t) => t.id === guestTargetId && t.webSocketDebuggerUrl)
+      : null;
+    if (!guestTarget) await sleep(200);
+  }
+  assert(guestTarget?.webSocketDebuggerUrl, 'guest CDP target not found');
+  const guestCdp = new CdpClient(guestTarget.webSocketDebuggerUrl);
+  await guestCdp.call('Page.enable');
+  await guestCdp.call('Runtime.enable');
+  const guestPatch = await guestCdp.call('Page.addScriptToEvaluateOnNewDocument', {
+    source: relayPatchSource,
+  });
+  await guestCdp.call('Page.navigate', { url: baseUrl });
+  await waitForExpr(guestCdp, relayHydratedProbe, 'guest tab hydrated', 30_000);
+
+  // guest：打开面板 → 填昵称 + 粘贴邀请码 → 加入房间
+  await guestCdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="联机同房跑团"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    guestCdp,
+    `return !!document.querySelector('input[placeholder^="例如：地下城主"]');`,
+    'room modal opened on guest'
+  );
+  await guestCdp.eval(`(() => {
+    const setInputValue = ${setInputValue.toString()};
+    setInputValue(document.querySelector('input[placeholder^="例如：地下城主"]'), '旅人乙E2E');
+    setInputValue(document.querySelector('input[placeholder^="RM-"]'), ${JSON.stringify(inviteCode)});
+  })()`);
+  await guestCdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '加入房间');
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    guestCdp,
+    `return document.body.innerText.includes('联机房间 · 我是玩家') && document.body.innerText.includes('成员（2）');`,
+    'guest joined room',
+    25_000
+  );
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('成员（2）') && document.body.innerText.includes('旅人乙E2E');`,
+    'host sees guest member',
+    25_000
+  );
+  console.log('[e2e] 13b 双上下文加入同一房间成功');
+
+  // guest 发指令 → host 收件箱出现待认领 → 一键填入输入框
+  await guestCdp.eval(`(() => {
+    const setInputValue = ${setInputValue.toString()};
+    setInputValue(document.querySelector('textarea[placeholder^="想做什么"]'), '我检定侦查，看看四周有没有埋伏');
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('发送给 DM'));
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('待认领指令（1）');`,
+    'host directive inbox',
+    25_000
+  );
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '填入输入框');
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `const box = document.querySelector('textarea[aria-label="输入你的发言"]');
+     return !!box && box.value.includes('我检定侦查');`,
+    'directive filled into composer'
+  );
+  console.log('[e2e] 13c guest 指令上行并填入 DM 输入框成功');
+
+  // 房主移交：自动确认 → guest 接管为 DM，原 host 降级为玩家
+  await cdp.eval(`window.confirm = () => true;`);
+  const handoverClicked = await cdp.eval(`(() => {
+    const btn = document.querySelector('button[aria-label^="把房主移交给"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(handoverClicked, '房主侧找不到「把房主移交」按钮');
+  await waitForExpr(
+    guestCdp,
+    `return document.body.innerText.includes('联机房间 · 我是 DM');`,
+    'guest took over as host',
+    25_000
+  );
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('联机房间 · 我是玩家');`,
+    'old host downgraded to player',
+    25_000
+  );
+  console.log('[e2e] 13d 房主移交（控制帧接管）成功');
+
+  // 清理：双方离开房间、释放隔离上下文与中继桩
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '离开房间');
+    btn?.click();
+  })()`).catch(() => {});
+  await guestCdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '关闭房间');
+    btn?.click();
+  })()`).catch(() => {});
+  await sleep(400);
+  cdp.pageErrors.push(...guestCdp.pageErrors);
+  await guestCdp.call('Page.removeScriptToEvaluateOnNewDocument', {
+    identifier: guestPatch.identifier,
+  }).catch(() => {});
+  guestCdp.close();
+  await browserCdp.call('Target.disposeBrowserContext', { browserContextId }).catch(() => {});
+  browserCdp.close();
+  await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
+    identifier: hostPatch.identifier,
+  }).catch(() => {});
+  relayServer?.close();
+  console.log('[e2e] 13/13 联机同房跑团双上下文联机通过');
 
   assert(
     cdp.pageErrors.length === 0,

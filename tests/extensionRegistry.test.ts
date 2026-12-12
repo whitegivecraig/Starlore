@@ -50,6 +50,20 @@ test('extensionRegistry: imports single-file HTML and detects directive:send', (
   assert.deepEqual(unnamed.permissions, ['vars:read', 'vars:write', 'session:read']);
 });
 
+test('extensionRegistry: detects room:read from getRoomInfo/onRoomChange usage', () => {
+  const ext = parseExtensionInput(
+    '<title>房间状态卡</title><script>Starlore.onRoomChange(function(r){}); Starlore.getRoomInfo();</script>',
+    'room-hud.html'
+  );
+  assert.ok(ext.permissions.includes('room:read'));
+
+  const withoutRoom = parseExtensionInput(
+    '<title>纯变量卡</title><script>Starlore.getVars();</script>',
+    'vars-only.html'
+  );
+  assert.ok(!withoutRoom.permissions.includes('room:read'));
+});
+
 test('extensionRegistry: rejects empty or invalid input cleanly', () => {
   assert.throws(() => parseExtensionInput('   '));
   assert.throws(() => parseExtensionInput('not json or html'));

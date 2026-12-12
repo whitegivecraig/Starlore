@@ -1,19 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  ROOM_CONTROL_SUFFIX,
   ROOM_EVENT_LIMIT,
+  ROOM_FOG_PREFIX,
   ROOM_INVITATION_PREFIX,
   ROOM_UPLINK_PREFIX,
   appendRoomEvent,
+  buildWorldPatch,
+  createMemberSecret,
   createRoomInvitation,
   createRoomSnapshot,
+  deriveMemberKeyStr,
   isEventVisibleTo,
   normalizeGuestUplink,
+  normalizeRoomControlPayload,
+  normalizeRoomFogPayload,
   normalizeRoomSnapshot,
   parseRoomChannelKey,
   parseRoomInvitation,
   refreshRoomSnapshot,
   roomChannelKey,
+  roomControlKey,
+  roomFogKey,
   roomUplinkKey,
   sealRoomPayload,
   unpackRoomPayload,
@@ -89,7 +98,7 @@ test('refreshRoomSnapshot 无变化时保持引用与 seq', () => {
   assert.equal(next.members, members);
 });
 
-test('知情过滤：迷雾只对名单外角色隐藏', () => {
+test('知情过滤：未绑定角色只看公开，名单内角色可见私密', () => {
   const event = {
     kind: 'turnEnd' as const,
     turn: 1,
@@ -100,10 +109,58 @@ test('知情过滤：迷雾只对名单外角色隐藏', () => {
   };
   assert.equal(isEventVisibleTo(event, 'c1', ['c1', 'c2']), true);
   assert.equal(isEventVisibleTo(event, 'c2', ['c1', 'c2']), false);
-  // 未绑定角色与「名单角色已不存在」都按公开处理，避免把人锁在门外
-  assert.equal(isEventVisibleTo(event, undefined, ['c1']), true);
+  // 未绑定角色：不再默认放开，私密事件一律不可见
+  assert.equal(isEventVisibleTo(event, undefined, ['c1']), false);
+  // 「名单角色已不存在」时按公开处理，避免把人锁在门外
   assert.equal(isEventVisibleTo(event, 'c2', []), true);
+  // 全场公开事件对未绑定角色也可看
+  const publicEvent = {
+    kind: 'turnEnd' as const,
+    turn: 2,
+    messageId: 'm2',
+    sessionId: 's1',
+    content: '公开',
+  };
+  assert.equal(isEventVisibleTo(publicEvent, undefined, ['c1']), true);
   assert.equal(isEventVisibleTo({ kind: 'beat', beat: 'daily' }, 'c2', []), true);
+});
+
+test('快照归一化：角色表与 presence 容忍脏字段', () => {
+  const snap = normalizeRoomSnapshot({
+    format: 'starlore-room-snapshot',
+    roomId: 'ABCD2345',
+    seq: 1,
+    members: [
+      { peerId: 'p1', name: '甲', role: 'player', characterId: '', joinedAt: 1, lastSeenSeq: 0, presence: 'away' },
+      { peerId: 'p2', name: '乙', role: 'dm', joinedAt: 2, lastSeenSeq: 0, presence: 'sleeping' },
+    ],
+    characters: [
+      { id: 'c1', name: '剑士', epithet: '流浪' },
+      { id: 'c1', name: '重复', epithet: '忽略' },
+      { nope: true },
+      { id: '', name: '空 id' },
+    ],
+  });
+  assert.ok(snap);
+  assert.deepEqual(
+    snap.members.map((m) => [m.peerId, m.presence]),
+    [
+      ['p1', 'away'],
+      ['p2', 'online'],
+    ]
+  );
+  assert.deepEqual(snap.characters, [{ id: 'c1', name: '剑士', epithet: '流浪' }]);
+
+  // 缺 characters 字段时补空数组，前端选角不会崩
+  const bare = normalizeRoomSnapshot({
+    format: 'starlore-room-snapshot',
+    roomId: 'ABCD2345',
+    seq: 0,
+    members: [],
+    events: [],
+  });
+  assert.ok(bare);
+  assert.deepEqual(bare.characters, []);
 });
 
 test('快照 / 上行归一化容忍脏字段', () => {
@@ -154,4 +211,170 @@ test('封版 / 解版使用邀请码固定密钥，且互不通用', async () =>
 
   // 截断的包直接报错
   await assert.rejects(() => unpackRoomPayload(sealed.slice(0, 8), fixedKey));
+});
+
+test('世界账本增量：只带变化字段，无变化返回 null', () => {
+  const prev = {
+    timeLabel: '黄昏',
+    location: '酒馆',
+    weather: '晴',
+    presentCharacterIds: ['c1', 'c2'],
+  };
+  // 完全没变 → 不产生事件
+  assert.equal(buildWorldPatch(prev, { ...prev }), null);
+  // 空 → 空也不产生事件
+  assert.equal(buildWorldPatch(null, null), null);
+
+  const patch = buildWorldPatch(prev, {
+    timeLabel: '黄昏',
+    location: '码头',
+    weather: '晴',
+    presentCharacterIds: ['c1', 'c3'],
+  });
+  assert.ok(patch);
+  assert.equal(patch.kind, 'worldPatch');
+  assert.equal(patch.location, '码头');
+  assert.equal(patch.weather, undefined); // 没变不带
+  assert.deepEqual(patch.presentCharacterIds, ['c1', 'c3']);
+
+  // 地点被清空：显式置 undefined（JSON 里即删除）
+  const cleared = buildWorldPatch(prev, { ...prev, location: '   ' });
+  assert.ok(cleared);
+  assert.equal('location' in cleared, true);
+  assert.equal(cleared.location, undefined);
+
+  // 在场清空：undefined 表示变空
+  const emptied = buildWorldPatch(prev, { ...prev, presentCharacterIds: [] });
+  assert.ok(emptied);
+  assert.equal(emptied.presentCharacterIds, undefined);
+
+  // 时间标签不在增量协议里（场景条直接读快照 worldState）
+  const timeOnly = buildWorldPatch(prev, { ...prev, timeLabel: '第2天' });
+  assert.equal(timeOnly, null);
+});
+
+test('快照归一化：turnEnd 清洗 speakerId / at', () => {
+  const snap = normalizeRoomSnapshot({
+    format: 'starlore-room-snapshot',
+    roomId: 'r1',
+    seq: 1,
+    events: [
+      { kind: 'turnEnd', turn: 1, content: 'x', speakerId: 42, at: '999' },
+      { kind: 'turnEnd', turn: 2, content: 'y', speakerId: 'c1', at: 1234.9 },
+    ],
+  });
+  assert.ok(snap);
+  const [a, b] = snap.events as Array<Record<string, unknown>>;
+  assert.equal(a.speakerId, undefined); // 非字符串丢弃
+  assert.equal(a.at, undefined); // 非数字丢弃
+  assert.equal(b.at, 1234.9); // 合法时间戳原样保留
+  assert.equal(b.speakerId, 'c1'); // 合法值保留
+});
+
+test('通道键：私密投递槽位 #f/<peerId> 与成员密钥派生', async () => {
+  const fogKey = roomFogKey('ROOMTEST', 'p-g1');
+  assert.equal(fogKey, `RROOMTEST${ROOM_FOG_PREFIX}p-g1`);
+  assert.equal(ROOM_FOG_PREFIX, '#f/');
+
+  const parsedFog = parseRoomChannelKey(fogKey);
+  assert.deepEqual(parsedFog, { roomId: 'ROOMTEST', peerId: 'p-g1' });
+  const parsedUplink = parseRoomChannelKey(roomUplinkKey('ROOMTEST', 'p-g1'));
+  assert.deepEqual(parsedUplink, { roomId: 'ROOMTEST', peerId: 'p-g1' });
+  assert.deepEqual(parseRoomChannelKey(roomChannelKey('ROOMTEST')), { roomId: 'ROOMTEST' });
+
+  // 秘密随机且非空
+  const secretA = createMemberSecret();
+  const secretB = createMemberSecret();
+  assert.ok(secretA && secretB && secretA !== secretB);
+
+  // 派生密钥确定性、可复现（刷新重连靠它解旧块）
+  const key1a = await deriveMemberKeyStr(fixedKey, secretA);
+  const key1b = await deriveMemberKeyStr(fixedKey, secretA);
+  assert.equal(key1a, key1b);
+  // 不同秘密 → 不同密钥；主密钥不同 → 也不同
+  assert.notEqual(key1a, await deriveMemberKeyStr(fixedKey, secretB));
+  assert.notEqual(key1a, await deriveMemberKeyStr(secretA /* 仍合法 base64url */, secretA));
+});
+
+test('私密投递块归一化：过滤缺字段 / 重复 messageId', () => {
+  const payload = normalizeRoomFogPayload({
+    format: 'starlore-room-fog',
+    roomId: 'ROOMTEST',
+    events: [
+      { kind: 'turnEnd', turn: 3, messageId: 'm1', content: '密语', at: 5 },
+      { kind: 'turnEnd', turn: 4, messageId: 'm1', content: '重复的密语' }, // 重复 id 丢弃
+      { kind: 'turnEnd', turn: 5, messageId: 'm2' }, // 缺 content 丢弃
+      { kind: 'worldPatch', location: '酒馆' }, // 非 turnEnd 丢弃
+    ],
+  });
+  assert.ok(payload);
+  assert.equal(payload!.roomId, 'ROOMTEST');
+  assert.equal(payload!.events.length, 1);
+  assert.equal(payload!.events[0].messageId, 'm1');
+
+  // 格式 / 房间号不对一律 null
+  assert.equal(normalizeRoomFogPayload({ format: 'starlore-room-snapshot' }), null);
+  assert.equal(
+    normalizeRoomFogPayload({ format: 'starlore-room-fog', roomId: 42, events: [] }),
+    null
+  );
+});
+
+test('控制帧：移交槽位 #ctl 解析与载荷归一化', async () => {
+  const ctlKey = roomControlKey('ROOMTEST');
+  assert.equal(ctlKey, `RROOMTEST${ROOM_CONTROL_SUFFIX}`);
+  assert.equal(ROOM_CONTROL_SUFFIX, '#ctl');
+  // 控制帧没有 peerId
+  assert.deepEqual(parseRoomChannelKey(ctlKey), { roomId: 'ROOMTEST' });
+  // 脏数据 / 非本房间前缀照样拒绝
+  assert.equal(parseRoomChannelKey(`RABC${ROOM_CONTROL_SUFFIX}`), null);
+
+  // 主密钥密封的移交帧可被解析，且内容原样保留
+  const sealed = await sealRoomPayload(
+    {
+      format: 'starlore-room-control',
+      kind: 'handover',
+      roomId: 'ROOMTEST',
+      newHostPeerId: 'p-g1',
+      at: 1700000000000,
+    },
+    fixedKey
+  );
+  const payload = normalizeRoomControlPayload(await unpackRoomPayload(sealed, fixedKey));
+  assert.ok(payload);
+  assert.equal(payload!.kind, 'handover');
+  assert.equal(payload!.newHostPeerId, 'p-g1');
+  assert.equal(payload!.at, 1700000000000);
+
+  // 缺字段 / 错 kind / 非数字时间戳一律 null
+  assert.equal(
+    normalizeRoomControlPayload({
+      format: 'starlore-room-control',
+      kind: 'handover',
+      roomId: 'ROOMTEST',
+      newHostPeerId: '',
+      at: 1,
+    }),
+    null
+  );
+  assert.equal(
+    normalizeRoomControlPayload({
+      format: 'starlore-room-control',
+      kind: 'kick',
+      roomId: 'ROOMTEST',
+      newHostPeerId: 'p-g1',
+      at: 1,
+    }),
+    null
+  );
+  assert.equal(
+    normalizeRoomControlPayload({
+      format: 'starlore-room-control',
+      kind: 'handover',
+      roomId: 'ROOMTEST',
+      newHostPeerId: 'p-g1',
+      at: '999',
+    }),
+    null
+  );
 });

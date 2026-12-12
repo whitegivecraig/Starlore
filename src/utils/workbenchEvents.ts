@@ -19,6 +19,8 @@ export interface TurnEndDetail {
   sessionId: string;
   messageId: string;
   speakerName?: string;
+  /** 角色发言时为角色 id：房间动态流据此给同角色稳定着色 */
+  speakerId?: string;
   content: string;
 }
 

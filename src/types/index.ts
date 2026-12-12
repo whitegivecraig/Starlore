@@ -500,7 +500,9 @@ export type ExtensionPermission =
   | 'vars:read'
   | 'vars:write'
   | 'session:read'
-  | 'directive:send';
+  | 'directive:send'
+  /** 读取公开房间状态（成员数 / 在线 / 当前节拍），不含任何私密剧情 */
+  | 'room:read';
 
 export interface StarloreExtension {
   id: string;

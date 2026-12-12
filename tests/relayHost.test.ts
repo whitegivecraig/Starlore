@@ -4,10 +4,18 @@ import { RelayHost } from '../src/utils/relayHost.ts';
 import { RoomPeerClient } from '../src/utils/roomPeerClient.ts';
 import {
   ROOM_SCHEMA_VERSION,
+  deriveMemberKeyStr,
+  normalizeRoomControlPayload,
+  normalizeRoomFogPayload,
+  roomControlKey,
+  roomFogKey,
   roomUplinkKey,
   sealRoomPayload,
+  unpackRoomPayload,
   type GuestUplink,
+  type RoomDirectiveEvent,
   type RoomSnapshot,
+  type RoomTurnEndEvent,
 } from '../src/utils/roomProtocol.ts';
 import type { RoomTransport } from '../src/utils/roomTransport.ts';
 
@@ -150,7 +158,7 @@ test('host pushTurnEnd 记录事件并推进回合', async () => {
   assert.equal(event.visibleToCharacterIds, undefined);
 });
 
-test('host / guest 端到端：加入、指令上行、回合事件下发', async () => {
+test('host / guest 端到端：加入、指令上行、公开回合事件下发', async () => {
   const transport = new FakeTransport();
   const seenByGuest: RoomSnapshot[] = [];
   let guestDirective: string | null = null;
@@ -191,13 +199,12 @@ test('host / guest 端到端：加入、指令上行、回合事件下发', asyn
   await sleep(80);
   assert.equal(guestDirective, '我推开酒馆的门');
 
-  // host 回合结束 → guest 增量收到 turnEnd
+  // host 回合结束（公开）→ guest 增量收到 turnEnd
   await host.pushTurnEnd({
     messageId: 'msg-9',
     sessionId: 'sess-1',
     speakerName: '旁白',
     content: '门轴吱呀作响。',
-    visibleToCharacterIds: ['c-narrator'],
   });
   await sleep(100);
 
@@ -205,7 +212,7 @@ test('host / guest 端到端：加入、指令上行、回合事件下发', asyn
   assert.ok(last);
   assert.ok(last.seq >= 2);
   const turnEnd = last.events.find((e) => e.kind === 'turnEnd' && e.messageId === 'msg-9');
-  assert.ok(turnEnd, 'guest 应看到 host 的 turnEnd 事件');
+  assert.ok(turnEnd, 'guest 应看到 host 的公开 turnEnd 事件');
   assert.equal(peer.pendingText, null, '指令被 host 认领后 guest 应清除待发');
 
   // host 关闭 → guest 收到 closed 提示
@@ -236,4 +243,523 @@ test('guest 离线检测：host 快照消失后触发 onHostAway', async () => {
   await sleep(60);
   assert.equal(away, true);
   peer.stop();
+});
+
+// ---------- V0.5.0A 底座：断线恢复 / 在线状态 / 房主管理 ----------
+
+test('断线重连：initialSnapshot 续播保留事件与 seq，且不重复上抛旧指令', async () => {
+  const transport = new FakeTransport();
+  const received: RoomDirectiveEvent[] = [];
+  const base = {
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+    onDirective: (d: RoomDirectiveEvent) => received.push(d),
+  };
+  const first = new RelayHost(base);
+  await first.start();
+  await guestUplink(transport, 'p-guest');
+  await sleep(60);
+
+  const peer = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-guest',
+    name: '旅人',
+    transport,
+    pollIntervalMs: 20,
+  });
+  await peer.start();
+  await peer.sendDirective('调查墙上的抓痕');
+  await sleep(80);
+
+  const snap = first.currentSnapshot;
+  assert.ok(snap.seq > 0);
+  assert.equal(snap.events.filter((e) => e.kind === 'directive').length, 1);
+  assert.equal(received.length, 1);
+  peer.stop();
+  await first.stop();
+
+  let duplicated = 0;
+  const second = new RelayHost({
+    ...base,
+    initialSnapshot: snap,
+    onDirective: () => {
+      duplicated += 1;
+    },
+  });
+  await second.start();
+  await sleep(80);
+  // seq 不回退，事件流完整保留
+  assert.ok(second.currentSnapshot.seq >= snap.seq);
+  assert.equal(second.currentSnapshot.events.length, snap.events.length);
+  // 恢复前已消费的指令不会被再上抛一次
+  assert.equal(duplicated, 0);
+  await second.stop();
+});
+
+test('在线状态：心跳变慢先标记 away，超时才移出成员表', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    memberTimeoutMs: 150,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-guest');
+  await sleep(40);
+  assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'online');
+
+  // 模拟浏览器后台降频：超过一半超时窗口没有新上行
+  await sleep(70);
+  assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'away');
+
+  // 超过超时窗口后才移出
+  await sleep(100);
+  assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-guest'), false);
+  await host.stop();
+});
+
+test('房主权威角色表、指派与踢人会反映到快照', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-guest', { characterId: '' });
+  await sleep(40);
+
+  host.setCharacters([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师', epithet: '流浪' },
+  ]);
+  assert.deepEqual(
+    host.currentSnapshot.characters.map((c) => c.id),
+    ['c1', 'c2']
+  );
+
+  // guest 自己声明的角色，被房主的指派覆盖
+  await guestUplink(transport, 'p-guest', { characterId: 'c1' });
+  await sleep(40);
+  host.assignMemberCharacter('p-guest', 'c2');
+  const member = host.currentSnapshot.members.find((m) => m.peerId === 'p-guest');
+  assert.equal(member?.characterId, 'c2');
+
+  host.kickMember('p-guest');
+  assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-guest'), false);
+  await host.stop();
+});
+
+// ---------- V0.5.0B P2：战争迷雾（协议层隔离） ----------
+
+test('战争迷雾：私密回合只投给名单角色，公共流与外人不可见', async () => {
+  const transport = new FakeTransport();
+  const hostFog: RoomTurnEndEvent[] = [];
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+    onFogEvents: (events) => hostFog.push(...events),
+  });
+  await host.start();
+  host.setCharacters([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师' },
+  ]);
+
+  // 两名成员各自声明专属秘密；房主随后指派角色
+  await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
+  await guestUplink(transport, 'p-g2', { secret: 'secret-g2' });
+  await sleep(60);
+  host.assignMemberCharacter('p-g1', 'c1');
+  host.assignMemberCharacter('p-g2', 'c2');
+
+  const fogByG1: RoomTurnEndEvent[] = [];
+  const peer1 = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-g1',
+    name: '甲',
+    memberSecret: 'secret-g1',
+    transport,
+    pollIntervalMs: 20,
+    onFogEvents: (events) => fogByG1.push(...events),
+  });
+  await peer1.start();
+
+  // 私密回合：只有 c1（p-g1）可见
+  await host.pushTurnEnd({
+    messageId: 'msg-fog',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '只有剑士知道的密语。',
+    visibleToCharacterIds: ['c1'],
+  });
+  await sleep(80);
+
+  // 1) 公共快照事件流不含私密事件
+  assert.ok(
+    !host.currentSnapshot.events.some(
+      (e) => e.kind === 'turnEnd' && e.messageId === 'msg-fog'
+    ),
+    '私密事件不得出现在公共 events'
+  );
+  // 2) 房主本地回调拿全量（DM 视角）
+  assert.ok(hostFog.some((e) => e.messageId === 'msg-fog'), 'host onFogEvents 应收到');
+  // 3) g1 槽位存在，且用主密钥直接解不开（隔离外部抓包）
+  const rawG1 = transport.store.get(roomFogKey(ROOM_ID, 'p-g1'));
+  assert.ok(rawG1, 'g1 应有专属投递槽位');
+  await assert.rejects(unpackRoomPayload(rawG1 as string, KEY_STR));
+  // 4) 用派生成员密钥可解，内容正确
+  const keyG1 = await deriveMemberKeyStr(KEY_STR, 'secret-g1');
+  const payloadG1 = normalizeRoomFogPayload(await unpackRoomPayload(rawG1 as string, keyG1));
+  assert.ok(payloadG1);
+  assert.ok(payloadG1!.events.some((e) => e.messageId === 'msg-fog'));
+  // 5) g1 客户端按自己批次收到
+  assert.ok(fogByG1.some((e) => e.messageId === 'msg-fog'), 'g1 应收到自己的私密投递');
+  // 6) g2 的槽位被清空（不该看到任何私密内容）
+  const rawG2 = transport.store.get(roomFogKey(ROOM_ID, 'p-g2'));
+  if (rawG2) {
+    const keyG2 = await deriveMemberKeyStr(KEY_STR, 'secret-g2');
+    const payloadG2 = normalizeRoomFogPayload(await unpackRoomPayload(rawG2, keyG2));
+    assert.equal(payloadG2?.events.length ?? 0, 0, 'g2 不在名单内，应无可解密内容');
+  }
+  // 7) 踢人后其槽位同样清空
+  host.kickMember('p-g1');
+  await sleep(40);
+  const rawG1AfterKick = transport.store.get(roomFogKey(ROOM_ID, 'p-g1'));
+  if (rawG1AfterKick) {
+    const payload = normalizeRoomFogPayload(await unpackRoomPayload(rawG1AfterKick, keyG1));
+    assert.equal(payload?.events.length ?? 0, 0, '踢出后其投递槽位应清空');
+  }
+
+  peer1.stop();
+  await host.close();
+});
+
+test('战争迷雾补发：中途入房的角色也能收到此前的私密事件', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setCharacters([{ id: 'c1', name: '剑士' }]);
+
+  // 先产生一条私密事件（此时尚无接收者）
+  await host.pushTurnEnd({
+    messageId: 'msg-early-fog',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '旧日密语。',
+    visibleToCharacterIds: ['c1'],
+  });
+
+  // 新成员带秘密与绑定角色加入 → host 学到秘密后补发历史可见事件
+  await guestUplink(transport, 'p-late', { secret: 'late-secret', characterId: 'c1' });
+  await sleep(60);
+
+  const rawLate = transport.store.get(roomFogKey(ROOM_ID, 'p-late'));
+  assert.ok(rawLate, '新成员应收到历史补发块');
+  const keyLate = await deriveMemberKeyStr(KEY_STR, 'late-secret');
+  const payload = normalizeRoomFogPayload(await unpackRoomPayload(rawLate as string, keyLate));
+  assert.ok(payload?.events.some((e) => e.messageId === 'msg-early-fog'));
+  await host.stop();
+});
+
+// ---------- V0.5.0B P2：房主移交 ----------
+
+test('房主移交：写控制帧后停止广播，帧只有房主密钥能读', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
+  await sleep(60);
+  const seqBefore = host.currentSnapshot.seq;
+
+  await host.handoverTo('p-g1');
+  // host 已停：之后即使再过一个以上 tick 周期，快照也不会被它更新
+  await sleep(80);
+  assert.equal(host.currentSnapshot.seq, seqBefore, '移交后原 host 不得再推进快照');
+
+  const raw = transport.store.get(roomControlKey(ROOM_ID));
+  assert.ok(raw, '控制帧应写入 #ctl 槽位');
+  const payload = normalizeRoomControlPayload(await unpackRoomPayload(raw as string, KEY_STR));
+  assert.ok(payload);
+  assert.equal(payload!.roomId, ROOM_ID);
+  assert.equal(payload!.newHostPeerId, 'p-g1');
+
+  // 成员派生密钥解不开控制帧（私密投递密钥无权读房主控制信道）
+  const memberKey = await deriveMemberKeyStr(KEY_STR, 'secret-g1');
+  await assert.rejects(unpackRoomPayload(raw as string, memberKey));
+
+  // 缺少目标直接报错，不写帧
+  await assert.rejects(() => host.handoverTo(''), /缺少移交目标/);
+});
+
+test('房主移交端到端：guest 收到控制帧接管，seq 续推且事件流保留', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
+  await sleep(60);
+
+  let handoverAt = 0;
+  const peer = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-g1',
+    name: '甲',
+    memberSecret: 'secret-g1',
+    transport,
+    pollIntervalMs: 20,
+    onHandover: (p) => {
+      handoverAt = p.at;
+    },
+  });
+  await peer.start();
+
+  await host.pushTurnEnd({
+    messageId: 'msg-before',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '移交前的一幕。',
+  });
+  await sleep(80);
+  assert.ok(handoverAt === 0, '移交前不应触发接管回调');
+  const seqBefore = peer.currentSnapshot!.seq;
+  const prevSnap = peer.currentSnapshot!;
+
+  await host.handoverTo('p-g1');
+  await sleep(120);
+  assert.ok(handoverAt > 0, 'guest 应收到指向自己的移交控制帧');
+
+  // 用旧快照（hostPeerId 换成自己）新建 RelayHost 接管
+  const newHost = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-g1',
+    hostName: '甲',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+    initialSnapshot: { ...prevSnap, hostPeerId: 'p-g1', closedAt: undefined },
+  });
+  peer.stop();
+  await newHost.start();
+  await newHost.pushTurnEnd({
+    messageId: 'msg-after',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '移交后的发展。',
+  });
+
+  assert.ok(newHost.currentSnapshot.seq > seqBefore, '新 host 必须继续推进 seq，不能回退');
+  const turnIds = newHost.currentSnapshot.events
+    .filter((e) => e.kind === 'turnEnd')
+    .map((e) => (e as RoomTurnEndEvent).messageId);
+  assert.ok(turnIds.includes('msg-before'), '旧事件流应完整保留');
+  assert.ok(turnIds.includes('msg-after'), '新事件应追加在旧事件之后');
+
+  // 接管后自己遗留的 #u/p-g1 上行不算成员，避免房主重复出现
+  const selfEntries = newHost.currentSnapshot.members.filter((m) => m.peerId === 'p-g1');
+  assert.equal(selfEntries.length, 1);
+  assert.equal(selfEntries[0].role, 'dm');
+  await newHost.close();
+});
+
+// ---------- V0.5.0B P2：稳定性与幂等 ----------
+
+test('心跳抖动：短暂丢包先标暂离，恢复心跳后回到在线且不丢成员', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    memberTimeoutMs: 200,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-g1');
+  await sleep(40);
+  assert.equal(
+    host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
+    'online'
+  );
+
+  // 浏览器后台标签页降频：约一个tick窗口没有新上行（超过一半超时窗口）
+  await sleep(120);
+  assert.equal(
+    host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
+    'away',
+    '心跳变慢应先标暂离'
+  );
+  assert.ok(
+    host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'),
+    '抖动期间不得直接踢人'
+  );
+
+  // 心跳恢复
+  await guestUplink(transport, 'p-g1');
+  await sleep(60);
+  assert.equal(
+    host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
+    'online',
+    '恢复心跳后应回到在线'
+  );
+  await host.stop();
+});
+
+test('并发指令队列幂等：相同 directiveId 重复投递只上抛一次', async () => {
+  const transport = new FakeTransport();
+  const seen: string[] = [];
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+    onDirective: (d) => seen.push(d.directiveId),
+  });
+  await host.start();
+
+  // 两个成员的上行槽位带同一个 directiveId（网络重传 / 多端补发场景）
+  const dir = {
+    kind: 'directive',
+    directiveId: 'dir-dup',
+    authorPeerId: 'p-a',
+    authorName: '甲',
+    text: '同一句话',
+    at: Date.now(),
+  } as const;
+  await guestUplink(transport, 'p-a', { pendingDirective: { ...dir } });
+  await guestUplink(transport, 'p-b', {
+    pendingDirective: { ...dir, authorPeerId: 'p-b', authorName: '乙' },
+  });
+  await sleep(80);
+
+  assert.deepEqual(seen, ['dir-dup'], '同一指令只应上抛一次');
+  assert.equal(
+    host.currentSnapshot.events.filter((e) => e.kind === 'directive').length,
+    1,
+    '事件流里也只应出现一条'
+  );
+  await host.stop();
+});
+
+test('guest 断线重连：从 initialLastSeq 续读，历史事件与回合不丢', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await host.pushTurnEnd({
+    messageId: 'msg-h1',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '第一幕。',
+  });
+
+  const first = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-g1',
+    name: '旅人',
+    transport,
+    pollIntervalMs: 20,
+  });
+  await first.start();
+  await sleep(80);
+  const seqAtLeave = first.currentSnapshot!.seq;
+  assert.ok(seqAtLeave > 0);
+  first.stop();
+
+  // 断线期间 host 又推进了一条
+  await host.pushTurnEnd({
+    messageId: 'msg-h2',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '第二幕。',
+  });
+
+  // 刷新重连：同一 peerId + lastSeq 续读位置
+  const second = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-g1',
+    name: '旅人',
+    transport,
+    pollIntervalMs: 20,
+    initialLastSeq: seqAtLeave,
+  });
+  await second.start();
+  await sleep(80);
+  const snap = second.currentSnapshot!;
+  assert.ok(snap.seq > seqAtLeave, '重连后应拉到断线期间的新快照');
+  const ids = snap.events.filter((e) => e.kind === 'turnEnd').map((e) => (e as RoomTurnEndEvent).messageId);
+  assert.ok(ids.includes('msg-h1') && ids.includes('msg-h2'), '历史与新增事件都保留');
+  second.stop();
+  await host.close();
 });

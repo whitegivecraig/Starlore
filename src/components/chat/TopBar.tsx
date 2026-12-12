@@ -23,6 +23,7 @@ import { AvatarInline } from '../Avatar.tsx';
 import { cn, IconButton } from '../ui/index.ts';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
+import { resetRoomUnread, useRoomStatus } from '../../hooks/useRoomStatus.ts';
 
 /** 峰谷价速览：只有收录了错峰价目的云端模型才给 */
 export interface PricingChip {
@@ -119,6 +120,22 @@ export const TopBar: React.FC<TopBarProps> = ({
   leadingExtra,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
+  // 联机房间状态：常驻指示（在线人数 / 断线 / 未认领指令），收起面板也看得见
+  const roomStatus = useRoomStatus();
+
+  const handleOpenRoom = () => {
+    resetRoomUnread();
+    onOpenRoom?.();
+  };
+
+  /** 联机入口的徽标：断线 > 未认领指令 > 在线人数 */
+  const roomBadge: MoreItem['badge'] = roomStatus.active
+    ? roomStatus.linkDown
+      ? { text: '断线', tone: 'warn' }
+      : roomStatus.unreadDirectives > 0
+        ? { text: `${roomStatus.unreadDirectives} 指令`, tone: 'warn' }
+        : { text: `${roomStatus.onlineCount} 人`, tone: 'on' }
+    : { text: '同房', tone: 'off' };
 
   // Esc 关闭：和站内其它弹出层保持一致的键位
   useEffect(() => {
@@ -177,8 +194,8 @@ export const TopBar: React.FC<TopBarProps> = ({
             key: 'room',
             icon: <Users className="h-4 w-4" />,
             label: '联机同房跑团',
-            badge: { text: '同房', tone: 'off' as const },
-            onSelect: runItem(onOpenRoom),
+            badge: roomBadge,
+            onSelect: runItem(handleOpenRoom),
           },
         ]
       : []),
@@ -449,8 +466,28 @@ export const TopBar: React.FC<TopBarProps> = ({
             </IconButton>
           )}
           {onOpenRoom && (
-            <IconButton label="联机同房跑团" onClick={onOpenRoom}>
+            <IconButton
+              label={
+                roomStatus.active
+                  ? `联机同房跑团 · ${roomStatus.onlineCount} 人在线${roomStatus.linkDown ? '（连接中断）' : ''}`
+                  : '联机同房跑团'
+              }
+              onClick={handleOpenRoom}
+              className="relative"
+            >
               <Users className="h-4 w-4" />
+              {roomStatus.active && (
+                <span
+                  className={`absolute right-1.5 top-1.5 h-2 w-2 rounded-full ${
+                    roomStatus.linkDown ? 'bg-danger' : 'bg-success'
+                  }`}
+                />
+              )}
+              {!roomStatus.linkDown && roomStatus.unreadDirectives > 0 && (
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[9px] font-semibold text-white">
+                  {roomStatus.unreadDirectives}
+                </span>
+              )}
             </IconButton>
           )}
           <IconButton

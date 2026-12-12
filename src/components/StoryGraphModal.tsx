@@ -7,10 +7,20 @@ import {
   GitCompare,
   Layers,
   MapPin,
+  Network,
 } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { downloadTextFile, safeFileName } from '../utils/exportMarkdown.ts';
 import { latestSummaryOf } from '../utils/sessionMemory.ts';
+import { buildAffectionHistory, summarizeAffectionHistory } from '../utils/affectionHistory.ts';
+import {
+  buildRelationGraph,
+  RELATION_GRAPH_FORCE_LAYOUT_LIMIT,
+  relationsOf,
+  type RelationEdge,
+  type RelationGraph,
+  type RelationNode,
+} from '../utils/relationGraph.ts';
 import {
   buildSessionBranchTree,
   buildSessionTimeline,
@@ -27,7 +37,455 @@ interface StoryGraphModalProps {
   onJumpToMessage?: (messageId: string) => void;
 }
 
-type GraphTab = 'tree' | 'timeline' | 'diff';
+type GraphTab = 'tree' | 'timeline' | 'diff' | 'relations';
+
+/** 关系图布局画布尺寸（SVG viewBox，随容器自适应） */
+const RELATION_VIEWBOX_WIDTH = 720;
+const RELATION_VIEWBOX_HEIGHT = 420;
+
+interface LayoutedNode extends RelationNode {
+  x: number;
+  y: number;
+}
+
+/**
+ * 固定迭代次数的轻量力导：库仑斥力 + 边弹簧 + 向心引力。
+ * 不做随机初值（用环形初值），保证同一存档每次打开布局一致。
+ */
+function layoutRelationGraph(graph: RelationGraph): LayoutedNode[] {
+  const nodes = graph.nodes.map((node, i) => {
+    const angle = (i / Math.max(graph.nodes.length, 1)) * Math.PI * 2;
+    return {
+      ...node,
+      x: RELATION_VIEWBOX_WIDTH / 2 + Math.cos(angle) * 150,
+      y: RELATION_VIEWBOX_HEIGHT / 2 + Math.sin(angle) * 110,
+    };
+  });
+  if (nodes.length === 0) return nodes;
+  const index = new Map(nodes.map((n, i) => [n.id, i]));
+  const edges = graph.edges.filter((e) => index.has(e.source) && index.has(e.target));
+
+  const ITERATIONS = 240;
+  const REPULSION = 5200;
+  const SPRING_LENGTH = 130;
+  const SPRING_K = 0.04;
+  const CENTER_K = 0.012;
+
+  for (let step = 0; step < ITERATIONS; step += 1) {
+    const cooling = 1 - step / ITERATIONS;
+    for (let i = 0; i < nodes.length; i += 1) {
+      let fx = 0;
+      let fy = 0;
+      for (let j = 0; j < nodes.length; j += 1) {
+        if (i === j) continue;
+        const a = nodes[i];
+        const b = nodes[j];
+        const dx = a.x - b.x;
+        const dy = a.y - b.y;
+        const distSq = Math.max(dx * dx + dy * dy, 40);
+        const force = REPULSION / distSq;
+        fx += (dx / Math.sqrt(distSq)) * force;
+        fy += (dy / Math.sqrt(distSq)) * force;
+      }
+      for (const e of edges) {
+        const j = index.get(e.source === nodes[i].id ? e.target : e.source);
+        if (j === undefined || j === i) continue;
+        const other = nodes[j];
+        const dx = other.x - nodes[i].x;
+        const dy = other.y - nodes[i].y;
+        const dist = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
+        const pull = (dist - SPRING_LENGTH) * SPRING_K;
+        fx += dx * pull;
+        fy += dy * pull;
+      }
+      fx += (RELATION_VIEWBOX_WIDTH / 2 - nodes[i].x) * CENTER_K;
+      fy += (RELATION_VIEWBOX_HEIGHT / 2 - nodes[i].y) * CENTER_K;
+      const nextX = nodes[i].x + fx * cooling * 0.2;
+      const nextY = nodes[i].y + fy * cooling * 0.2;
+      nodes[i].x = Math.min(RELATION_VIEWBOX_WIDTH - 24, Math.max(24, nextX));
+      nodes[i].y = Math.min(RELATION_VIEWBOX_HEIGHT - 24, Math.max(24, nextY));
+    }
+  }
+  return nodes;
+}
+
+const EDGE_KIND_META: Record<RelationEdge['kind'], { label: string; className: string }> = {
+  setting: { label: '设定', className: 'text-fg-muted' },
+  affinity: { label: '好感', className: 'text-accent' },
+  interaction: { label: '共现', className: 'text-accent' },
+};
+
+function edgeStroke(edge: RelationEdge): { className: string; strokeWidth: number; dashArray?: string } {
+  switch (edge.kind) {
+    case 'setting':
+      return { className: 'text-fg-subtle', strokeWidth: 1 };
+    case 'affinity':
+      return {
+        className: edge.weight >= 0 ? 'text-success' : 'text-danger',
+        strokeWidth: 1 + Math.abs(edge.weight) * 3,
+      };
+    case 'interaction':
+      return {
+        className: edge.mutual ? 'text-accent' : 'text-fg-subtle',
+        strokeWidth: 1 + edge.weight * 2,
+        dashArray: edge.mutual ? undefined : '5 4',
+      };
+  }
+}
+
+interface RelationGraphViewProps {
+  graph: RelationGraph;
+  layoutedNodes: LayoutedNode[];
+  summaries: ReturnType<typeof summarizeAffectionHistory>;
+  filterId: string;
+  selectedId: string;
+  onFilterChange: (id: string) => void;
+  onSelectNode: (id: string) => void;
+  onJumpToMessage?: (messageId: string) => void;
+  onClose: () => void;
+}
+
+/** 节点徽标底色：玩家在中心用主色，角色用中性底 */
+function nodeBadgeClass(node: RelationNode): string {
+  if (node.kind === 'player') return 'bg-accent text-white';
+  return node.present ? 'bg-success/15 text-success' : 'bg-raised text-fg-muted border border-line';
+}
+
+const RelationGraphView: React.FC<RelationGraphViewProps> = ({
+  graph,
+  layoutedNodes,
+  summaries,
+  filterId,
+  selectedId,
+  onFilterChange,
+  onSelectNode,
+  onJumpToMessage,
+  onClose,
+}) => {
+  const filterNode = filterId ? graph.nodes.find((n) => n.id === filterId) : undefined;
+  const neighborIds = filterNode
+    ? new Set([
+        filterNode.id,
+        ...relationsOf(graph, filterNode.id)
+          .map((rel) => rel.other?.id)
+          .filter((id): id is string => !!id),
+      ])
+    : null;
+
+  const nodeName = (id: string) => graph.nodes.find((n) => n.id === id)?.name ?? id;
+
+  const handleEvidenceJump = (messageId: string | undefined) => {
+    if (!messageId || !onJumpToMessage) return;
+    onJumpToMessage(messageId);
+    onClose();
+  };
+
+  const renderEdgeRow = (edge: RelationEdge, otherId: string) => {
+    const meta = EDGE_KIND_META[edge.kind];
+    const evidence = edge.evidenceMsgIds ?? [];
+    return (
+      <div key={`${edge.kind}-${otherId}`} className="space-y-1">
+        <div className="flex items-center gap-1.5">
+          <span className={cn('text-[10px] font-medium', meta.className)}>{meta.label}</span>
+          <button
+            type="button"
+            onClick={() => onSelectNode(otherId)}
+            className="truncate text-left text-[11px] font-semibold text-fg hover:text-accent cursor-pointer"
+          >
+            {nodeName(otherId)}
+          </button>
+          <span className="ml-auto shrink-0 font-mono text-[10px] text-fg-subtle">
+            {edge.weight > 0 ? '+' : ''}
+            {edge.weight.toFixed(2)}
+          </span>
+        </div>
+        {edge.label && (
+          <p className="text-[11px] leading-relaxed text-fg-muted">{edge.label}</p>
+        )}
+        <div className="h-1 w-full overflow-hidden rounded-full bg-raised">
+          <div
+            className={cn(
+              'h-full rounded-full',
+              edge.kind === 'affinity'
+                ? edge.weight >= 0
+                  ? 'bg-success'
+                  : 'bg-danger'
+                : 'bg-accent'
+            )}
+            style={{ width: `${Math.round(Math.abs(edge.weight) * 100)}%` }}
+          />
+        </div>
+        {evidence.length > 0 && (
+          <div className="flex flex-wrap gap-1">
+            {evidence.slice(0, 3).map((msgId, idx) => (
+              <button
+                key={msgId}
+                type="button"
+                onClick={() => handleEvidenceJump(msgId)}
+                className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
+                title={`跳到证据消息 ${idx + 1}`}
+              >
+                定位{evidence.length > 1 ? ` ${idx + 1}` : ''}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  const selectedNode = selectedId ? graph.nodes.find((n) => n.id === selectedId) : undefined;
+  const selectedRelations = selectedNode ? relationsOf(graph, selectedNode.id) : [];
+  const selectedSummary = selectedNode
+    ? summaries.find((s) => s.name === selectedNode.name)
+    : undefined;
+
+  const detailPanel = (
+    <div
+      data-testid="relation-detail"
+      className="w-full shrink-0 space-y-2 rounded-xl border border-line bg-inset/50 p-3 sm:w-64"
+    >
+      {!selectedNode ? (
+        <p className="text-[11px] leading-relaxed text-fg-subtle">
+          点击图中的节点查看该角色的关系与好感明细；点击边上的「定位」可跳回证据消息。
+        </p>
+      ) : (
+        <>
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-fg">{selectedNode.name}</div>
+              <div className="mt-0.5 text-[10px] text-fg-subtle">
+                {selectedNode.kind === 'player' ? '玩家' : selectedNode.present ? '在场' : '暂离'}
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectNode('')}
+              className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover cursor-pointer"
+            >
+              清除选择
+            </button>
+          </div>
+
+          {selectedSummary && (
+            <div className="rounded-lg border border-line/70 bg-raised/60 p-2 text-[11px]">
+              <div className="mb-1 font-medium text-fg">本场好感汇总</div>
+              <div className="grid grid-cols-2 gap-x-2 gap-y-0.5 text-fg-muted">
+                <span>净变化</span>
+                <span
+                  className={cn(
+                    'text-right font-mono',
+                    selectedSummary.net > 0
+                      ? 'text-success'
+                      : selectedSummary.net < 0
+                        ? 'text-danger'
+                        : 'text-fg-subtle'
+                  )}
+                >
+                  {selectedSummary.net > 0 ? '+' : ''}
+                  {selectedSummary.net}
+                </span>
+                <span>区间</span>
+                <span className="text-right font-mono text-fg-subtle">
+                  {selectedSummary.lowest}–{selectedSummary.peak}
+                </span>
+                <span>心情</span>
+                <span className="text-right text-fg-subtle">{selectedSummary.mood}</span>
+              </div>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            {selectedRelations.length === 0 ? (
+              <p className="text-[11px] text-fg-subtle">暂无关系记录。</p>
+            ) : (
+              selectedRelations.map((rel) =>
+                rel.other ? renderEdgeRow(rel.edge, rel.other.id) : null
+              )
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+
+  const toolbar = (
+    <div className="flex flex-wrap items-center gap-2">
+      <div className="w-44">
+        <Select
+          aria-label="关系图筛选角色"
+          value={filterId}
+          onChange={(e) => onFilterChange(e.target.value)}
+        >
+          <option value="">全部角色</option>
+          {graph.nodes.map((n) => (
+            <option key={n.id} value={n.id}>
+              {n.name}
+              {n.kind === 'player' ? '（我）' : ''}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <div className="flex flex-wrap items-center gap-2 text-[10px] text-fg-muted">
+        <span className="flex items-center gap-1">
+          <span className="inline-block h-0.5 w-4 bg-accent" /> 共现（互相知情实线 / 单方虚线）
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="inline-block h-0.5 w-4 bg-success" /> 好感上升
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="inline-block h-0.5 w-4 bg-danger" /> 好感下降
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="inline-block h-0.5 w-4 bg-fg-subtle" /> 设定原文
+        </span>
+      </div>
+      {(graph.skippedCount > 0 || graph.unlinkedSettingCount > 0) && (
+        <span className="text-[10px] text-fg-subtle">
+          跳过孤儿引用 {graph.skippedCount} · 未匹配设定 {graph.unlinkedSettingCount}
+        </span>
+      )}
+    </div>
+  );
+
+  if (graph.nodes.length === 0) {
+    return (
+      <div className="space-y-3">
+        {toolbar}
+        <EmptyState icon={<Network className="h-7 w-7" />} title="当前存档没有可展示的角色关系" />
+      </div>
+    );
+  }
+
+  if (graph.nodes.length > RELATION_GRAPH_FORCE_LAYOUT_LIMIT) {
+    const grouped = graph.nodes
+      .filter((n) => !neighborIds || neighborIds.has(n.id))
+      .map((n) => ({ node: n, relations: relationsOf(graph, n.id) }));
+    return (
+      <div className="space-y-3">
+        {toolbar}
+        <p className="text-[11px] text-fg-subtle">
+          节点超过 {RELATION_GRAPH_FORCE_LAYOUT_LIMIT} 个，已退化为分组列表。
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {grouped.map(({ node, relations }) => (
+            <div key={node.id} className="space-y-2 rounded-xl border border-line bg-inset/50 p-3">
+              <button
+                type="button"
+                onClick={() => onSelectNode(node.id)}
+                className="flex items-center gap-2 text-left cursor-pointer"
+              >
+                <span
+                  className={cn(
+                    'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                    nodeBadgeClass(node)
+                  )}
+                >
+                  {node.kind === 'player' ? '我' : node.present ? '在场' : '角色'}
+                </span>
+                <span className="truncate text-xs font-semibold text-fg">{node.name}</span>
+                <span className="ml-auto text-[10px] text-fg-subtle">{relations.length} 条</span>
+              </button>
+              {relations.length === 0 ? (
+                <p className="text-[11px] text-fg-subtle">暂无关系。</p>
+              ) : (
+                <div className="space-y-2.5">
+                  {relations.map((rel) =>
+                    rel.other ? renderEdgeRow(rel.edge, rel.other.id) : null
+                  )}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  const nodeById = new Map(layoutedNodes.map((n) => [n.id, n]));
+  const visibleEdges = graph.edges.filter(
+    (e) => (!neighborIds || (neighborIds.has(e.source) && neighborIds.has(e.target))) &&
+      nodeById.has(e.source) && nodeById.has(e.target)
+  );
+
+  return (
+    <div className="space-y-3">
+      {toolbar}
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="min-w-0 flex-1 rounded-xl border border-line bg-inset/50 p-2">
+          <svg
+            data-testid="relation-canvas"
+            viewBox={`0 0 ${RELATION_VIEWBOX_WIDTH} ${RELATION_VIEWBOX_HEIGHT}`}
+            className="h-auto w-full"
+            role="img"
+            aria-label="关系图谱"
+          >
+            {visibleEdges.map((edge, i) => {
+              const a = nodeById.get(edge.source)!;
+              const b = nodeById.get(edge.target)!;
+              const stroke = edgeStroke(edge);
+              const label = edge.label || `${nodeName(edge.source)} ↔ ${nodeName(edge.target)}`;
+              return (
+                <g key={`${edge.source}-${edge.target}-${edge.kind}-${i}`}>
+                  <line
+                    data-testid="relation-edge"
+                    x1={a.x}
+                    y1={a.y}
+                    x2={b.x}
+                    y2={b.y}
+                    className={cn('cursor-pointer', stroke.className)}
+                    strokeWidth={stroke.strokeWidth}
+                    strokeDasharray={stroke.dashArray}
+                    strokeLinecap="round"
+                    onClick={() => handleEvidenceJump(edge.evidenceMsgIds?.[0])}
+                  >
+                    <title>{label}</title>
+                  </line>
+                </g>
+              );
+            })}
+            {layoutedNodes
+              .filter((node) => !neighborIds || neighborIds.has(node.id))
+              .map((node) => {
+                return (
+                  <g
+                    key={node.id}
+                    data-testid="relation-node"
+                    data-node-id={node.id}
+                    className="cursor-pointer"
+                    onClick={() => onSelectNode(node.id)}
+                  >
+                    <circle
+                      cx={node.x}
+                      cy={node.y}
+                      r={node.kind === 'player' ? 12 : 9}
+                      className={
+                        node.kind === 'player'
+                          ? 'fill-accent stroke-white'
+                          : node.present
+                            ? 'fill-success/25 stroke-success'
+                            : 'fill-raised stroke-fg-subtle'
+                      }
+                    />
+                    <text
+                      x={node.x}
+                      y={node.y + 22}
+                      textAnchor="middle"
+                      className="fill-fg-muted text-[11px]"
+                    >
+                      {node.name.slice(0, 8)}
+                    </text>
+                    <title>{`${node.name}（${node.kind === 'player' ? '玩家' : node.present ? '在场' : '角色'}）`}</title>
+                  </g>
+                );
+              })}
+          </svg>
+        </div>
+        {detailPanel}
+      </div>
+    </div>
+  );
+};
 
 export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
   open,
@@ -51,6 +509,8 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
       sessions.find((s) => s.id !== activeSession.id)?.id ||
       activeSession.id
   );
+  const [relationFilterId, setRelationFilterId] = useState<string>('');
+  const [selectedRelationId, setSelectedRelationId] = useState<string>('');
 
   const treeRoots = useMemo(() => buildSessionBranchTree(sessions), [sessions]);
   const timeline = useMemo(
@@ -70,6 +530,21 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
     () => diffSessions(sessionA, sessionB, characters),
     [sessionA, sessionB, characters]
   );
+
+  const relationGraph = useMemo(
+    () =>
+      buildRelationGraph({
+        characters,
+        session: activeSession,
+        messages: activeSession.messages,
+      }),
+    [characters, activeSession]
+  );
+  const affectionSummaries = useMemo(
+    () => summarizeAffectionHistory(buildAffectionHistory(activeSession.messages, characters.slice())),
+    [activeSession, characters]
+  );
+  const layoutedNodes = useMemo(() => layoutRelationGraph(relationGraph), [relationGraph]);
 
   const handleExportHtml = () => {
     const character =
@@ -201,6 +676,14 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
           >
             <GitCompare className="h-3.5 w-3.5" />
             分支状态对比
+          </Button>
+          <Button
+            size="xs"
+            variant={tab === 'relations' ? 'primary' : 'ghost'}
+            onClick={() => setTab('relations')}
+          >
+            <Network className="h-3.5 w-3.5" />
+            关系 ({relationGraph.nodes.length})
           </Button>
         </div>
 
@@ -350,6 +833,20 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
               )}
             </div>
           </div>
+        )}
+
+        {tab === 'relations' && (
+          <RelationGraphView
+            graph={relationGraph}
+            layoutedNodes={layoutedNodes}
+            summaries={affectionSummaries}
+            filterId={relationFilterId}
+            selectedId={selectedRelationId}
+            onFilterChange={setRelationFilterId}
+            onSelectNode={(id) => setSelectedRelationId(id)}
+            onJumpToMessage={onJumpToMessage}
+            onClose={onClose}
+          />
         )}
       </div>
     </Modal>

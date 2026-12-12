@@ -12,19 +12,29 @@
 import type { WorldLedger } from '../types/index.ts';
 import {
   ROOM_UPLINK_PREFIX,
+  ROOM_EVENT_LIMIT,
   appendRoomEvent,
+  buildWorldPatch,
   createRoomSnapshot,
+  deriveMemberKeyStr,
   normalizeGuestUplink,
   parseRoomChannelKey,
   refreshRoomSnapshot,
   roomChannelKey,
+  roomControlKey,
+  roomFogKey,
   sealRoomPayload,
   unpackRoomPayload,
   type GuestUplink,
   type RoomBeatEvent,
+  type RoomCharacterSummary,
+  type RoomWorldPatchEvent,
   type RoomDirectiveEvent,
+  type RoomControlPayload,
+  type RoomFogPayload,
   type RoomMember,
   type RoomSnapshot,
+  type RoomTurnEndEvent,
 } from './roomProtocol.ts';
 import type { RoomTransport } from './roomTransport.ts';
 
@@ -32,9 +42,13 @@ export interface RelayHostTurnEndInput {
   messageId: string;
   sessionId: string;
   speakerName?: string;
+  /** 发言角色 id（动态流头像 / 着色用） */
+  speakerId?: string;
   content: string;
   /** 战争迷雾：为空表示全场公开 */
   visibleToCharacterIds?: string[];
+  /** 简化时间戳；缺省用 host 当前时钟 */
+  at?: number;
 }
 
 export interface RelayHostOptions {
@@ -48,13 +62,26 @@ export interface RelayHostOptions {
   now?: () => number;
   /** 轮询 + 发布间隔，默认 2000ms */
   tickIntervalMs?: number;
-  /** 上行 at 超过该毫秒数视为离线，默认 2 个 tick */
+  /**
+   * 上行 at 超过该毫秒数视为离线并移出成员列表。
+   * 默认 15000：浏览器后台会降频 setInterval，4s 的老默认会把正常玩家误踢。
+   */
   memberTimeoutMs?: number;
   /** 两次主动发布之间的最小间隔，防止连续事件把中转打爆 */
   minPublishIntervalMs?: number;
+  /**
+   * 断线重连恢复：host 刷新页面后从上次的快照继续（seq / 事件流 / 成员历史都保留），
+   * 避免 guest 端 seq 倒退后再也拉不到新快照。roomId 不匹配时忽略。
+   */
+  initialSnapshot?: RoomSnapshot;
   onSnapshot?: (snapshot: RoomSnapshot) => void;
   onMembersChange?: (members: RoomMember[]) => void;
   onDirective?: (directive: RoomDirectiveEvent, from: GuestUplink) => void;
+  /**
+   * 战争迷雾：私密 turnEnd 的全量副本（房主本地视角，DM 自己全都能看），
+   * 每次投递分发后回调；不进公共 events。
+   */
+  onFogEvents?: (events: RoomTurnEndEvent[]) => void;
   onError?: (error: Error) => void;
 }
 
@@ -75,16 +102,39 @@ export class RelayHost {
   private running = false;
   private closed = false;
   private hostJoinedAt = 0;
+  /** 房主对玩家角色的指派（覆盖 guest 自己声明的 characterId） */
+  private readonly characterAssignments = new Map<string, string>();
+  /** 上一次 syncWorldState 的世界账本，用于生成增量事件 */
+  private prevWorldForPatch: WorldLedger | null = null;
+  /** 各成员 #f/ 槽位的待写批次（peerId → 该成员可见的私密事件） */
+  private readonly fogBatches = new Map<string, RoomTurnEndEvent[]>();
+  /** 各成员上行声明过的派生秘密（kick / 超时后清空） */
+  private readonly memberSecrets = new Map<string, string>();
+  /** 房主本地全量私密事件（含全部接收者），供 DM 面板渲染与补发 */
+  private readonly hostFogEvents: RoomTurnEndEvent[] = [];
+  private fogDirty = false;
 
   constructor(options: RelayHostOptions) {
     this.opts = options;
     this.now = options.now || (() => Date.now());
-    this.snapshot = createRoomSnapshot({
+    const base = createRoomSnapshot({
       roomId: options.roomId,
       hostPeerId: options.hostPeerId,
       activeSessionId: options.activeSessionId,
       now: this.now(),
     });
+    const resumed =
+      options.initialSnapshot && options.initialSnapshot.roomId === options.roomId
+        ? { ...options.initialSnapshot, closedAt: undefined }
+        : null;
+    this.snapshot = resumed ?? base;
+    if (resumed) {
+      // 续播时把已有指令标记为已消费，避免恢复瞬间重复上抛
+      for (const event of resumed.events) {
+        if (event.kind === 'directive') this.consumedDirectives.add(event.directiveId);
+      }
+      this.pruneConsumed();
+    }
   }
 
   get currentSnapshot(): RoomSnapshot {
@@ -144,25 +194,157 @@ export class RelayHost {
     await this.publish();
   }
 
+  /**
+   * 房主移交：把权威权转交给指定成员。
+   *
+   * 做法是把一条加密控制帧写到 `R<roomId>#ctl`，随后自己停止轮询降级为普通 guest；
+   * 目标 guest 轮询到 `newHostPeerId` 指向自己的帧后，用当前快照（hostPeerId 换成自己）
+   * 新建 RelayHost 接管 `R<roomId>` 的写入与 seq 推进。
+   */
+  async handoverTo(newHostPeerId: string): Promise<void> {
+    if (this.closed) throw new Error('房间已关闭');
+    if (!newHostPeerId) throw new Error('缺少移交目标');
+    // 先把未发布的权威状态推出去，保证接手方拿到的是最新 seq / 事件流
+    if (this.dirty) await this.publish();
+    await this.flushFog();
+    const payload: RoomControlPayload = {
+      format: 'starlore-room-control',
+      kind: 'handover',
+      roomId: this.opts.roomId,
+      newHostPeerId,
+      at: this.now(),
+    };
+    await this.opts.transport.put(
+      roomControlKey(this.opts.roomId),
+      await sealRoomPayload(payload, this.opts.keyStr)
+    );
+    this.stop();
+  }
+
   /** 本地一轮 AI 回复结束：追加 turnEnd 事件并推进回合数 */
   async pushTurnEnd(input: RelayHostTurnEndInput): Promise<void> {
     const now = this.now();
     const turn = this.snapshot.turn + 1;
-    let next = refreshRoomSnapshot(this.snapshot, { turn, now });
-    next = appendRoomEvent(
-      next,
-      {
-        kind: 'turnEnd',
-        turn,
-        messageId: input.messageId,
-        sessionId: input.sessionId,
-        speakerName: input.speakerName,
-        content: input.content,
-        visibleToCharacterIds: input.visibleToCharacterIds,
-      },
-      now
+    const event: RoomTurnEndEvent = {
+      kind: 'turnEnd',
+      turn,
+      messageId: input.messageId,
+      sessionId: input.sessionId,
+      speakerName: input.speakerName,
+      speakerId: input.speakerId,
+      content: input.content,
+      visibleToCharacterIds: input.visibleToCharacterIds,
+      at: input.at ?? now,
+    };
+    // 回合数推进对所有端可见（即使内容是私密的），seq 照常前进
+    this.snapshot = refreshRoomSnapshot(this.snapshot, { turn, now });
+    if (event.visibleToCharacterIds && event.visibleToCharacterIds.length > 0) {
+      // 战争迷雾：私密事件绝不进公共 events，改走成员专属加密槽位
+      this.hostFogEvents.push(event);
+      if (this.hostFogEvents.length > ROOM_EVENT_LIMIT) {
+        this.hostFogEvents.splice(0, this.hostFogEvents.length - ROOM_EVENT_LIMIT);
+      }
+      this.distributeFogEvent(event);
+      this.opts.onFogEvents?.([...this.hostFogEvents]);
+      await this.publishSoon();
+      await this.flushFog();
+      return;
+    }
+    this.snapshot = appendRoomEvent(this.snapshot, event, now);
+    await this.publishSoon();
+  }
+
+  /** 把一条私密事件分发到各合格成员的批次（绑定角色在名单内且已声明秘密） */
+  private distributeFogEvent(event: RoomTurnEndEvent): void {
+    const visible = new Set(event.visibleToCharacterIds ?? []);
+    for (const [peerId, uplink] of this.uplinks) {
+      const char = this.characterAssignments.get(peerId) ?? uplink.characterId;
+      if (!char || !visible.has(char) || !uplink.secret) continue;
+      const batch = [...(this.fogBatches.get(peerId) ?? []), event];
+      if (batch.length > ROOM_EVENT_LIMIT) {
+        batch.splice(0, batch.length - ROOM_EVENT_LIMIT);
+      }
+      this.fogBatches.set(peerId, batch);
+    }
+    this.fogDirty = true;
+  }
+
+  /**
+   * 把待写批次封版 PUT 到各成员的 `#f/<peerId>` 槽位；
+   * 没有成员的旧槽位覆写成空块，避免残留上一段剧情。
+   */
+  private async flushFog(): Promise<void> {
+    if (!this.fogDirty) return;
+    const writes: Promise<void>[] = [];
+    for (const [peerId, events] of this.fogBatches) {
+      const secret = this.memberSecrets.get(peerId);
+      if (!secret) continue;
+      writes.push(this.writeFogBlock(peerId, secret, events));
+    }
+    for (const [peerId, secret] of this.memberSecrets) {
+      if (!this.fogBatches.has(peerId)) {
+        writes.push(this.writeFogBlock(peerId, secret, []));
+      }
+    }
+    await Promise.all(writes);
+    this.fogDirty = false;
+  }
+
+  private async writeFogBlock(
+    peerId: string,
+    memberSecret: string,
+    events: RoomTurnEndEvent[]
+  ): Promise<void> {
+    try {
+      const keyStr = await deriveMemberKeyStr(this.opts.keyStr, memberSecret);
+      const payload: RoomFogPayload = {
+        format: 'starlore-room-fog',
+        roomId: this.opts.roomId,
+        events,
+      };
+      await this.opts.transport.put(
+        roomFogKey(this.opts.roomId, peerId),
+        await sealRoomPayload(payload, keyStr)
+      );
+    } catch (e) {
+      this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  /** 成员被移出 / 离线：清空其派生秘密与槽位内容 */
+  private clearFogFor(peerId: string): void {
+    const secret = this.memberSecrets.get(peerId);
+    if (secret) void this.writeFogBlock(peerId, secret, []);
+    this.memberSecrets.delete(peerId);
+    this.fogBatches.delete(peerId);
+  }
+
+  /**
+   * 用当前权威角色表重建某成员的批次：用于补发历史私密事件（新加入成员）
+   * 或房主改派角色后重算可见性。
+   */
+  private rebuildFogBatch(peerId: string): void {
+    const uplink = this.uplinks.get(peerId);
+    if (!uplink?.secret) return;
+    const char = this.characterAssignments.get(peerId) ?? uplink.characterId;
+    if (!char) return;
+    const events = this.hostFogEvents.filter((e) =>
+      e.visibleToCharacterIds?.includes(char)
     );
-    this.snapshot = next;
+    if (events.length > ROOM_EVENT_LIMIT) {
+      events.splice(0, events.length - ROOM_EVENT_LIMIT);
+    }
+    this.fogBatches.set(peerId, events);
+    this.fogDirty = true;
+  }
+
+  /** 世界账本增量事件（由调用方用 buildWorldPatch 算好） */
+  async pushWorldPatch(patch: RoomWorldPatchEvent): Promise<void> {
+    this.snapshot = appendRoomEvent(
+      this.snapshot,
+      { ...patch, at: patch.at ?? this.now() },
+      this.now()
+    );
     await this.publishSoon();
   }
 
@@ -180,6 +362,17 @@ export class RelayHost {
     void this.publishSoon();
   }
 
+  /**
+   * host 权威世界账本的唯一入口：内部记住上一次值，
+   * 只有 location / weather / 在场角色确有变化时才广播 worldPatch。
+   */
+  syncWorldState(worldState: WorldLedger | null): void {
+    const patch = buildWorldPatch(this.prevWorldForPatch, worldState);
+    this.prevWorldForPatch = worldState;
+    this.setWorldState(worldState);
+    if (patch) void this.pushWorldPatch(patch);
+  }
+
   setActiveSession(activeSessionId: string): void {
     const next = refreshRoomSnapshot(this.snapshot, {
       activeSessionId,
@@ -194,8 +387,54 @@ export class RelayHost {
 
   /** 导演节拍（daily / foreshadow / conflict / climax）广播 */
   async pushBeat(beat: RoomBeatEvent['beat']): Promise<void> {
-    this.snapshot = appendRoomEvent(this.snapshot, { kind: 'beat', beat }, this.now());
+    this.snapshot = appendRoomEvent(
+      this.snapshot,
+      { kind: 'beat', beat, at: this.now() },
+      this.now()
+    );
     await this.publishSoon();
+  }
+
+  /** host 权威角色表：guest 选角与成员徽标都以这份列表为准 */
+  setCharacters(characters: RoomCharacterSummary[]): void {
+    const next = refreshRoomSnapshot(this.snapshot, { characters, now: this.now() });
+    if (next !== this.snapshot) {
+      this.snapshot = next;
+      this.dirty = true;
+    }
+    void this.publishSoon();
+  }
+
+  /** 房主指派 / 改派某个玩家的角色（覆盖 guest 自己声明的绑定） */
+  assignMemberCharacter(peerId: string, characterId: string | undefined): void {
+    if (characterId) this.characterAssignments.set(peerId, characterId);
+    else this.characterAssignments.delete(peerId);
+    // 改派会改变私密事件的可见性：按新角色重建该成员的投递批次
+    this.rebuildFogBatch(peerId);
+    this.rebuildMembers();
+  }
+
+  /** 房主把玩家移出房间：立刻从成员表剔除，guest 下次拉到快照发现不在名单即自行退出 */
+  kickMember(peerId: string): void {
+    if (!this.uplinks.has(peerId)) return;
+    this.clearFogFor(peerId);
+    this.uplinks.delete(peerId);
+    this.firstSeen.delete(peerId);
+    this.characterAssignments.delete(peerId);
+    this.rebuildMembers();
+  }
+
+  private rebuildMembers(): void {
+    const next = refreshRoomSnapshot(this.snapshot, {
+      members: this.buildMembers(this.now()),
+      now: this.now(),
+    });
+    if (next !== this.snapshot) {
+      this.snapshot = next;
+      this.dirty = true;
+    }
+    this.opts.onMembersChange?.(this.snapshot.members);
+    void this.publishSoon();
   }
 
   // ── 内部 ─────────────────────────────────────────────────────────────────
@@ -224,6 +463,16 @@ export class RelayHost {
           membersChanged = true;
         }
         this.uplinks.set(uplink.peerId, uplink);
+        // 学到（或轮换）成员秘密：用最新上行重建其私密批次并补发历史可见事件
+        // （自己遗留的槽位不算成员，跳过以免产生无意义批次）
+        if (
+          uplink.secret &&
+          uplink.peerId !== this.opts.hostPeerId &&
+          this.memberSecrets.get(uplink.peerId) !== uplink.secret
+        ) {
+          this.memberSecrets.set(uplink.peerId, uplink.secret);
+          this.rebuildFogBatch(uplink.peerId);
+        }
 
         const directive = uplink.pendingDirective;
         if (directive && !this.consumedDirectives.has(directive.directiveId)) {
@@ -240,17 +489,29 @@ export class RelayHost {
         }
       }
 
-      const timeout = this.opts.memberTimeoutMs ?? 2 * (this.opts.tickIntervalMs ?? 2000);
+      const timeout = this.opts.memberTimeoutMs ?? 15000;
       for (const [peerId, uplink] of [...this.uplinks.entries()]) {
         if (now - uplink.at > timeout) {
+          this.clearFogFor(peerId);
           this.uplinks.delete(peerId);
           this.firstSeen.delete(peerId);
           membersChanged = true;
         }
       }
-      if (membersChanged) {
+      // 成员变化（加入/剔除）或在线状态翻转（online↔away）都要重算并广播，
+      // 否则「暂离」标记永远不会刷新
+      const nextMembers = this.buildMembers(now);
+      const prevMembers = this.snapshot.members;
+      const presenceChanged =
+        membersChanged ||
+        nextMembers.length !== prevMembers.length ||
+        nextMembers.some((m, i) => {
+          const prev = prevMembers[i];
+          return !prev || prev.presence !== m.presence || prev.characterId !== m.characterId;
+        });
+      if (presenceChanged) {
         const next = refreshRoomSnapshot(this.snapshot, {
-          members: this.buildMembers(now),
+          members: nextMembers,
           now,
         });
         if (next !== this.snapshot) {
@@ -263,6 +524,8 @@ export class RelayHost {
       if (this.dirty) {
         await this.publish();
       }
+      // 私密投递独立于公共快照发布节流，自己走一轮
+      await this.flushFog();
     } catch (e) {
       this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
     }
@@ -279,13 +542,18 @@ export class RelayHost {
       },
     ];
     for (const [peerId, uplink] of this.uplinks) {
+      // 接管后自己遗留的上行槽位不再算成员，否则房主会重复出现两次
+      if (peerId === this.opts.hostPeerId) continue;
+      const timeout = this.opts.memberTimeoutMs ?? 15000;
+      const stale = now - uplink.at > timeout * 0.5;
       members.push({
         peerId,
         name: uplink.name || '无名',
         role: 'player',
-        characterId: uplink.characterId,
+        characterId: this.characterAssignments.get(peerId) ?? uplink.characterId,
         joinedAt: this.firstSeen.get(peerId) ?? now,
         lastSeenSeq: uplink.lastSeq,
+        presence: stale ? 'away' : 'online',
       });
     }
     return members.sort((a, b) => a.joinedAt - b.joinedAt);
