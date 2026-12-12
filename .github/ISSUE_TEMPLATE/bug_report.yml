@@ -21,8 +21,8 @@ body:
     id: version
     attributes:
       label: 版本号
-      description: 在「设置 → 关于」或页面底部可以看到，例如 v0.4.0。
-      placeholder: v0.4.0
+      description: 在「设置 → 关于」或页面底部可以看到，例如 v0.4.1。
+      placeholder: v0.4.1
     validations:
       required: true
   - type: textarea
@@ -33,7 +33,7 @@ body:
       render: text
       placeholder: |
         【星语剧场 · 脱敏环境信息】
-        版本：v0.4.0
+        版本：v0.4.1
         平台：Web 网页版
         ...
     validations:
