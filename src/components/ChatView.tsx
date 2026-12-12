@@ -1,4 +1,6 @@
 import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ScrollText, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { matchWorldbookEntries } from '../utils/promptBuilder.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
@@ -48,6 +50,10 @@ const TheaterBar = lazyWithRetry(() =>
 const SceneStatusDrawer = lazyWithRetry(() =>
   import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusDrawer }))
 );
+// PC 右侧停靠栏复用同一份内容，只是外壳从抽屉换成常驻列
+const SceneStatusBody = lazyWithRetry(() =>
+  import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusBody }))
+);
 import { TopBar } from './chat/TopBar.tsx';
 import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
 import {
@@ -96,6 +102,14 @@ interface ChatViewProps {
   showMenuButton?: boolean;
   /** 设置/会话抽屉等弹层打开时暂停自动优化角色卡 */
   paused?: boolean;
+  /**
+   * 本场档案开关（受控）：PC 端由 App 的右侧停靠栏状态驱动，窄屏由抽屉状态驱动。
+   * 不传时退回组件内部状态，保持旧行为。
+   */
+  archiveOpen?: boolean;
+  onToggleArchive?: () => void;
+  /** 右侧停靠栏的挂载点元素；给了就把档案内容 portal 进去，而不是走抽屉 */
+  dockSlotEl?: HTMLElement | null;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -105,6 +119,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   onOpenRoom,
   showMenuButton = true,
   paused = false,
+  archiveOpen: archiveOpenProp,
+  onToggleArchive,
+  dockSlotEl = null,
 }) => {
   const {
     activeSession,
@@ -130,8 +147,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
   } = useAppStore();
 
   const { theme, toggleTheme } = useTheme();
-  const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
+  // 档案面板：优先用外部受控状态（App 统一管理 PC 停靠栏 / 窄屏抽屉）
+  const [internalArchiveOpen, setInternalArchiveOpen] = useState(false);
+  const archiveOpen = archiveOpenProp ?? internalArchiveOpen;
+  const toggleArchive = useCallback(() => {
+    if (onToggleArchive) onToggleArchive();
+    else setInternalArchiveOpen((v) => !v);
+  }, [onToggleArchive]);
+  // 停靠列与 ChatView 同批提交，容器元素由 App 通过 ref 回调直接传入，渲染期即可拿到
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [diceTrayOpen, setDiceTrayOpen] = useState(false);
@@ -733,7 +757,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         }
         locationCardOpen={locationCardOpen}
         onToggleLocationCard={() => toggleLocationCard()}
-        onOpenArchive={() => setSceneStatusOpen(true)}
+        onOpenArchive={toggleArchive}
         onToggleSceneMode={() =>
           updateSessionMeta(activeSession.id, {
             sceneMode: sceneMode === 'multi' ? 'solo' : 'multi',
@@ -1024,23 +1048,65 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
       {lightbox && <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />}
 
-      {sceneStatusOpen && (
+      {archiveOpen && !dockSlotEl && (
         <PanelErrorBoundary>
           <Suspense fallback={null}>
             <SceneStatusDrawer
-              open={sceneStatusOpen}
+              open={archiveOpen}
               matchedEntries={liveEntries}
-              onClose={() => setSceneStatusOpen(false)}
-              onOpenSettings={(tab) => onOpenSettings(tab)}
+              onClose={toggleArchive}
+              onOpenSettings={(tab) => {
+                toggleArchive();
+                onOpenSettings(tab);
+              }}
               onSendDirective={(text) => {
                 if (gen.isStreaming) return;
-                setSceneStatusOpen(false);
+                toggleArchive();
                 void gen.send(text, true);
               }}
             />
           </Suspense>
         </PanelErrorBoundary>
       )}
+
+      {/* PC 右侧停靠：内容portal 进 App 提供的列，头尾固定、中间自己滚 */}
+      {archiveOpen && dockSlotEl &&
+        createPortal(
+          <div className="flex h-full min-h-0 flex-col bg-surface">
+            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                <ScrollText className="h-4 w-4 text-accent" />
+                本场剧场档案
+              </h2>
+              <button
+                type="button"
+                onClick={toggleArchive}
+                aria-label="收起本场档案"
+                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </header>
+            <div className="min-h-0 flex-1 overflow-y-auto p-4">
+              <PanelErrorBoundary>
+                <Suspense fallback={null}>
+                  <SceneStatusBody
+                    matchedEntries={liveEntries}
+                    onClose={() => {
+                      /* 停靠模式下跳到设置页时保持档案栏打开 */
+                    }}
+                    onOpenSettings={(tab) => onOpenSettings(tab)}
+                    onSendDirective={(text) => {
+                      if (gen.isStreaming) return;
+                      void gen.send(text, true);
+                    }}
+                  />
+                </Suspense>
+              </PanelErrorBoundary>
+            </div>
+          </div>,
+          dockSlotEl,
+        )}
 
       {storyGraphOpen && (
         <PanelErrorBoundary>

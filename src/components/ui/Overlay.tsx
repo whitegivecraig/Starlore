@@ -1,7 +1,29 @@
 import React, { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from './cn.ts';
 import { IconButton } from './Button.tsx';
+
+/**
+ * 浮层统一挂到 body：设置里再开「模组包」这类嵌套弹窗时，
+ * 不会被外层 Modal 的 contain/overflow 裁掉，也不会出现两层内容互相透出。
+ */
+const overlayRoot = () => {
+  if (typeof document === 'undefined') return null;
+  let root = document.getElementById('overlay-root') as HTMLDivElement | null;
+  if (!root) {
+    root = document.createElement('div');
+    root.id = 'overlay-root';
+    document.body.appendChild(root);
+  }
+  return root;
+};
+
+/** 把浮层节点挂到 body 下的公共根节点；非浏览器环境（单测）直接不渲染 */
+const mountOverlay = (node: React.ReactNode) => {
+  const root = overlayRoot();
+  return root ? createPortal(node, root) : null;
+};
 
 /** Esc 关闭：所有浮层共用，避免每个弹窗各写一遍 */
 const useEscape = (open: boolean, onClose: () => void, enabled = true) => {
@@ -54,7 +76,7 @@ export const Modal: React.FC<ModalProps> = ({
   useEscape(open, onClose, closable);
   if (!open) return null;
 
-  return (
+  return mountOverlay(
     <div
       className="fixed inset-x-0 top-0 flex items-end justify-center sm:items-center"
       // 按可视视口定位：软键盘弹出时整体抬到键盘之上，桌面端变量等于窗口高度
@@ -149,7 +171,7 @@ export const Drawer: React.FC<DrawerProps> = ({
   useEscape(open, onClose);
   if (!open) return null;
 
-  return (
+  return mountOverlay(
     <div
       className="fixed inset-x-0 top-0 z-50 flex"
       // 抽屉同样跟随可视视口：编辑世界账本时软键盘不会把底部字段顶出屏幕

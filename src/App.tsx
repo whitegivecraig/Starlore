@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useState } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Undo2, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
@@ -14,6 +14,28 @@ import type { SettingsTab } from './components/chat/types.ts';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
 import { extractSyncCodeFromUrl } from './utils/syncUrl.ts';
 import { useViewportInsets } from './hooks/useViewportInsets.ts';
+import { useMediaQuery } from './hooks/useMediaQuery.ts';
+
+/** PC 右侧「本场档案」停靠栏：开关与拖出来的宽度都记在本机 */
+const SCENE_DOCK_OPEN_KEY = 'starlore-scene-dock-open';
+const SCENE_DOCK_WIDTH_KEY = 'starlore-scene-dock-width';
+const SCENE_DOCK_DEFAULT_WIDTH = 400;
+const SCENE_DOCK_MIN_WIDTH = 300;
+const SCENE_DOCK_MAX_WIDTH = 720;
+
+function readSceneDockOpen(): boolean {
+  try {
+    return window.localStorage.getItem(SCENE_DOCK_OPEN_KEY) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+function readSceneDockWidth(): number {
+  const raw = Number(window.localStorage.getItem(SCENE_DOCK_WIDTH_KEY));
+  if (!Number.isFinite(raw) || raw <= 0) return SCENE_DOCK_DEFAULT_WIDTH;
+  return Math.min(SCENE_DOCK_MAX_WIDTH, Math.max(SCENE_DOCK_MIN_WIDTH, Math.round(raw)));
+}
 
 const SettingsModal = lazyWithRetry(() =>
   import('./components/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal }))
@@ -68,6 +90,56 @@ export function App() {
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
   const [roomOpen, setRoomOpen] = useState(false);
+  // 本场档案：宽屏右侧常驻停靠；开关与宽度都记忆。窄屏仍走左侧抽屉。
+  const sceneDockWide = useMediaQuery('(min-width: 1366px)');
+  const [sceneDockOpen, setSceneDockOpen] = useState<boolean>(readSceneDockOpen);
+  const [sceneDockWidth, setSceneDockWidth] = useState<number>(readSceneDockWidth);
+  // ref 回调直接交出停靠列 DOM，ChatView 渲染 portal 时无需再等 effect 取节点
+  const [sceneDockEl, setSceneDockEl] = useState<HTMLElement | null>(null);
+  const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
+  const sceneDockVisible = sceneDockWide && sceneDockOpen;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(SCENE_DOCK_OPEN_KEY, String(sceneDockOpen));
+    } catch {
+      /* ignore */
+    }
+  }, [sceneDockOpen]);
+
+  const toggleArchive = useCallback(() => {
+    if (sceneDockWide) setSceneDockOpen((v) => !v);
+    else setMobileArchiveOpen((v) => !v);
+  }, [sceneDockWide]);
+
+  /** 拖动分隔条调停靠栏宽度：以右边界为基准，向左拖变宽 */
+  const startSceneDockDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = sceneDockWidth;
+      const apply = (next: number) => {
+        const clamped = Math.min(
+          SCENE_DOCK_MAX_WIDTH,
+          Math.max(SCENE_DOCK_MIN_WIDTH, Math.round(next))
+        );
+        setSceneDockWidth(clamped);
+        try {
+          window.localStorage.setItem(SCENE_DOCK_WIDTH_KEY, String(clamped));
+        } catch {
+          /* ignore */
+        }
+      };
+      const onMove = (ev: PointerEvent) => apply(startWidth + (startX - ev.clientX));
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+      };
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+    },
+    [sceneDockWidth]
+  );
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
   useEffect(() => {
@@ -174,16 +246,46 @@ export function App() {
               <SessionsPanel />
             </aside>
 
-            {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽；min-w-0 防止内部 flex 子项把列撑破 */}
-            <div className="flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line">
+            {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽；停靠栏打开时让出右侧空间 */}
+            <div
+              className={
+                sceneDockVisible
+                  ? 'flex min-w-0 flex-1 flex-col lg:border-l lg:border-line'
+                  : 'mx-auto flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line'
+              }
+            >
               <ChatView
                 onOpenSessions={() => setSessionsOpen(true)}
                 onOpenSettings={handleOpenSettings}
                 onOpenWorkbench={() => setWorkbenchOpen(true)}
                 onOpenRoom={() => setRoomOpen(true)}
+                archiveOpen={sceneDockVisible || mobileArchiveOpen}
+                onToggleArchive={toggleArchive}
+                dockSlotEl={sceneDockVisible ? sceneDockEl : null}
                 paused={settingsOpen || sessionsOpen}
               />
             </div>
+
+            {/* PC 右侧「本场档案」停靠栏：拖分隔条调宽度，内容由 ChatView portal 进来 */}
+            {sceneDockVisible && (
+              <>
+                <div
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="拖动调整本场档案宽度"
+                  onPointerDown={startSceneDockDrag}
+                  className="group relative w-2 shrink-0 cursor-col-resize touch-none select-none"
+                >
+                  <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
+                </div>
+                <aside
+                  id="scene-dock-slot"
+                  ref={(el) => setSceneDockEl(el)}
+                  style={{ width: sceneDockWidth }}
+                  className="min-h-0 shrink-0 overflow-hidden border-l border-line bg-surface"
+                />
+              </>
+            )}
 
             {/* 窄屏：存档列表走抽屉 */}
             <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />

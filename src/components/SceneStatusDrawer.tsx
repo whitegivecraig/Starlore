@@ -75,16 +75,19 @@ function parseFlagInput(raw: string): string | number | boolean {
   return value;
 }
 
-interface SceneStatusDrawerProps {
-  open: boolean;
+interface SceneStatusBodyProps {
   matchedEntries: string[];
   onClose: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onSendDirective?: (text: string) => void;
 }
 
-export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
-  open,
+interface SceneStatusDrawerProps extends SceneStatusBodyProps {
+  open: boolean;
+}
+
+/** 档案面板内容：抽屉与 PC 右侧停靠栏共用，自身只负责渲染 */
+export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
   matchedEntries,
   onClose,
   onOpenSettings,
@@ -195,21 +198,10 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
   const shownHistory = historyExpanded ? recentFirst : recentFirst.slice(0, 6);
 
   return (
-    <Drawer
-      open={open}
-      onClose={onClose}
-      title={
-        <span className="inline-flex items-center gap-1.5">
-          <Heart className="h-4 w-4 text-accent" />
-          本场剧场档案
-        </span>
-      }
-      widthClass="w-[92vw] max-w-md"
-    >
-      <div className="space-y-4">
-        <p className="text-[11px] text-fg-muted">
-          {activeSession.title} · 好感度、关系与生效设定
-        </p>
+    <div className="space-y-4">
+      <p className="text-[11px] text-fg-muted">
+        {activeSession.title} · 好感度、关系与生效设定
+      </p>
         <Switch
           checked={trackingEnabled}
           onChange={(checked) => updateSessionMeta(activeSession.id, { trackAffection: checked })}
@@ -730,6 +722,22 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
           </SectionCard>
         ))}
       </div>
-    </Drawer>
   );
 };
+
+/** 窄屏/临时查看：左侧滑出抽屉，标题栏里有关闭按钮 */
+export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = (props) => (
+  <Drawer
+    open={props.open}
+    onClose={props.onClose}
+    title={
+      <span className="inline-flex items-center gap-1.5">
+        <Heart className="h-4 w-4 text-accent" />
+        本场剧场档案
+      </span>
+    }
+    widthClass="w-[92vw] max-w-md"
+  >
+    <SceneStatusBody {...props} />
+  </Drawer>
+);
