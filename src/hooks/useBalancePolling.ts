@@ -1,0 +1,64 @@
+import { useEffect } from 'react';
+import { fetchBalance } from '../utils/balanceClient.ts';
+import { isLocalBaseUrl } from '../utils/llmClient.ts';
+import { useAppStore } from '../store/useAppStore.ts';
+
+/** 余额轮询间隔：5 分钟 */
+const BALANCE_POLL_INTERVAL_MS = 5 * 60 * 1000;
+
+/**
+ * 余额自动轮询：进入应用即查一次，之后每 5 分钟查一次。
+ *
+ * 只对填好了 Base URL + Key 的云端接口生效；本地推理服务没有账户余额，直接跳过。
+ * 后台标签页里 setInterval 会被浏览器节流，所以切回前台时立刻补查一次，
+ * 保证顶栏余额不会长时间停在旧值。轮询失败保持静默（沿用上一次结果，不弹错误打扰）。
+ */
+export function useBalancePolling(): void {
+  const { apiConfig, setBalance } = useAppStore();
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer = 0;
+
+    const canPoll = () =>
+      !!apiConfig.baseUrl.trim() &&
+      !!apiConfig.apiKey.trim() &&
+      !isLocalBaseUrl(apiConfig.baseUrl);
+
+    const poll = async () => {
+      if (cancelled || !canPoll()) return;
+      try {
+        const res = await fetchBalance({ apiConfig });
+        if (!cancelled) setBalance(res);
+      } catch {
+        /* 轮询失败静默：保留上一次的余额展示 */
+      }
+    };
+
+    const stop = () => {
+      if (timer) {
+        window.clearInterval(timer);
+        timer = 0;
+      }
+    };
+
+    const start = () => {
+      stop();
+      void poll();
+      timer = window.setInterval(() => void poll(), BALANCE_POLL_INTERVAL_MS);
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') start();
+      else stop();
+    };
+
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [apiConfig, setBalance]);
+}

@@ -7,6 +7,7 @@ import { SessionsDrawer } from './components/SessionsDrawer.tsx';
 import { SessionsPanel } from './components/SessionsDrawer.tsx';
 import { Button, IconButton, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
+import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './utils/lazyRetry.ts';
 // 更新检查在启动 2 秒后才跑，实现按需加载（只留类型在主包）
 import type { UpdateInfo } from './utils/appUpdater.ts';
@@ -527,6 +528,8 @@ export function App() {
               <RoomModal open={roomOpen} onClose={() => setRoomOpen(false)} />
             </Suspense>
             <UndoToast />
+            {/* 余额轮询：进场即查一次，之后每 5 分钟自动刷新顶栏余额 */}
+            <BalancePoller />
           </div>
         </div>
       </AppStoreProvider>
