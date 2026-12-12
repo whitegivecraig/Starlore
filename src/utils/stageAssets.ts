@@ -2,7 +2,7 @@
  * 本地舞台模型导入通道（桌面端）。
  *
  * Rust 侧提供 `pick_stage_model_source` / `import_stage_model` / `delete_stage_model` 三个命令：
- * 选文件（ZIP / VRM / glTF / model3.json）或整个目录 → 格式探测 → 解包并按角色隔离落盘到
+ * 选文件（ZIP / VRM / glTF / model3.json / RIG JSON）或整个目录 → 格式探测 → 解包并按角色隔离落盘到
  * `app_data_dir/models/<roleId>/<kind>/<stem>/`。WebView 再用 Tauri asset 协议把入口文件的
  * 绝对路径转成可加载的 `http://asset.localhost/...` 地址。
  */

@@ -78,9 +78,9 @@ export interface Character {
 
 /** 本地导入的舞台模型资产（由 Rust 端按角色隔离落盘，经 Tauri asset 协议读取） */
 export interface StageModelLocalRef {
-  /** 模型种类（Live2D / VRM），由导入时的格式探测决定 */
-  kind: 'live2d' | 'vrm';
-  /** 入口文件的绝对路径（*.model3.json / *.vrm / *.glb / *.gltf） */
+  /** 模型种类，由导入时的格式探测决定 */
+  kind: 'live2d' | 'vrm' | 'rig';
+  /** 入口文件的绝对路径（*.model3.json / *.vrm / *.glb / *.gltf / *rig*.json） */
   entryPath: string;
   /** 用户导入时选择的原始文件名 / 目录名 */
   displayName: string;
@@ -89,7 +89,7 @@ export interface StageModelLocalRef {
 }
 
 export interface StageModelConfig {
-  type: 'none' | 'sprite' | 'vrm' | 'live2d';
+  type: 'none' | 'sprite' | 'vrm' | 'live2d' | 'rig';
   /** 远端模型地址（http/https/data），与 local 二选一 */
   modelUrl?: string;
   /** 本地导入的模型资产；存在时优先于 modelUrl */
