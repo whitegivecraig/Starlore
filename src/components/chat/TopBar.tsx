@@ -66,6 +66,8 @@ interface TopBarProps {
   onOpenWorkbench?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
+  /** 左侧插槽：宽屏多列布局时放拖拽排序把手 */
+  leadingExtra?: React.ReactNode;
 }
 
 /** 「更多」菜单里的一项：图标 + 文字 + 状态徽标，图标看不懂时文字能兜住 */
@@ -114,6 +116,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   onToggleTheater,
   onOpenWorkbench,
   showMenuButton = true,
+  leadingExtra,
 }) => {
   const [moreOpen, setMoreOpen] = useState(false);
 
@@ -260,6 +263,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
       <div className="flex min-w-0 flex-1 items-center gap-2">
+        {leadingExtra}
         {showMenuButton && (
           <IconButton
             label="打开存档与剧情分支"

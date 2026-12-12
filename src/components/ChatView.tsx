@@ -110,6 +110,10 @@ interface ChatViewProps {
   onToggleArchive?: () => void;
   /** 右侧停靠栏的挂载点元素；给了就把档案内容 portal 进去，而不是走抽屉 */
   dockSlotEl?: HTMLElement | null;
+  /** 顶栏左侧插槽：宽屏多列布局时的拖拽排序把手 */
+  leadingExtra?: React.ReactNode;
+  /** 停靠栏标题左侧插槽：同上，用于「本场剧场档案」列 */
+  dockHeaderExtra?: React.ReactNode;
 }
 
 export const ChatView: React.FC<ChatViewProps> = ({
@@ -122,6 +126,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
   archiveOpen: archiveOpenProp,
   onToggleArchive,
   dockSlotEl = null,
+  leadingExtra,
+  dockHeaderExtra,
 }) => {
   const {
     activeSession,
@@ -730,6 +736,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onToggleTheater={() => theater.setOpen((v) => !v)}
         onOpenWorkbench={onOpenWorkbench}
         showMenuButton={showMenuButton}
+        leadingExtra={leadingExtra}
       />
 
       <SceneStatusBar
@@ -1075,6 +1082,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           <div className="flex h-full min-h-0 flex-col bg-surface">
             <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
               <h2 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                {dockHeaderExtra}
                 <ScrollText className="h-4 w-4 text-accent" />
                 本场剧场档案
               </h2>

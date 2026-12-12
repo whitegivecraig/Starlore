@@ -1,11 +1,11 @@
-import { Suspense, useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Undo2, X } from 'lucide-react';
+import { Fragment, Suspense, useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, GripVertical, Undo2, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
 import { ChatView } from './components/ChatView.tsx';
 import { SessionsDrawer } from './components/SessionsDrawer.tsx';
 import { SessionsPanel } from './components/SessionsDrawer.tsx';
-import { Button, IconButton } from './components/ui/index.ts';
+import { Button, IconButton, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { lazyWithRetry } from './utils/lazyRetry.ts';
 // 更新检查在启动 2 秒后才跑，实现按需加载（只留类型在主包）
@@ -53,6 +53,35 @@ function readSessionsWidth(): number {
     );
   } catch {
     return SESSIONS_DEFAULT_WIDTH;
+  }
+}
+
+/** 主布局三列：存档 | 聊天 | 本场档案，顺序可被用户拖拽调整并记忆 */
+const COLUMN_ORDER_KEY = 'starlore-column-order';
+type ColumnId = 'sessions' | 'chat' | 'dock';
+const DEFAULT_COLUMN_ORDER: readonly ColumnId[] = ['sessions', 'chat', 'dock'];
+
+function readColumnOrder(): ColumnId[] {
+  try {
+    const raw = window.localStorage.getItem(COLUMN_ORDER_KEY);
+    if (!raw) return [...DEFAULT_COLUMN_ORDER];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [...DEFAULT_COLUMN_ORDER];
+    const valid = new Set<string>(DEFAULT_COLUMN_ORDER);
+    const seen = new Set<ColumnId>();
+    const out: ColumnId[] = [];
+    for (const item of parsed) {
+      if (typeof item === 'string' && valid.has(item) && !seen.has(item as ColumnId)) {
+        seen.add(item as ColumnId);
+        out.push(item as ColumnId);
+      }
+    }
+    for (const id of DEFAULT_COLUMN_ORDER) {
+      if (!seen.has(id)) out.push(id);
+    }
+    return out;
+  } catch {
+    return [...DEFAULT_COLUMN_ORDER];
   }
 }
 
@@ -116,8 +145,69 @@ export function App() {
   // ref 回调直接交出停靠列 DOM，ChatView 渲染 portal 时无需再等 effect 取节点
   const [sceneDockEl, setSceneDockEl] = useState<HTMLElement | null>(null);
   const [sessionsWidth, setSessionsWidth] = useState<number>(readSessionsWidth);
+  // 三列拖拽排序：lg 以上（存档列常驻）才有意义，窄屏保持单列
+  const sessionsWide = useMediaQuery('(min-width: 1024px)');
+  const [columnOrder, setColumnOrder] = useState<ColumnId[]>(readColumnOrder);
+  const [draggingColumn, setDraggingColumn] = useState<ColumnId | null>(null);
+  const [dropTarget, setDropTarget] = useState<ColumnId | null>(null);
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
   const sceneDockVisible = sceneDockWide && sceneDockOpen;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
+    } catch {
+      /* ignore */
+    }
+  }, [columnOrder]);
+
+  const moveColumn = useCallback((from: ColumnId, to: ColumnId) => {
+    if (from === to) return;
+    setColumnOrder((prev) => {
+      const next = prev.filter((c) => c !== from);
+      next.splice(next.indexOf(to), 0, from);
+      return next;
+    });
+  }, []);
+
+  /** 列把手：按住拖到目标列上松手即换位（复用设置页已有的 HTML5 拖放范式） */
+  const columnDragHandle = (id: ColumnId, label: string): React.ReactNode =>
+    sessionsWide ? (
+      <span
+        draggable
+        onDragStart={(e) => {
+          e.dataTransfer.effectAllowed = 'move';
+          e.dataTransfer.setData('text/plain', id);
+          setDraggingColumn(id);
+        }}
+        onDragEnd={() => {
+          setDraggingColumn(null);
+          setDropTarget(null);
+        }}
+        title="拖动调整板块顺序"
+        aria-label={`拖动调整${label}的位置`}
+        className="hidden h-6 w-5 shrink-0 cursor-grab items-center justify-center text-fg-subtle transition-colors hover:text-accent active:cursor-grabbing lg:inline-flex"
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </span>
+    ) : null;
+
+  const columnDropProps = (id: ColumnId) => ({
+    onDragOver: (e: React.DragEvent<HTMLElement>) => {
+      if (!draggingColumn || draggingColumn === id) return;
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      setDropTarget(id);
+    },
+    onDragLeave: () => setDropTarget((prev) => (prev === id ? null : prev)),
+    onDrop: (e: React.DragEvent<HTMLElement>) => {
+      e.preventDefault();
+      const from = draggingColumn;
+      setDraggingColumn(null);
+      setDropTarget(null);
+      if (from && from !== id) moveColumn(from, id);
+    },
+  });
 
   useEffect(() => {
     try {
@@ -290,64 +380,95 @@ export function App() {
           )}
 
           <div className="flex min-h-0 w-full flex-1 justify-center">
-            {/* 宽屏：存档列表常驻左侧，不用每次开抽屉；右缘分隔条可拖 */}
-            <aside
-              className="hidden shrink-0 border-r border-line bg-surface lg:block"
-              style={{ width: sessionsWidth }}
-            >
-              <SessionsPanel />
-            </aside>
+            {/* 主布局三列：顺序由 columnOrder 决定，lg 以上可拖把手换位 */}
+            {columnOrder.map((col) => {
+              if (col === 'sessions') {
+                return (
+                  <Fragment key="sessions">
+                    {/* 宽屏：存档列表常驻左侧，不用每次开抽屉；右缘分隔条可拖 */}
+                    <aside
+                      data-column="sessions"
+                      {...columnDropProps('sessions')}
+                      className={cn(
+                        'hidden shrink-0 border-r border-line bg-surface lg:block',
+                        dropTarget === 'sessions' && 'ring-1 ring-inset ring-accent/70'
+                      )}
+                      style={{ width: sessionsWidth }}
+                    >
+                      <SessionsPanel
+                        headerLeading={columnDragHandle('sessions', '剧情存档与分支')}
+                      />
+                    </aside>
 
-            <div
-              role="separator"
-              aria-orientation="vertical"
-              aria-label="拖动调整存档列表宽度"
-              onPointerDown={startSessionsDrag}
-              className="group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none lg:block"
-            >
-              <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
-            </div>
-
-            {/* 聊天列：窄屏占满，宽屏与侧栏一起居中限宽；停靠栏打开时让出右侧空间 */}
-            <div
-              className={
-                sceneDockVisible
-                  ? 'flex min-w-0 flex-1 flex-col lg:border-l lg:border-line'
-                  : 'mx-auto flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line'
+                    <div
+                      role="separator"
+                      aria-orientation="vertical"
+                      aria-label="拖动调整存档列表宽度"
+                      onPointerDown={startSessionsDrag}
+                      className="group relative hidden w-2 shrink-0 cursor-col-resize touch-none select-none lg:block"
+                    >
+                      <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
+                    </div>
+                  </Fragment>
+                );
               }
-            >
-              <ChatView
-                onOpenSessions={() => setSessionsOpen(true)}
-                onOpenSettings={handleOpenSettings}
-                onOpenWorkbench={() => setWorkbenchOpen(true)}
-                onOpenRoom={() => setRoomOpen(true)}
-                archiveOpen={sceneDockVisible || mobileArchiveOpen}
-                onToggleArchive={toggleArchive}
-                dockSlotEl={sceneDockVisible ? sceneDockEl : null}
-                paused={settingsOpen || sessionsOpen}
-              />
-            </div>
 
-            {/* PC 右侧「本场档案」停靠栏：拖分隔条调宽度，内容由 ChatView portal 进来 */}
-            {sceneDockVisible && (
-              <>
-                <div
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="拖动调整本场档案宽度"
-                  onPointerDown={startSceneDockDrag}
-                  className="group relative w-2 shrink-0 cursor-col-resize touch-none select-none"
-                >
-                  <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
-                </div>
-                <aside
-                  id="scene-dock-slot"
-                  ref={(el) => setSceneDockEl(el)}
-                  style={{ width: sceneDockWidth }}
-                  className="min-h-0 shrink-0 overflow-hidden border-l border-line bg-surface"
-                />
-              </>
-            )}
+              if (col === 'chat') {
+                return (
+                  <div
+                    key="chat"
+                    data-column="chat"
+                    {...columnDropProps('chat')}
+                    className={cn(
+                      sceneDockVisible
+                        ? 'flex min-w-0 flex-1 flex-col lg:border-l lg:border-line'
+                        : 'mx-auto flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line',
+                      dropTarget === 'chat' && 'ring-1 ring-inset ring-accent/70'
+                    )}
+                  >
+                    <ChatView
+                      onOpenSessions={() => setSessionsOpen(true)}
+                      onOpenSettings={handleOpenSettings}
+                      onOpenWorkbench={() => setWorkbenchOpen(true)}
+                      onOpenRoom={() => setRoomOpen(true)}
+                      archiveOpen={sceneDockVisible || mobileArchiveOpen}
+                      onToggleArchive={toggleArchive}
+                      dockSlotEl={sceneDockVisible ? sceneDockEl : null}
+                      leadingExtra={columnDragHandle('chat', '聊天')}
+                      dockHeaderExtra={columnDragHandle('dock', '本场剧场档案')}
+                      paused={settingsOpen || sessionsOpen}
+                    />
+                  </div>
+                );
+              }
+
+              /* dock 列：仅停靠栏打开时出现；拖分隔条调宽度，内容由 ChatView portal 进来 */
+              if (!sceneDockVisible) return null;
+              return (
+                <Fragment key="dock">
+                  <div
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="拖动调整本场档案宽度"
+                    onPointerDown={startSceneDockDrag}
+                    className="group relative w-2 shrink-0 cursor-col-resize touch-none select-none"
+                  >
+                    <span className="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-line transition-colors group-hover:bg-accent" />
+                  </div>
+                  <aside
+                    id="scene-dock-slot"
+                    data-column="dock"
+                    {...columnDropProps('dock')}
+                    ref={(el) => setSceneDockEl(el)}
+                    style={{ width: sceneDockWidth }}
+                    className={cn(
+                      'min-h-0 shrink-0 overflow-hidden border-l border-line bg-surface',
+                      dropTarget === 'dock' && 'ring-1 ring-inset ring-accent/70'
+                    )}
+                  />
+                </Fragment>
+              );
+            })}
 
             {/* 窄屏：存档列表走抽屉 */}
             <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />

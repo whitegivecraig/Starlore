@@ -27,6 +27,8 @@ interface SessionsPanelProps {
   /** 常驻侧栏里没有「关闭」按钮 */
   showClose?: boolean;
   onClose?: () => void;
+  /** 标题左侧插槽：宽屏常驻时放拖拽排序把手 */
+  headerLeading?: React.ReactNode;
 }
 
 /**
@@ -37,6 +39,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
   onSessionPicked,
   showClose,
   onClose,
+  headerLeading,
 }) => {
   const {
     sessions,
@@ -238,7 +241,10 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
   return (
     <div className="flex h-full w-full flex-col">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-        <h2 className="text-sm font-semibold text-fg">剧情存档与分支</h2>
+        <h2 className="flex min-w-0 items-center gap-1 text-sm font-semibold text-fg">
+          {headerLeading}
+          <span className="truncate">剧情存档与分支</span>
+        </h2>
         <div className="flex items-center gap-1">
           <input
             ref={importInputRef}
