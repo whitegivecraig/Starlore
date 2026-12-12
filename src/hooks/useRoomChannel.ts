@@ -21,7 +21,7 @@ import {
   type RoomSnapshot,
 } from '../utils/roomProtocol.ts';
 import { createRoomTransport } from '../utils/roomTransport.ts';
-import { getLanRelayUrl } from '../utils/syncClient.ts';
+import { getLanRelayUrl, pingRelay } from '../utils/syncClient.ts';
 import { uid } from '../utils/id.ts';
 import {
   ROOM_DIRECTIVE_EVENT,
@@ -77,6 +77,34 @@ export function useRoomChannel(): RoomChannel {
     () => (apiConfig.syncRelayUrl || '').trim() || getLanRelayUrl(),
     [apiConfig.syncRelayUrl]
   );
+  /** 没有显式配置中转地址，走的是内置局域网中转（仅 vite dev / preview 可用） */
+  const usingLanFallback = !apiConfig.syncRelayUrl?.trim();
+
+  const patchState = useCallback((patch: Partial<RoomChannelState>) => {
+    setState((prev) => ({ ...prev, ...patch }));
+  }, []);
+
+  /**
+   * 开播 / 加入前先探测中转：不把请求打到一半才发现地址不可用。
+   * 返回 false 时已向面板写入错误文案，调用方直接 return。
+   */
+  const ensureRelayReachable = useCallback(async (): Promise<boolean> => {
+    if (!relayUrl) {
+      patchState({
+        error: '还没有可用的同步中转地址：请先在「设置 → 模型与数据」填写，或确认当前站点启用了局域网中转。',
+      });
+      return false;
+    }
+    const probe = await pingRelay(relayUrl);
+    if (probe.ok) return true;
+    const hint = usingLanFallback
+      ? `内置局域网中转在当前环境不可用（${probe.detail}）；它只在 vite dev / preview 下提供。` +
+        '请在「设置 → 模型与数据 → 同步中转地址」填写一个独立的同步中转服务（Cloudflare Worker 或自托管 Python 中转）。'
+      : `同步中转探测失败（${probe.detail}）。` +
+        '请检查「设置 → 模型与数据 → 同步中转地址」是否指向支持读写的同步中转服务，而不是剧场页面本身。';
+    patchState({ busy: false, error: hint });
+    return false;
+  }, [patchState, relayUrl, usingLanFallback]);
 
   useEffect(() => {
     return () => {
@@ -86,17 +114,10 @@ export function useRoomChannel(): RoomChannel {
     };
   }, []);
 
-  const patchState = useCallback((patch: Partial<RoomChannelState>) => {
-    setState((prev) => ({ ...prev, ...patch }));
-  }, []);
-
   const startHost = useCallback(
     async (name: string) => {
-      if (!relayUrl) {
-        patchState({ error: '还没有可用的同步中转地址：请先在「设置 → 模型与数据」填写，或确认当前站点启用了局域网中转。' });
-        return;
-      }
       patchState({ busy: true, error: null });
+      if (!(await ensureRelayReachable())) return;
       try {
         const invitation = createRoomInvitation();
         const transport = createRoomTransport({ baseUrl: relayUrl });
@@ -126,10 +147,12 @@ export function useRoomChannel(): RoomChannel {
           busy: false,
         }));
       } catch (e) {
+        // 开播失败（如中转返回网页）时清掉半成品，避免留下不存在的"房间"
+        hostRef.current = null;
         patchState({ busy: false, error: e instanceof Error ? e.message : String(e) });
       }
     },
-    [activeSession.id, patchState, relayUrl]
+    [activeSession.id, ensureRelayReachable, patchState, relayUrl]
   );
 
   const joinRoom = useCallback(
@@ -139,11 +162,8 @@ export function useRoomChannel(): RoomChannel {
         patchState({ error: '邀请码格式不对：应为 RM-<房间号>.<密钥>，请检查是否复制完整。' });
         return;
       }
-      if (!relayUrl) {
-        patchState({ error: '还没有可用的同步中转地址，无法加入房间。' });
-        return;
-      }
       patchState({ busy: true, error: null });
+      if (!(await ensureRelayReachable())) return;
       try {
         const transport = createRoomTransport({ baseUrl: relayUrl });
         const peer = new RoomPeerClient({
@@ -169,10 +189,11 @@ export function useRoomChannel(): RoomChannel {
           busy: false,
         }));
       } catch (e) {
+        peerRef.current = null;
         patchState({ busy: false, error: e instanceof Error ? e.message : String(e) });
       }
     },
-    [patchState, relayUrl]
+    [ensureRelayReachable, patchState, relayUrl]
   );
 
   const leaveRoom = useCallback(async () => {

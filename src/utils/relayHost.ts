@@ -113,7 +113,13 @@ export class RelayHost {
       ],
       now,
     });
-    await this.publish();
+    // 首次广播单独发出：中转不可用时立刻失败，避免「面板显示已开播、快照其实没写出去」
+    try {
+      await this.publishNow();
+    } catch (e) {
+      this.running = false;
+      throw e;
+    }
     const interval = this.opts.tickIntervalMs ?? 2000;
     this.timer = setInterval(() => {
       void this.tick();
@@ -306,16 +312,20 @@ export class RelayHost {
     await this.publish();
   }
 
+  /** 封版并写入中转（不吞错，供首次开播与主动发布复用） */
+  private async publishNow(): Promise<void> {
+    const payload = await sealRoomPayload(this.snapshot, this.opts.keyStr);
+    await this.opts.transport.put(roomChannelKey(this.opts.roomId), payload);
+    this.dirty = false;
+    this.lastPublishAt = this.now();
+    this.opts.onSnapshot?.(this.snapshot);
+  }
+
   private publish(): Promise<void> {
-    // 串行化：tick 与事件触发可能同时想发布，排队避免互相覆盖
+    // 串行化：tick 与事件触发可能同时想发布，排队避免互相覆盖；
+    // 周期发布失败只上报不抛出，房间保持存活等下一轮重试
     this.publishChain = this.publishChain
-      .then(async () => {
-        const payload = await sealRoomPayload(this.snapshot, this.opts.keyStr);
-        await this.opts.transport.put(roomChannelKey(this.opts.roomId), payload);
-        this.dirty = false;
-        this.lastPublishAt = this.now();
-        this.opts.onSnapshot?.(this.snapshot);
-      })
+      .then(() => this.publishNow())
       .catch((e: unknown) => {
         this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
       });

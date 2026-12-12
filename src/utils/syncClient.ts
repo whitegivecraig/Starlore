@@ -10,6 +10,7 @@ import {
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { SyncManifest } from './syncDelta.ts';
 import { extractSyncCodeFromUrl } from './syncUrl.ts';
+import { readRelayJson } from './relayJson.ts';
 
 export interface CloudSyncUploadResult {
   code: string;
@@ -117,7 +118,13 @@ export async function pingRelay(
   const base = normalizeRelayUrl(relayUrl) || getLanRelayUrl();
   if (!base) return { ok: false, detail: '还没填地址' };
   try {
-    const res = await fetch(`${base}/sync`, { method: 'GET' });
+    const res = await fetch(`${base}/sync`, {
+      method: 'GET',
+      signal:
+        typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+          ? AbortSignal.timeout(4000)
+          : undefined,
+    });
     if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` };
     const data = (await res.json().catch(() => null)) as { service?: string; ttl?: number } | null;
     if (!data) return { ok: false, detail: '返回的不是 JSON，地址可能填错了' };
@@ -213,7 +220,7 @@ export async function uploadSyncPayload(
     throw new Error(`上传同步包失败 (${res.status}): ${detail || res.statusText}`);
   }
 
-  const data = (await res.json()) as { id?: string; expiresAt?: number };
+  const data = await readRelayJson<{ id?: string; expiresAt?: number }>(res, '上传同步包');
   if (!data?.id) {
     throw new Error('中转服务返回格式异常，缺少同步 ID');
   }
@@ -284,7 +291,7 @@ export async function resolveSyncInput(
     throw new Error(`拉取同步包失败 (${res.status}): ${detail || res.statusText}`);
   }
 
-  const data = (await res.json()) as { payload?: string };
+  const data = await readRelayJson<{ payload?: string }>(res, '拉取同步包');
   if (!data?.payload) {
     throw new Error('中转服务返回数据不完整，缺少密文载荷');
   }

@@ -10,6 +10,8 @@
  * 传输层可注入 fetch 便于单测。
  */
 
+import { readRelayJson } from './relayJson.ts';
+
 export interface RoomTransportOptions {
   /** 中转根地址：Worker / Python 填域名；局域网 dev 填 `http://<host>:<port>/__lan_sync` */
   baseUrl: string;
@@ -28,6 +30,19 @@ export interface RoomTransport {
 
 function joinUrl(baseUrl: string, path: string): string {
   return `${baseUrl.replace(/\/+$/, '')}${path}`;
+}
+
+/** 按 HTTP 状态码翻译常见故障，避免用户只看到光秃秃的状态码 */
+export function roomChannelErrorDetail(action: string, status: number): string {
+  const reason =
+    status === 405 || status === 501
+      ? '该地址的服务器不支持写入（PUT）——通常是把剧场网页 / 静态托管误填成了同步中转。'
+      : status === 404
+        ? '该路径不存在——地址指向的服务没有实现房间通道接口。'
+        : status === 502 || status === 503 || status === 504
+          ? '中转服务上游异常，请确认服务端已启动且工作正常。'
+          : '';
+  return `${action}失败（HTTP ${status}）${reason}`;
 }
 
 export function createRoomTransport(options: RoomTransportOptions): RoomTransport {
@@ -53,26 +68,28 @@ export function createRoomTransport(options: RoomTransportOptions): RoomTranspor
         body: JSON.stringify({ payload }),
       });
       if (!res.ok) {
-        throw new Error(`房间通道写入失败（HTTP ${res.status}）`);
+        throw new Error(roomChannelErrorDetail('房间通道写入', res.status));
       }
+      // 成功响应也必须是 JSON：SPA 回退页会以 200 + HTML 假装写成功
+      await readRelayJson(res, '房间通道写入');
     },
 
     async get(key) {
       const res = await request(`/sync/${encodeURIComponent(key)}`);
       if (res.status === 404) return null;
       if (!res.ok) {
-        throw new Error(`房间通道读取失败（HTTP ${res.status}）`);
+        throw new Error(roomChannelErrorDetail('房间通道读取', res.status));
       }
-      const data = (await res.json()) as { payload?: unknown };
+      const data = await readRelayJson<{ payload?: unknown }>(res, '房间通道读取');
       return typeof data.payload === 'string' ? data.payload : null;
     },
 
     async listKeys(prefix) {
       const res = await request(`/index?prefix=${encodeURIComponent(prefix)}`);
       if (!res.ok) {
-        throw new Error(`房间成员列举失败（HTTP ${res.status}）`);
+        throw new Error(roomChannelErrorDetail('房间成员列举', res.status));
       }
-      const data = (await res.json()) as { ids?: unknown };
+      const data = await readRelayJson<{ ids?: unknown }>(res, '房间成员列举');
       return Array.isArray(data.ids)
         ? data.ids.filter((id): id is string => typeof id === 'string')
         : [];
