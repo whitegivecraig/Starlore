@@ -2,18 +2,24 @@ import type { ApiConfig, OpenAIMessage, SidecarTaskType } from '../types/index.t
 import { requestChatCompletion } from './llmClient.ts';
 
 export const ALL_SIDECAR_TASKS: SidecarTaskType[] = [
+  'innerThought',
   'summary',
   'cardRefine',
   'characterGen',
   'mediaDirector',
   'extensionGen',
   'worldEvolve',
+  'replySuggest',
 ];
 
 export const SIDECAR_TASK_LABELS: Record<
   SidecarTaskType,
   { label: string; desc: string }
 > = {
+  innerThought: {
+    label: '导演内心独白',
+    desc: '发言前先让角色私下梳理动机；建议交给旁路小模型，避免主模型每轮多等一次',
+  },
   summary: {
     label: '长剧情摘要',
     desc: '自动/手动五段式剧情总结与跨存档共享记忆摘录',
@@ -37,6 +43,10 @@ export const SIDECAR_TASK_LABELS: Record<
   worldEvolve: {
     label: '世界账本演化',
     desc: '每轮回复后增量更新地点、时间、天气、在场人物与关键物品',
+  },
+  replySuggest: {
+    label: '接话选项',
+    desc: '卡壳时生成三条玩家视角的候选台词 / 行动；交给旁路小模型更省主模型额度',
   },
 };
 
@@ -105,7 +115,7 @@ function isAbortError(err: unknown): boolean {
 
 /**
  * 统一的辅助任务非流式请求入口：
- * 优先走 Sidecar 旁路小模型，失败时（非主动取消）自动回退到主模型。
+ * 优先走 Sidecar 旁路小模型，失败时（非主动取消、且未禁用回退）自动回退到主模型。
  */
 export async function requestTaskChatCompletion(params: {
   apiConfig: ApiConfig;
@@ -115,6 +125,11 @@ export async function requestTaskChatCompletion(params: {
   maxTokens?: number;
   signal?: AbortSignal;
   requester?: typeof requestChatCompletion;
+  /**
+   * 旁路失败时是否允许回退主模型；默认 true（沿用 sidecar.fallbackToPrimary）。
+   * 设为 false 的任务（如内心独白）失败即放弃，绝不让主模型多等一轮。
+   */
+  allowFallback?: boolean;
   /** 结束原因回调：length 表示被 max_tokens 截断，调用方可据此扩容重试 */
   onFinishReason?: (reason: string) => void;
 }): Promise<string> {
@@ -131,7 +146,12 @@ export async function requestTaskChatCompletion(params: {
       onFinishReason: params.onFinishReason,
     });
   } catch (err) {
-    if (!resolved.usingSidecar || !resolved.fallbackToPrimary || isAbortError(err)) {
+    if (
+      !resolved.usingSidecar ||
+      params.allowFallback === false ||
+      !resolved.fallbackToPrimary ||
+      isAbortError(err)
+    ) {
       throw err;
     }
     if (params.signal?.aborted) {

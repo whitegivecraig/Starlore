@@ -19,6 +19,7 @@ import type {
 import type { ParsedNpc, ParsedPlace } from '../utils/npcCast.ts';
 import type { ImportedCharacter } from '../utils/cardImport.ts';
 import type { TextRule } from '../utils/regexRules.ts';
+import type { ActionBarPrefs } from '../utils/messageActionBar.ts';
 import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
 import type { BalanceResult } from '../utils/balanceClient.ts';
 import type { SyncBundle, SyncImportOptions } from '../utils/syncBundle.ts';
@@ -45,6 +46,8 @@ export interface PersistedState {
   balance: BalanceResult | null;
   /** 正文替换规则：只在展示层清洗口癖 / 格式，不改存档原文 */
   textRules: TextRule[];
+  /** 消息操作条的显隐与排序（用户自定义偏好，随存档导出 / 同步） */
+  actionBarPrefs?: ActionBarPrefs;
   /** 已安装的沙盒扩展面板 */
   extensions?: StarloreExtension[];
   /** 已增量下发过的内置预设 ID，避免用户手动删除后每次刷新又被补回 */
@@ -194,6 +197,8 @@ export interface AppStoreContextValue extends PersistedState {
   removeApiProfile: (id: string) => void;
   /** 整体替换正文规则列表（面板里增删改后统一提交） */
   setTextRules: (rules: TextRule[]) => void;
+  /** 整体替换消息操作条偏好（显隐 + 顺序） */
+  setActionBarPrefs: (prefs: ActionBarPrefs) => void;
   upsertExtension: (ext: StarloreExtension) => void;
   toggleExtension: (id: string, enabled?: boolean) => void;
   deleteExtension: (id: string) => void;

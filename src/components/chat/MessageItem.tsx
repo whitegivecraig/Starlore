@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  ArrowRight,
   Brain,
   Check,
   ChevronLeft,
@@ -12,6 +11,8 @@ import {
   GitBranch,
   ImagePlus,
   Loader2,
+  MessageSquarePlus,
+  Play,
   RefreshCw,
   Square,
   Trash2,
@@ -19,6 +20,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ChatMessage, MessageImage } from '../../types/index.ts';
+import type { MessageActionId } from '../../utils/messageActionBar.ts';
 import { MessageContent } from '../MessageContent.tsx';
 import { MessageImageCard } from '../MessageImage.tsx';
 import { Badge, Button, IconButton, Textarea } from '../ui/index.ts';
@@ -63,11 +65,19 @@ interface MessageItemProps {
   onOpenLightbox: (image: MessageImage) => void;
   onRegenerate: (messageId: string) => void;
   onContinue: (messageId: string) => void;
+  /** 让 AI 给几条玩家视角的接话候选（填入输入框，不直接发送） */
+  onSuggestReplies: () => void;
+  /** 用户自定义后的操作条顺序（已过滤掉隐藏项） */
+  actionOrder: MessageActionId[];
   onSwitchSwipe: (messageId: string, delta: number) => void;
   onBranch: (messageId: string) => void;
   onDelete: (messageId: string) => void;
   /** 切换本条消息的知情范围：私密 ↔ 全场公开 */
   onToggleVisibility?: (msg: ChatMessage) => void;
+  /** 战争迷雾：可勾选的知情角色；不传时保持原来的「私密 ↔ 公开」一键切换 */
+  visibilityCandidates?: Array<{ id: string; name: string }>;
+  /** 直接写入本条消息的知情角色；undefined = 全场公开 */
+  onSetVisibility?: (msg: ChatMessage, ids: string[] | undefined) => void;
   onOpenApiSettings?: () => void;
 }
 
@@ -113,10 +123,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   onOpenLightbox,
   onRegenerate,
   onContinue,
+  onSuggestReplies,
+  actionOrder,
   onSwitchSwipe,
   onBranch,
   onDelete,
   onToggleVisibility,
+  visibilityCandidates,
+  onSetVisibility,
   onOpenApiSettings,
 }) => {
   const isUser = msg.role === 'user';
@@ -124,12 +138,201 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const visibleTo = msg.visibleToCharacterIds ?? [];
   const isPrivate = visibleTo.length > 0;
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /** 知情范围勾选面板：开着时把公开消息显示成「全员勾选」 */
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [draftVisibility, setDraftVisibility] = useState<string[]>([]);
+
+  const candidates = visibilityCandidates ?? [];
+  const canPick = candidates.length > 0 && !!onSetVisibility;
+
+  const openPicker = () => {
+    if (!canPick) {
+      onToggleVisibility?.(msg);
+      return;
+    }
+    setDraftVisibility(isPrivate ? [...visibleTo] : candidates.map((c) => c.id));
+    setPickerOpen((prev) => !prev);
+  };
+
+  const savePicker = () => {
+    if (!onSetVisibility) return;
+    // 全员或一个都没勾 = 全场公开（不写冗余白名单）
+    const next =
+      draftVisibility.length === 0 || draftVisibility.length === candidates.length
+        ? undefined
+        : draftVisibility;
+    onSetVisibility(msg, next);
+    setPickerOpen(false);
+  };
 
   useEffect(() => {
     if (!confirmDelete) return;
     const t = window.setTimeout(() => setConfirmDelete(false), 3000);
     return () => window.clearTimeout(t);
   }, [confirmDelete]);
+
+  /**
+   * 操作条按钮按用户偏好（显隐 + 顺序）渲染。
+   * 返回 null 表示这条消息不适用该操作（例如主角发言没有「重新生成」）。
+   */
+  const renderAction = (id: MessageActionId): React.ReactNode => {
+    switch (id) {
+      case 'swipe':
+        if (isUser || swipeCount <= 1) return null;
+        return (
+          <div
+            key="swipe"
+            className="mr-1 flex items-center gap-0.5 rounded-lg bg-hover px-1 py-0.5 text-[11px] text-fg-muted"
+          >
+            <IconButton size="icon-sm" label="上一版本" onClick={() => onSwitchSwipe(msg.id, -1)}>
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </IconButton>
+            <span className="px-1 tabular-nums">
+              {swipeIndex + 1}/{swipeCount}
+            </span>
+            <IconButton size="icon-sm" label="下一版本" onClick={() => onSwitchSwipe(msg.id, 1)}>
+              <ChevronRight className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+        );
+      case 'regenerate':
+        if (isUser || !canRegenerate) return null;
+        return (
+          <IconButton
+            key="regenerate"
+            size="icon-sm"
+            label="重新生成回复"
+            onClick={() => onRegenerate(msg.id)}
+            disabled={actionsDisabled}
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'continue':
+        if (isUser || isPending) return null;
+        return (
+          <IconButton
+            key="continue"
+            size="icon-sm"
+            label="继续写下去"
+            onClick={() => onContinue(msg.id)}
+            disabled={actionsDisabled}
+          >
+            <Play className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'replySuggest':
+        if (isUser || isPending) return null;
+        return (
+          <IconButton
+            key="replySuggest"
+            size="icon-sm"
+            label="帮我想几条接话"
+            onClick={onSuggestReplies}
+            disabled={actionsDisabled}
+          >
+            <MessageSquarePlus className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'speak':
+        if (isUser || isPending) return null;
+        return (
+          <IconButton
+            key="speak"
+            size="icon-sm"
+            label={speakState === 'speaking' ? '停止朗读' : '朗读这段回复'}
+            onClick={() => onSpeak(msg, displayContent)}
+            className={speakState === 'speaking' ? 'text-info' : undefined}
+          >
+            {speakState === 'loading' ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : speakState === 'speaking' ? (
+              <Square className="h-3.5 w-3.5 fill-current" />
+            ) : (
+              <Volume2 className="h-3.5 w-3.5" />
+            )}
+          </IconButton>
+        );
+      case 'image':
+        if (isUser || isPending) return null;
+        return (
+          <IconButton
+            key="image"
+            size="icon-sm"
+            label="为这段剧情配图"
+            onClick={() => onOpenImageStudio(msg, displayContent)}
+          >
+            <ImagePlus className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'visibility':
+        if (!onToggleVisibility && !canPick) return null;
+        return (
+          <IconButton
+            key="visibility"
+            size="icon-sm"
+            label={isPrivate ? '调整知情角色' : '仅对在场角色可见'}
+            onClick={openPicker}
+            className={isPrivate ? 'text-cast-fg' : undefined}
+          >
+            {isPrivate ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+          </IconButton>
+        );
+      case 'edit':
+        return (
+          <IconButton
+            key="edit"
+            size="icon-sm"
+            label="编辑消息"
+            onClick={() => onStartEdit(msg, displayContent)}
+          >
+            <Edit3 className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'copy':
+        return (
+          <IconButton key="copy" size="icon-sm" label="复制" onClick={() => onCopy(msg.id, displayContent)}>
+            {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
+          </IconButton>
+        );
+      case 'branch':
+        return (
+          <IconButton
+            key="branch"
+            size="icon-sm"
+            label="从此处分叉新剧情线"
+            onClick={() => onBranch(msg.id)}
+            className="px-1.5"
+          >
+            <GitBranch className="h-3.5 w-3.5" />
+          </IconButton>
+        );
+      case 'delete':
+        if (!canDelete) return null;
+        return (
+          <span key="delete" className="ml-1.5">
+            {confirmDelete ? (
+              <Button
+                size="xs"
+                variant="danger"
+                onClick={() => {
+                  setConfirmDelete(false);
+                  onDelete(msg.id);
+                }}
+              >
+                确认删除
+              </Button>
+            ) : (
+              <IconButton size="icon-sm" label="删除消息" onClick={() => setConfirmDelete(true)}>
+                <Trash2 className="h-3.5 w-3.5" />
+              </IconButton>
+            )}
+          </span>
+        );
+      default:
+        return null;
+    }
+  };
 
   return (
     <div
@@ -145,12 +348,14 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         <span className="text-[11px] font-medium text-fg-muted">{speakerLabel}</span>
         {variant === 'cast' && <Badge tone="cast">AI 扮演</Badge>}
         {variant === 'directive' && <Badge tone="success">旁白指令</Badge>}
-        {isPrivate && onToggleVisibility && (
+        {isPrivate && (onToggleVisibility || canPick) && (
           <button
             type="button"
-            onClick={() => onToggleVisibility(msg)}
-            title="这条消息仅部分角色知情，点击改为全场公开"
-            aria-label={`私密消息，仅 ${visibleTo.length} 个角色知情，点击改为全场公开`}
+            onClick={openPicker}
+            title={
+              canPick ? '点击调整这条消息的知情角色' : '这条消息仅部分角色知情，点击改为全场公开'
+            }
+            aria-label={`私密消息，仅 ${visibleTo.length} 个角色知情，点击调整知情范围`}
             className="cursor-pointer transition-opacity hover:opacity-80"
           >
             <Badge tone="cast">私密 · 仅 {visibleTo.length} 人可见</Badge>
@@ -239,19 +444,12 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         </details>
       )}
 
-      {/* 被长度上限截断：就地续写 */}
+      {/* 被长度上限截断：提示保留，续写入口固定在操作条的播放按钮上 */}
       {truncated && (
-        <div className="mt-1 flex items-center gap-2 px-1">
-          <span className="text-[10px] text-warn-fg">回复被长度上限截断</span>
-          <Button
-            size="xs"
-            variant="warn"
-            icon={<ArrowRight className="h-3 w-3" />}
-            onClick={() => onContinue(msg.id)}
-            title="从断点接着写，不重复已写内容"
-          >
-            继续写
-          </Button>
+        <div className="mt-1 px-1">
+          <span className="text-[10px] text-warn-fg">
+            回复被长度上限截断（点下方播放按钮继续写）
+          </span>
         </div>
       )}
 
@@ -284,125 +482,63 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       {!isEditing && (
         <div
           className={cn(
-            'mt-1 flex items-center gap-0.5 px-1 transition-opacity',
+            // 手机上按钮多（继续写 / 接话 / 朗读…）：允许换行，别把窄屏撑出横向滚动
+            'mt-1 flex flex-wrap items-center gap-x-0.5 gap-y-1 px-1 transition-opacity',
             'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
           )}
         >
-          {!isUser && swipeCount > 1 && (
-            <div className="mr-1 flex items-center gap-0.5 rounded-lg bg-hover px-1 py-0.5 text-[11px] text-fg-muted">
-              <IconButton
-                size="icon-sm"
-                label="上一版本"
-                onClick={() => onSwitchSwipe(msg.id, -1)}
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </IconButton>
-              <span className="px-1 tabular-nums">
-                {swipeIndex + 1}/{swipeCount}
-              </span>
-              <IconButton
-                size="icon-sm"
-                label="下一版本"
-                onClick={() => onSwitchSwipe(msg.id, 1)}
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </IconButton>
-            </div>
-          )}
+          {/* 顺序与显隐来自用户偏好（设置 → 界面与正文 → 消息操作条） */}
+          {actionOrder.map((id) => renderAction(id))}
+        </div>
+      )}
 
-          {!isUser && canRegenerate && (
-            <IconButton
-              size="icon-sm"
-              label="重新生成回复"
-              onClick={() => onRegenerate(msg.id)}
-              disabled={actionsDisabled}
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-            </IconButton>
-          )}
-
-          {!isUser && !isPending && (
-            <>
-              <IconButton
-                size="icon-sm"
-                label={speakState === 'speaking' ? '停止朗读' : '朗读这段回复'}
-                onClick={() => onSpeak(msg, displayContent)}
-                className={speakState === 'speaking' ? 'text-info' : undefined}
-              >
-                {speakState === 'loading' ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : speakState === 'speaking' ? (
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                ) : (
-                  <Volume2 className="h-3.5 w-3.5" />
-                )}
-              </IconButton>
-              <IconButton
-                size="icon-sm"
-                label="为这段剧情配图"
-                onClick={() => onOpenImageStudio(msg, displayContent)}
-              >
-                <ImagePlus className="h-3.5 w-3.5" />
-              </IconButton>
-            </>
-          )}
-
-          {onToggleVisibility && (
-            <IconButton
-              size="icon-sm"
-              label={isPrivate ? '改为全场公开' : '仅对在场角色可见'}
-              onClick={() => onToggleVisibility(msg)}
-              className={isPrivate ? 'text-cast-fg' : undefined}
-            >
-              {isPrivate ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-            </IconButton>
-          )}
-
-          <IconButton size="icon-sm" label="编辑消息" onClick={() => onStartEdit(msg, displayContent)}>
-            <Edit3 className="h-3.5 w-3.5" />
-          </IconButton>
-
-          <IconButton size="icon-sm" label="复制" onClick={() => onCopy(msg.id, displayContent)}>
-            {copied ? (
-              <Check className="h-3.5 w-3.5 text-success" />
-            ) : (
-              <Copy className="h-3.5 w-3.5" />
-            )}
-          </IconButton>
-
-          <IconButton
-            size="icon-sm"
-            label="从此处分叉新剧情线"
-            onClick={() => onBranch(msg.id)}
-            className="px-1.5"
-          >
-            <GitBranch className="h-3.5 w-3.5" />
-          </IconButton>
-
-          {canDelete && (
-            <span className="ml-1.5">
-              {confirmDelete ? (
-                <Button
-                  size="xs"
-                  variant="danger"
-                  onClick={() => {
-                    setConfirmDelete(false);
-                    onDelete(msg.id);
-                  }}
-                >
-                  确认删除
-                </Button>
-              ) : (
-                <IconButton
-                  size="icon-sm"
-                  label="删除消息"
-                  onClick={() => setConfirmDelete(true)}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </IconButton>
-              )}
+      {/* 知情范围勾选：一个都不勾就是全场公开 */}
+      {pickerOpen && canPick && (
+        <div className="mt-1 w-full max-w-sm rounded-xl border border-line bg-raised/95 p-2 shadow-lg">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="text-[10px] text-fg-subtle">
+              谁知道这条消息（都不勾 = 全场公开）
             </span>
-          )}
+            <button
+              type="button"
+              onClick={() => setPickerOpen(false)}
+              className="cursor-pointer text-fg-subtle transition-colors hover:text-fg"
+              aria-label="关闭知情范围面板"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          </div>
+          <div className="grid max-h-40 gap-1 overflow-y-auto sm:grid-cols-2">
+            {candidates.map((c) => {
+              const checked = draftVisibility.includes(c.id);
+              return (
+                <label
+                  key={c.id}
+                  className="flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-[11px] text-fg hover:bg-hover/50"
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) =>
+                      setDraftVisibility((prev) =>
+                        e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
+                      )
+                    }
+                    className="accent-accent"
+                  />
+                  <span className="truncate">{c.name}</span>
+                </label>
+              );
+            })}
+          </div>
+          <div className="mt-1.5 flex items-center justify-end gap-1.5">
+            <Button size="xs" variant="ghost" onClick={() => setDraftVisibility([])}>
+              全场公开
+            </Button>
+            <Button size="xs" variant="primary" onClick={savePicker}>
+              保存
+            </Button>
+          </div>
         </div>
       )}
     </div>

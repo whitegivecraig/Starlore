@@ -64,6 +64,21 @@ export function resolveCharacterApiConfig(
   };
 }
 
+/**
+ * 解析「此刻要不要给这个角色生成内心独白」：
+ * 角色卡显式设置优先（true / false 都是强制），缺省或脏数据跟随全局开关。
+ * 长剧情里可以只让关键角色开启，其余角色省掉一整次请求。
+ */
+export function resolveInnerThoughtEnabled(
+  character: Partial<Pick<Character, 'innerThought'>> | null | undefined,
+  globalEnabled: boolean
+): boolean {
+  const local = character?.innerThought;
+  if (local === true) return true;
+  if (local === false) return false;
+  return globalEnabled === true;
+}
+
 /** 内心独白最多保留的字数（超出按码点裁剪） */
 export const MAX_INNER_THOUGHT_CHARS = 200;
 /** 组装提示词时最多回看的最近消息条数 */

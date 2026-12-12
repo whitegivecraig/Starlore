@@ -12,6 +12,8 @@ import {
   composeVisibleTo,
   filterMessagesForSpeaker,
   normalizeWorldLedger,
+  partitionMessagesByVisibility,
+  setCharacterKnown,
 } from '../src/utils/worldState.ts';
 
 function makeSession(worldState?: unknown): ChatSession {
@@ -201,6 +203,123 @@ test('世界账本补丁: 幂等合并、数组去重、对象浅合并且不改
   assert.deepEqual(applyWorldStatePatch(base, {}), normalizeWorldLedger(base));
   // 入参不被修改
   assert.deepEqual(base, snapshot);
+});
+
+// ── 迷雾透视与批量修正：纯逻辑先行 ──────────────────────────────────────────
+
+test('战争迷雾透视: 按角色切出「已知」与「被隔离」两组消息 id', () => {
+  const messages: ChatMessage[] = [
+    makeMessage('公开'),
+    makeMessage('仅B知情', ['char-b']),
+    makeMessage('A与B共同知情', ['char-a', 'char-b']),
+    makeMessage('仅A知情', ['char-a']),
+    makeMessage('系统旁白', [], { role: 'system' }),
+    makeMessage('导演指令', [], { role: 'user', kind: 'directive' }),
+  ];
+
+  const fog = partitionMessagesByVisibility(messages, 'char-a');
+  assert.deepEqual(fog.visibleIds, ['公开', 'A与B共同知情', '仅A知情', '系统旁白', '导演指令']);
+  assert.deepEqual(fog.isolatedIds, ['仅B知情']);
+  // 与 filterMessagesForSpeaker 的判定必须完全一致，避免「透视看到的」和「模型收到的」两套口径
+  assert.deepEqual(
+    filterMessagesForSpeaker(messages, 'char-a').map((m) => m.id),
+    fog.visibleIds
+  );
+
+  const noNarration = partitionMessagesByVisibility(messages, 'char-a', {
+    includeNarration: false,
+  });
+  assert.deepEqual(noNarration.isolatedIds, ['仅B知情', '系统旁白', '导演指令']);
+
+  const all = partitionMessagesByVisibility(messages, '  ');
+  assert.equal(all.visibleIds.length, messages.length);
+  assert.deepEqual(all.isolatedIds, []);
+  assert.deepEqual(partitionMessagesByVisibility([], 'char-a'), {
+    visibleIds: [],
+    isolatedIds: [],
+  });
+});
+
+test('战争迷雾修正: setCharacterKnown 让知情范围在白名单与全场公开之间收敛', () => {
+  const all = ['char-a', 'char-b', 'char-c'];
+
+  // 公开 → 对某人保密：收敛成其余角色的白名单
+  assert.deepEqual(
+    setCharacterKnown({
+      visibleTo: undefined,
+      characterId: 'char-a',
+      known: false,
+      allCharacterIds: all,
+    }),
+    ['char-b', 'char-c']
+  );
+  // 公开消息勾选「知情」不产生字段（保持精简）
+  assert.equal(
+    setCharacterKnown({
+      visibleTo: [],
+      characterId: 'char-a',
+      known: true,
+      allCharacterIds: all,
+    }),
+    undefined
+  );
+  // 补齐后等于全员 → 合并回全场公开
+  assert.equal(
+    setCharacterKnown({
+      visibleTo: ['char-b', 'char-c'],
+      characterId: 'char-a',
+      known: true,
+      allCharacterIds: all,
+    }),
+    undefined
+  );
+  assert.deepEqual(
+    setCharacterKnown({
+      visibleTo: ['char-b'],
+      characterId: 'char-a',
+      known: true,
+      allCharacterIds: all,
+    }),
+    ['char-b', 'char-a']
+  );
+  // 白名单里剔除某人
+  assert.deepEqual(
+    setCharacterKnown({
+      visibleTo: ['char-a', 'char-b'],
+      characterId: 'char-a',
+      known: false,
+      allCharacterIds: all,
+    }),
+    ['char-b']
+  );
+  // 剔除后只剩本人：退化为全场公开（避免出现「0 人可见」的死锁消息）
+  assert.equal(
+    setCharacterKnown({
+      visibleTo: ['char-a'],
+      characterId: 'char-a',
+      known: false,
+      allCharacterIds: all,
+    }),
+    undefined
+  );
+  // 本来就不知情 / 本来就公开，保持不变
+  assert.deepEqual(
+    setCharacterKnown({ visibleTo: ['char-b'], characterId: 'char-a', known: false }),
+    ['char-b']
+  );
+  assert.equal(
+    setCharacterKnown({ visibleTo: undefined, characterId: 'char-a', known: true }),
+    undefined
+  );
+  // 脏输入：空角色 id 与去重
+  assert.deepEqual(
+    setCharacterKnown({
+      visibleTo: [' char-b ', 'char-b', ''],
+      characterId: '  ',
+      known: false,
+    }),
+    ['char-b']
+  );
 });
 
 // ── 知情角色写入与存档动作 ──────────────────────────────────────────────────

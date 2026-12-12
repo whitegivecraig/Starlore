@@ -33,6 +33,7 @@ import {
   Switch,
 } from '../ui/index.ts';
 import { SetupWizard } from './SetupWizard.tsx';
+import { ScenePresetPicker } from './ScenePresetPicker.tsx';
 import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
 import { ApiProfileBar } from './ApiProfileBar.tsx';
@@ -151,14 +152,22 @@ export const ApiPanel: React.FC = () => {
   return (
     <div className="space-y-3">
       {wizardOpen && (
-        <SetupWizard
-          onApply={(patch, message) => {
-            updateApiConfig(patch);
-            setStatusState({ baseUrl: patch.baseUrl ?? apiConfig.baseUrl, text: message });
-            setErrState(null);
-            setWizardOpen(false);
-          }}
-        />
+        <>
+          <SetupWizard
+            onApply={(patch, message) => {
+              updateApiConfig(patch);
+              setStatusState({ baseUrl: patch.baseUrl ?? apiConfig.baseUrl, text: message });
+              setErrState(null);
+              setWizardOpen(false);
+            }}
+          />
+          <SectionCard
+            title="场景与硬件一键预设"
+            icon={<Cpu className="h-3.5 w-3.5 text-accent" />}
+          >
+            <ScenePresetPicker />
+          </SectionCard>
+        </>
       )}
       {/* ── 接口连接 ─────────────────────────────────────── */}
       <div data-setting-anchor="api-connection">

@@ -259,7 +259,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                     onClick={() => togglePresent(person.id)}
                     title={active ? `将 ${person.name} 移出在场角色` : `将 ${person.name} 加入在场角色`}
                     className={cn(
-                      'inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] transition-colors cursor-pointer',
+                      'inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors',
                       active
                         ? 'border-accent-line bg-accent-soft text-accent'
                         : 'border-line bg-raised text-fg-muted hover:border-accent/50 hover:text-fg'
@@ -277,7 +277,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                   aria-pressed
                   onClick={() => togglePresent(id)}
                   title={`将 ${id} 移出在场角色`}
-                  className="inline-flex items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2 py-0.5 text-[11px] text-accent cursor-pointer"
+                  className="inline-flex min-h-8 cursor-pointer items-center gap-1 rounded-full border border-accent-line bg-accent-soft px-2.5 py-1 text-[11px] text-accent"
                 >
                   <Check className="h-3 w-3 shrink-0" />
                   {id}
@@ -308,6 +308,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                       size="icon-sm"
                       label={`删除标记 ${key}`}
                       onClick={() => removeFlag(key)}
+                      className="h-8 w-8"
                     >
                       <X className="h-3 w-3" />
                     </IconButton>
@@ -322,13 +323,14 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 onChange={(e) => setNewFlagKey(e.target.value)}
                 placeholder="标记名"
                 aria-label="新增世界标记的名称"
-                className="min-w-0"
+                className="h-9 min-w-0"
               />
               <Input
                 value={newFlagValue}
                 onChange={(e) => setNewFlagValue(e.target.value)}
                 placeholder="值"
                 aria-label="新增世界标记的值"
+                className="h-9"
               />
               <Button
                 size="xs"
@@ -336,7 +338,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 icon={<Plus className="h-3 w-3" />}
                 onClick={addFlag}
                 disabled={!newFlagKey.trim()}
-                className="shrink-0"
+                className="min-h-9 shrink-0 px-2.5"
               >
                 添加
               </Button>
@@ -372,7 +374,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                               onClick={() => removeItem(holder, item)}
                               title={`删除物品 ${item}`}
                               aria-label={`删除物品 ${item}`}
-                              className="cursor-pointer text-fg-subtle transition-colors hover:text-danger-fg"
+                              className="-m-1 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-fg-subtle transition-colors hover:text-danger-fg"
                             >
                               <X className="h-2.5 w-2.5" />
                             </button>
@@ -390,13 +392,14 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 onChange={(e) => setNewItemHolder(e.target.value)}
                 placeholder="持有者"
                 aria-label="物品持有者（角色 id 或 player）"
+                className="h-9"
               />
               <Input
                 value={newItemName}
                 onChange={(e) => setNewItemName(e.target.value)}
                 placeholder="物品名"
                 aria-label="新增关键物品名称"
-                className="min-w-0"
+                className="h-9 min-w-0"
               />
               <Button
                 size="xs"
@@ -404,7 +407,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                 icon={<Plus className="h-3 w-3" />}
                 onClick={addItem}
                 disabled={!newItemName.trim()}
-                className="shrink-0"
+                className="min-h-9 shrink-0 px-2.5"
               >
                 添加
               </Button>
@@ -513,7 +516,7 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = ({
                   size="xs"
                   variant="ghost"
                   icon={<Copy className="h-3 w-3" />}
-                  className="shrink-0 whitespace-nowrap"
+                  className="min-h-9 shrink-0 whitespace-nowrap px-2.5"
                   onClick={() => {
                     void copyText(formatAffectionHistory(filteredHistory)).then((ok) => {
                       setCopyFeedback(ok ? '已复制' : '复制失败');

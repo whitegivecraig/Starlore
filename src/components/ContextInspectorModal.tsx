@@ -1,9 +1,14 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import { Coins, Eye, Layers, ScrollText, Sparkles, TriangleAlert } from 'lucide-react';
-import { Alert, Badge, Modal, SectionCard } from './ui/index.ts';
+import { Alert, Badge, Button, Modal, SectionCard, Select } from './ui/index.ts';
+import { cn } from './ui/cn.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
+import {
+  partitionMessagesByVisibility,
+  setCharacterKnown,
+} from '../utils/worldState.ts';
 import type { PromptSectionStat } from '../utils/promptBuilder.ts';
 
 interface ContextInspectorModalProps {
@@ -14,6 +19,10 @@ interface ContextInspectorModalProps {
 
 const formatLimit = (limit: number, unit: string) =>
   Number.isFinite(limit) ? `${limit} ${unit}` : '不限';
+
+/** 消息预览：压平空白并截断，避免长文撑破透视面板 */
+const previewOf = (content: string) =>
+  content.replace(/\s+/g, ' ').trim().slice(0, 48) || '（空消息）';
 
 /** 占比条：宽度按最大段归一，数字按实际值显示 */
 const Bar: React.FC<{ value: number; max: number; tone?: 'accent' | 'muted' }> = ({
@@ -37,8 +46,70 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   onClose,
   onOpenSettings,
 }) => {
-  const { apiConfig, activeSession, activeWorldbook } = useAppStore();
+  const {
+    apiConfig,
+    activeSession,
+    activeWorldbook,
+    activeCharacter,
+    activeSessionCast,
+    setMessageVisibility,
+  } = useAppStore();
   const preview = useContextPreview();
+
+  // 战争迷雾透视：按角色切出「已知 vs 被隔离」，勾选后批量修正知情范围
+  const [fogCharacterId, setFogCharacterId] = useState('');
+  const [fogMode, setFogMode] = useState<'isolated' | 'known'>('isolated');
+  const [fogPicked, setFogPicked] = useState<string[]>([]);
+
+  const fogChoices = useMemo(() => {
+    const out: Array<{ id: string; name: string }> = [];
+    const push = (id?: string, name?: string) => {
+      if (!id || !name || out.some((c) => c.id === id)) return;
+      out.push({ id, name });
+    };
+    push(activeCharacter.id, activeCharacter.name);
+    activeSessionCast.forEach((c) => push(c.id, c.name));
+    return out;
+  }, [activeCharacter, activeSessionCast]);
+
+  const currentFogId = fogCharacterId || fogChoices[0]?.id || '';
+  const fogPartition = useMemo(
+    () => partitionMessagesByVisibility(activeSession.messages, currentFogId),
+    [activeSession.messages, currentFogId]
+  );
+  /** 「全场公开」换算成白名单时要排除谁：本存档真正登场过的角色 */
+  const fogKnownIds = useMemo(() => {
+    const ids = new Set<string>(fogChoices.map((c) => c.id));
+    activeSession.messages.forEach((m) => {
+      if (m.speakerId) ids.add(m.speakerId);
+      if (m.personaId) ids.add(m.personaId);
+    });
+    (activeSession.worldState?.presentCharacterIds ?? []).forEach((id) => ids.add(id));
+    return Array.from(ids);
+  }, [fogChoices, activeSession.messages, activeSession.worldState]);
+
+  const fogRows = (fogMode === 'isolated' ? fogPartition.isolatedIds : fogPartition.visibleIds)
+    .map((id) => activeSession.messages.find((m) => m.id === id))
+    .filter((m): m is NonNullable<typeof m> => !!m);
+
+  const applyFog = (mode: 'known' | 'hidden' | 'public') => {
+    if (fogPicked.length === 0) return;
+    for (const messageId of fogPicked) {
+      const msg = activeSession.messages.find((m) => m.id === messageId);
+      if (!msg) continue;
+      const next =
+        mode === 'public'
+          ? undefined
+          : setCharacterKnown({
+              visibleTo: msg.visibleToCharacterIds,
+              characterId: currentFogId,
+              known: mode === 'known',
+              allCharacterIds: fogKnownIds,
+            });
+      setMessageVisibility(activeSession.id, messageId, next);
+    }
+    setFogPicked([]);
+  };
 
   if (!preview) {
     return (
@@ -295,6 +366,139 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
               去「剧情记忆」打开 RAG →
             </button>
           )}
+        </div>
+      </SectionCard>
+
+      {/* 战争迷雾：谁知道了什么，可勾选批量修正 */}
+      <SectionCard
+        title="战争迷雾（知情范围）"
+        icon={<Eye className="h-3.5 w-3.5" />}
+        aside={
+          <Badge tone={fogPartition.isolatedIds.length > 0 ? 'warn' : 'success'}>
+            {fogPartition.isolatedIds.length} 条对 TA 隔离
+          </Badge>
+        }
+      >
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Select
+              value={currentFogId}
+              onChange={(e) => {
+                setFogCharacterId(e.target.value);
+                setFogPicked([]);
+              }}
+              aria-label="选择要检查知情范围的角色"
+              className="max-w-[200px]"
+            >
+              {fogChoices.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+            <div className="flex items-center gap-1">
+              <Button
+                size="xs"
+                variant={fogMode === 'isolated' ? 'primary' : 'ghost'}
+                onClick={() => {
+                  setFogMode('isolated');
+                  setFogPicked([]);
+                }}
+              >
+                被隔离 {fogPartition.isolatedIds.length}
+              </Button>
+              <Button
+                size="xs"
+                variant={fogMode === 'known' ? 'primary' : 'ghost'}
+                onClick={() => {
+                  setFogMode('known');
+                  setFogPicked([]);
+                }}
+              >
+                已知 {fogPartition.visibleIds.length}
+              </Button>
+            </div>
+          </div>
+          <p className="text-[11px] leading-relaxed text-fg-muted">
+            「被隔离」= 这些消息不会进入 TA 的上下文；系统旁白与导演指令默认对所有人可见。
+          </p>
+
+          <div className="max-h-52 space-y-0.5 overflow-y-auto rounded-[var(--radius-control)] border border-line/70 bg-inset/40 p-1.5">
+            {fogRows.length === 0 ? (
+              <p className="px-1.5 py-2 text-[11px] text-fg-subtle">
+                {fogMode === 'isolated' ? '当前没有对 TA 隔离的消息。' : '当前没有消息。'}
+              </p>
+            ) : (
+              fogRows.map((m) => {
+                const checked = fogPicked.includes(m.id);
+                return (
+                  <label
+                    key={m.id}
+                    className={cn(
+                      'flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-[11px] transition-colors hover:bg-hover/50',
+                      checked && 'bg-accent/10'
+                    )}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={(e) =>
+                        setFogPicked((prev) =>
+                          e.target.checked ? [...prev, m.id] : prev.filter((id) => id !== m.id)
+                        )
+                      }
+                      className="mt-0.5 accent-accent"
+                    />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[10px] text-fg-subtle">
+                        {m.kind === 'directive'
+                          ? '导演指令'
+                          : m.role === 'user'
+                            ? m.personaName || '玩家'
+                            : m.speakerName || activeCharacter.name}
+                        {' · '}
+                        {m.visibleToCharacterIds && m.visibleToCharacterIds.length > 0
+                          ? `仅 ${m.visibleToCharacterIds.length} 人知情`
+                          : '全场公开'}
+                      </span>
+                      <span className="block truncate text-fg">{previewOf(m.content)}</span>
+                    </span>
+                  </label>
+                );
+              })
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              size="xs"
+              variant="ghost"
+              onClick={() => setFogPicked(fogRows.map((m) => m.id))}
+              disabled={fogRows.length === 0}
+            >
+              全选
+            </Button>
+            <Button size="xs" disabled={fogPicked.length === 0} onClick={() => applyFog('known')}>
+              让 TA 知情
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={fogPicked.length === 0}
+              onClick={() => applyFog('hidden')}
+            >
+              对 TA 保密
+            </Button>
+            <Button
+              size="xs"
+              variant="ghost"
+              disabled={fogPicked.length === 0}
+              onClick={() => applyFog('public')}
+            >
+              设为全场公开
+            </Button>
+            <span className="text-[10px] text-fg-subtle">已选 {fogPicked.length} 条</span>
+          </div>
         </div>
       </SectionCard>
     </Modal>

@@ -229,6 +229,25 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
         </Field>
       )}
 
+      <Field
+        label="内心独白（导演 2.0）"
+        hint="发言前先让该角色私下讲 1–2 句动机，建议配合旁路小模型使用；选「关闭」可让配角省掉这一次请求，选「开启」则即使全局关闭也会为这个角色生成。"
+      >
+        <Select
+          value={editing.innerThought === undefined ? '' : editing.innerThought ? 'on' : 'off'}
+          onChange={(e) =>
+            onChange({
+              ...editing,
+              innerThought: e.target.value === '' ? undefined : e.target.value === 'on',
+            })
+          }
+        >
+          <option value="">跟随全局开关</option>
+          <option value="on">开启（仅该角色）</option>
+          <option value="off">关闭（仅该角色）</option>
+        </Select>
+      </Field>
+
       <Field label="性格与核心设定（支持 {{char}} 与 {{user}}）">
         <Textarea
           rows={3}

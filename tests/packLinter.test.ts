@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Character, UserPersona, Worldbook, WorldbookEntry } from '../src/types/index.ts';
 import type { TextRule } from '../src/utils/regexRules.ts';
-import { lintModPack, simulatePromptDryRun } from '../src/utils/packLinter.ts';
+import { lintModPack, simulatePromptDryRun, applyLintFix } from '../src/utils/packLinter.ts';
 
 function makeCharacter(overrides: Partial<Character> = {}): Character {
   return {
@@ -199,6 +199,90 @@ test('packLinter: 未初始化的 getvar 被检出，setvar / 变量表里的同
     false,
     '全文里存在 setvar::mood，应视为已初始化'
   );
+});
+
+test('packLinter: 写成 /…/ 却没开正则的词条与规则会被点名，并可一键修好', () => {
+  const worldbook = makeWorldbook([
+    makeEntry({
+      id: 'wrapped-kw',
+      title: '斜杠关键词',
+      keywords: ['/星.*港/i'],
+      useRegex: false,
+    }),
+  ]);
+  const regexRules = [
+    makeRule({ id: 'wrapped-rule', name: '斜杠规则', find: '/DEBUG+?/g', isRegex: false }),
+    makeRule({ id: 'plain-rule', name: '普通字面量', find: '（注）', isRegex: false }),
+  ];
+
+  const issues = lintModPack({ worldbook, regexRules });
+  const kwIssue = issues.find((i) => i.targetId === 'wrapped-kw');
+  const ruleIssue = issues.find((i) => i.targetId === 'wrapped-rule');
+  assert.ok(kwIssue, '斜杠关键词没开正则应被点名');
+  assert.ok(ruleIssue, '斜杠规则没开正则应被点名');
+  assert.equal(kwIssue.severity, 'warn');
+  assert.equal(kwIssue.fix?.kind, 'enableRegex');
+  // 普通中文字面量不该被误判
+  assert.equal(issues.some((i) => i.targetId === 'plain-rule'), false);
+
+  const fixedWb = applyLintFix({ worldbook }, kwIssue);
+  assert.equal(fixedWb.patch.worldbook?.entries[0].useRegex, true);
+  assert.equal(fixedWb.changes.length, 1);
+  // 不改入参
+  assert.equal(worldbook.entries[0].useRegex, false);
+
+  const fixedRules = applyLintFix({ regexRules }, ruleIssue);
+  assert.equal(fixedRules.patch.regexRules?.[0].isRegex, true);
+  assert.equal(fixedRules.patch.regexRules?.[1].isRegex, false);
+});
+
+test('packLinter: 一键修复把死词条改为常驻、把缺失变量就地初始化，且可重复套用', () => {
+  const worldbook = makeWorldbook([
+    makeEntry({ id: 'dead', title: '死词条', keywords: [] }),
+    makeEntry({ id: 'favor', title: '好感读取', keywords: ['好感'], content: '当前好感 {{getvar::favor}}' }),
+  ]);
+  const character = makeCharacter({ firstMessage: '你好，{{getvar::favor}}。' });
+  const input = { character, worldbook };
+
+  const deadIssue = lintModPack(input).find((i) => i.targetId === 'dead');
+  assert.equal(deadIssue?.fix?.kind, 'enableAlwaysActive');
+  const deadFixed = applyLintFix(input, deadIssue!);
+  assert.equal(deadFixed.patch.worldbook?.entries[0].alwaysActive, true);
+  assert.match(deadFixed.changes[0] ?? '', /常驻/);
+
+  const favorIssue = lintModPack(input).find(
+    (i) => i.targetType === 'character' && i.message.includes('{{getvar::favor}}')
+  );
+  assert.equal(favorIssue?.fix?.kind, 'initVariable');
+  const favorFixed = applyLintFix(input, favorIssue!);
+  assert.match(favorFixed.patch.character?.firstMessage ?? '', /^\{\{setvar::favor::0\}\}/);
+  // 原对象不被修改
+  assert.equal(character.firstMessage.includes('setvar'), false);
+
+  // 修好之后再体检：这两条问题消失
+  const after = lintModPack({
+    character: favorFixed.patch.character,
+    worldbook: deadFixed.patch.worldbook,
+  });
+  assert.equal(after.some((i) => i.targetId === 'dead'), false);
+  assert.equal(after.some((i) => i.message.includes('{{getvar::favor}}')), false);
+
+  // 幂等：对已修复对象再套同一条修复，返回空补丁
+  const again = applyLintFix(
+    { character: favorFixed.patch.character, worldbook: deadFixed.patch.worldbook },
+    favorIssue!
+  );
+  assert.deepEqual(again.patch, {});
+  assert.deepEqual(again.changes, []);
+});
+
+test('packLinter: 没有修复动作的问题与脏输入不会产出补丁', () => {
+  const worldbook = makeWorldbook([makeEntry({ id: 'empty', title: '空内容', content: '  ' })]);
+  const emptyIssue = lintModPack({ worldbook })[0];
+  assert.equal(emptyIssue.fix, undefined);
+  assert.deepEqual(applyLintFix({ worldbook }, emptyIssue), { patch: {}, changes: [] });
+  // 目标部件缺失时同样安全返回
+  assert.deepEqual(applyLintFix({}, emptyIssue), { patch: {}, changes: [] });
 });
 
 test('packLinter: 干净模组返回空清单', () => {

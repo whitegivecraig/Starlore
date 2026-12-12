@@ -3,7 +3,10 @@ import test from 'node:test';
 import type { PersistedState } from '../src/store/useAppStore.ts';
 import {
   getOpfsVaultInfo,
+  listOpfsMediaHashes,
+  loadOpfsMedia,
   loadOpfsVaultState,
+  saveOpfsMedia,
   saveShardedOpfsVault,
   type OpfsDirectoryLike,
   type OpfsFileLike,
@@ -217,3 +220,38 @@ test('opfsVault: failed data writes keep the previous meta and retry the changed
   assert.equal(afterRetry?.ts, 2000);
   assert.equal(afterRetry?.state.sessions?.[0].title, '失败后重试');
 });
+
+test('opfsVault: media pool writes by hash, indexes snippets, and loads only requested blobs', async () => {
+  const root = new MemoryOpfsDir();
+  const hashA = 'a'.repeat(64);
+  const hashB = 'b'.repeat(64);
+  const hashBad = 'not-a-hash';
+  const mediaA = `data:image/png;base64,${'A'.repeat(40)}`;
+  const mediaB = `data:audio/mpeg;base64,${'B'.repeat(40)}`;
+
+  assert.equal(
+    await saveOpfsMedia({ [hashA]: mediaA, [hashB]: mediaB, [hashBad]: 'oops' }, root),
+    true
+  );
+  assert.deepEqual((await listOpfsMediaHashes(root)).sort(), [hashA, hashB].sort());
+
+  // 重复保存同一份媒体不应该让索引膨胀
+  assert.equal(await saveOpfsMedia({ [hashA]: mediaA }, root), true);
+  assert.equal((await listOpfsMediaHashes(root)).length, 2);
+
+  const loaded = await loadOpfsMedia([hashA, 'c'.repeat(64)], root);
+  assert.deepEqual(loaded, { [hashA]: mediaA });
+  assert.deepEqual(await loadOpfsMedia([], root), {});
+
+  // 写入失败时不推进索引，后续调用会整段重试
+  const mediaDir = root.dirs.get('starlore-vault')!.dirs.get('media')!;
+  const hashC = 'c'.repeat(64);
+  mediaDir.failWrites.add(`${hashC}.media`);
+  assert.equal(await saveOpfsMedia({ [hashC]: mediaA }, root), false);
+  assert.deepEqual((await listOpfsMediaHashes(root)).sort(), [hashA, hashB].sort());
+
+  mediaDir.failWrites.clear();
+  assert.equal(await saveOpfsMedia({ [hashC]: mediaA }, root), true);
+  assert.deepEqual((await loadOpfsMedia([hashC], root))[hashC], mediaA);
+});
+

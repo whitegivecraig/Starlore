@@ -69,6 +69,11 @@ export interface Character {
   stageModel?: StageModelConfig;
   /** 异构多模型导演：为该角色绑定独立的接口配置档 id（缺省走全局当前档位） */
   apiProfileId?: string;
+  /**
+   * 导演 2.0：该角色发言前是否先生成私密内心独白。
+   * 缺省跟随全局「内心独白」开关；true/false 为该角色强制开/关（长剧情里可只让关键角色动脑）。
+   */
+  innerThought?: boolean;
 }
 
 export interface StageModelConfig {
@@ -294,12 +299,14 @@ export interface ChatSession {
 export type LlmProtocol = 'openai' | 'anthropic' | 'gemini';
 
 export type SidecarTaskType =
+  | 'innerThought'
   | 'summary'
   | 'cardRefine'
   | 'characterGen'
   | 'mediaDirector'
   | 'extensionGen'
-  | 'worldEvolve';
+  | 'worldEvolve'
+  | 'replySuggest';
 
 export interface SidecarConfig {
   enabled: boolean;

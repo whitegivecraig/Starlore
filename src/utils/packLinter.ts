@@ -19,12 +19,20 @@ export type LintSeverity = 'error' | 'warn' | 'info';
 /** 问题归属的模组部件；targetId 对应各部件自己的 id */
 export type LintTargetType = 'character' | 'worldbook' | 'regexRule' | 'persona';
 
+/** 体检问题的归属与可自动修复的动作 */
+export type LintFix =
+  | { kind: 'enableAlwaysActive' }
+  | { kind: 'enableRegex' }
+  | { kind: 'initVariable'; key: string; value: string; label: string };
+
 export interface LintIssue {
   severity: LintSeverity;
   targetType: LintTargetType;
   targetId: string;
   message: string;
   suggestion: string;
+  /** 仅「可安全自动修复」的问题带此字段，面板据此显示一键修复按钮 */
+  fix?: LintFix;
 }
 
 export interface LintInput {
@@ -183,8 +191,24 @@ function lintWorldbook(entries: Worldbook['entries']): LintIssue[] {
         targetId: entry.id,
         message: `条目「${entry.title}」是非常驻条目，但没有任何主关键词，永远不会被触发`,
         suggestion: '补充触发关键词，或把条目改为常驻（alwaysActive）',
+        fix: { kind: 'enableAlwaysActive' },
       });
       continue;
+    }
+
+    // 写成 /pattern/flags 却没打开「按正则解释」：运行时只会按字面量匹配，等于白写
+    if (!entry.useRegex) {
+      const wrapped = keywords.filter((kw) => /^\/[\s\S]+\/[dgimsuvy]*$/.test(kw));
+      if (wrapped.length > 0) {
+        issues.push({
+          severity: 'warn',
+          targetType: 'worldbook',
+          targetId: entry.id,
+          message: `条目「${entry.title}」的关键词 ${wrapped[0]} 写成了 /…/ 形式，但「关键词按正则解释」没打开，运行时只会按字面量匹配`,
+          suggestion: '打开该条目的「关键词按正则解释」，或把两边的斜杠去掉改成纯文本',
+          fix: { kind: 'enableRegex' },
+        });
+      }
     }
 
     // 逻辑门配了却没有次要关键词：条件被静默忽略，条目会比作者预期更容易命中
@@ -234,7 +258,20 @@ function lintRegexRules(rules: TextRule[]): LintIssue[] {
 
   for (const rule of rules) {
     if (!rule.enabled || !rule.find.trim()) continue;
-    if (!rule.isRegex) continue;
+    if (!rule.isRegex) {
+      // 写了 /…/flags 却没开正则：运行时会当字面量整串去替换，几乎必然匹配不到
+      if (/^\/[\s\S]+\/[dgimsuvy]*$/.test(rule.find.trim())) {
+        issues.push({
+          severity: 'warn',
+          targetType: 'regexRule',
+          targetId: rule.id,
+          message: `规则「${rule.name}」写成了 /…/ 形式，但「按正则解释」没打开，运行时只会做字面量替换`,
+          suggestion: '打开该规则的「按正则解释」，或去掉两边的斜杠与 flags 改用纯文本',
+          fix: { kind: 'enableRegex' },
+        });
+      }
+      continue;
+    }
 
     if (rule.find.length > MAX_RULE_FIND_CHARS) {
       issues.push({
@@ -297,6 +334,7 @@ function lintVariables(input: LintInput, sources: TextSource[]): LintIssue[] {
       targetId: ref.source.targetId,
       message: `${ref.source.label}引用了 {{getvar::${ref.key}}}，但全文与变量表里都没有对应的 {{setvar::${ref.key}}}，运行时会被替换成空串`,
       suggestion: `补一条 {{setvar::${ref.key}::初始值}}，或改用已经初始化过的变量名`,
+      fix: { kind: 'initVariable', key: ref.key, value: '0', label: ref.source.label },
     });
   }
 
@@ -317,8 +355,190 @@ export function lintModPack(input: LintInput): LintIssue[] {
   return issues;
 }
 
-export interface PromptDryRunInput {
-  /** 玩家这一轮输入的原文 */
+/** 自动修复的结果：只带被改动过的部件，调用方按字段写回 store */
+export interface LintFixResult {
+  patch: {
+    character?: Character;
+    persona?: UserPersona;
+    worldbook?: Worldbook;
+    regexRules?: TextRule[];
+  };
+  /** 给作者看的人话变更清单，用于修复前的预览确认 */
+  changes: string[];
+}
+
+/** 角色卡字段标签 → 字段名（与 collectTextSources 的 label 保持一致） */
+const CHARACTER_FIELD_BY_LABEL: Record<string, keyof Character> = {
+  开场白: 'firstMessage',
+  示例对白: 'exampleDialogue',
+  人设: 'personality',
+  场景: 'scenario',
+  说话风格: 'speakingStyle',
+  人际关系: 'relationships',
+  系统提示: 'systemPrompt',
+  作者注释: 'authorNote',
+  作者备注: 'creatorNotes',
+};
+
+const PERSONA_FIELD_BY_LABEL: Record<string, keyof UserPersona> = {
+  身份设定: 'description',
+  'AI 补充档案': 'aiNotes',
+};
+
+/** 在文本开头补一条 setvar；已经有同名初始化时返回 null 表示无需改动 */
+function injectInitVar(text: string, key: string, value: string): string | null {
+  if (typeof text !== 'string') return null;
+  if (text.includes(`{{setvar::${key}::`)) return null;
+  return `{{setvar::${key}::${value}}}${text}`;
+}
+
+function fixCharacterVar(
+  character: Character,
+  label: string,
+  key: string,
+  value: string
+): Character | null {
+  const greeting = /^备用开场白\s*(\d+)$/.exec(label);
+  if (greeting) {
+    const index = Number(greeting[1]) - 1;
+    const list = character.alternateGreetings ?? [];
+    if (index < 0 || index >= list.length) return null;
+    const next = injectInitVar(list[index], key, value);
+    if (!next) return null;
+    const greetings = list.slice();
+    greetings[index] = next;
+    return { ...character, alternateGreetings: greetings };
+  }
+  const field = CHARACTER_FIELD_BY_LABEL[label];
+  if (!field) return null;
+  const current = character[field];
+  if (typeof current !== 'string') return null;
+  const next = injectInitVar(current, key, value);
+  return next ? ({ ...character, [field]: next } as Character) : null;
+}
+
+function fixPersonaVar(
+  persona: UserPersona,
+  label: string,
+  key: string,
+  value: string
+): UserPersona | null {
+  const field = PERSONA_FIELD_BY_LABEL[label];
+  if (!field) return null;
+  const current = persona[field];
+  if (typeof current !== 'string') return null;
+  const next = injectInitVar(current, key, value);
+  return next ? ({ ...persona, [field]: next } as UserPersona) : null;
+}
+
+/** 世界书：按 label 定位总纲 / 共享记忆 / 具体条目 */
+function fixWorldbookVar(
+  worldbook: Worldbook,
+  label: string,
+  targetId: string,
+  key: string,
+  value: string
+): Worldbook | null {
+  if (label === '世界观总纲') {
+    const next = injectInitVar(worldbook.globalLore, key, value);
+    return next ? { ...worldbook, globalLore: next } : null;
+  }
+  if (label === '共享记忆') {
+    const next = injectInitVar(worldbook.chronicle ?? '', key, value);
+    return next ? { ...worldbook, chronicle: next } : null;
+  }
+  let changed = false;
+  const entries = worldbook.entries.map((entry) => {
+    if (changed || entry.id !== targetId) return entry;
+    const next = injectInitVar(entry.content, key, value);
+    if (!next) return entry;
+    changed = true;
+    return { ...entry, content: next };
+  });
+  return changed ? { ...worldbook, entries } : null;
+}
+
+/**
+ * 一键自动修复：只处理「能安全自动改」的三类问题，
+ * 返回改动过的部件与变更清单；不修改入参，脏输入一律返回空补丁。
+ */
+export function applyLintFix(input: LintInput, issue: LintIssue): LintFixResult {
+  const patch: LintFixResult['patch'] = {};
+  const changes: string[] = [];
+  const fix = issue.fix;
+  if (!fix) return { patch, changes };
+
+  if (fix.kind === 'enableAlwaysActive') {
+    if (!input.worldbook) return { patch, changes };
+    let hit = '';
+    const entries = input.worldbook.entries.map((entry) => {
+      if (entry.id !== issue.targetId || entry.alwaysActive) return entry;
+      hit = entry.title;
+      return { ...entry, alwaysActive: true };
+    });
+    if (hit) {
+      patch.worldbook = { ...input.worldbook, entries };
+      changes.push(`条目「${hit}」改为常驻：不再依赖关键词，必定注入`);
+    }
+    return { patch, changes };
+  }
+
+  if (fix.kind === 'enableRegex') {
+    if (issue.targetType === 'worldbook' && input.worldbook) {
+      let hit = '';
+      const entries = input.worldbook.entries.map((entry) => {
+        if (entry.id !== issue.targetId || entry.useRegex) return entry;
+        hit = entry.title;
+        return { ...entry, useRegex: true };
+      });
+      if (hit) {
+        patch.worldbook = { ...input.worldbook, entries };
+        changes.push(`条目「${hit}」打开「关键词按正则解释」，/…/ 写法开始生效`);
+      }
+    }
+    if (issue.targetType === 'regexRule' && input.regexRules) {
+      let hit = '';
+      const rules = input.regexRules.map((rule) => {
+        if (rule.id !== issue.targetId || rule.isRegex) return rule;
+        hit = rule.name;
+        return { ...rule, isRegex: true };
+      });
+      if (hit) {
+        patch.regexRules = rules;
+        changes.push(`规则「${hit}」改为按正则解释，/…/ 写法开始生效`);
+      }
+    }
+    return { patch, changes };
+  }
+
+  const { key, value, label } = fix;
+  if (issue.targetType === 'character' && input.character) {
+    const next = fixCharacterVar(input.character, label, key, value);
+    if (next) {
+      patch.character = next;
+      changes.push(`在角色卡「${label}」开头补 {{setvar::${key}::${value}}}，读取不再得到空串`);
+    }
+    return { patch, changes };
+  }
+  if (issue.targetType === 'persona' && input.persona) {
+    const next = fixPersonaVar(input.persona, label, key, value);
+    if (next) {
+      patch.persona = next;
+      changes.push(`在面具「${label}」开头补 {{setvar::${key}::${value}}}，读取不再得到空串`);
+    }
+    return { patch, changes };
+  }
+  if (issue.targetType === 'worldbook' && input.worldbook) {
+    const next = fixWorldbookVar(input.worldbook, label, issue.targetId, key, value);
+    if (next) {
+      patch.worldbook = next;
+      changes.push(`在「${label}」开头补 {{setvar::${key}::${value}}}，读取不再得到空串`);
+    }
+  }
+  return { patch, changes };
+}
+
+export interface PromptDryRunInput {  /** 玩家这一轮输入的原文 */
   input: string;
   character?: Character;
   worldbook?: Worldbook;

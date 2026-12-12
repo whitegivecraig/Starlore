@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>星语剧场 Starlore — 竞品定位一页纸</title>
+<style>
+  :root{
+    --paper:#FBFAF7;
+    --card:#FFFFFF;
+    --ink:#15182C;
+    --ink-soft:#4B4F68;
+    --ink-faint:#8C8FA3;
+    --line:#E4E1D9;
+    --brand:#2B2F55;
+    --brand-2:#C8873A;
+    --st:#7B5AA6;
+    --tt:#2E8C7F;
+    --tint:#F3F1EA;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;padding:0;background:#EDEBE4;color:var(--ink);
+    font-family:"PingFang SC","Microsoft YaHei","Hiragino Sans GB","Noto Sans SC",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;}
+  .page{
+    width:860px;margin:24px auto;background:var(--paper);
+    padding:40px 46px 28px;position:relative;
+    box-shadow:0 10px 30px rgba(21,24,44,.10);
+  }
+  /* ---------- header ---------- */
+  .kicker{
+    display:flex;justify-content:space-between;align-items:center;
+    font-size:11px;letter-spacing:.14em;color:var(--ink-faint);
+    text-transform:uppercase;border-bottom:1px solid var(--line);padding-bottom:10px;
+  }
+  .kicker strong{color:var(--brand-2);letter-spacing:.10em;font-weight:600;}
+  .head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin:18px 0 6px;}
+  h1{
+    font-size:30px;line-height:1.2;margin:0;letter-spacing:-.5px;font-weight:700;color:var(--brand);
+  }
+  h1 span{font-weight:400;color:var(--ink-faint);font-size:18px;margin-left:8px;letter-spacing:0;}
+  .badges{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;}
+  .badge{
+    font-size:10.5px;padding:4px 8px;border-radius:999px;border:1px solid var(--line);
+    background:#fff;color:var(--ink-soft);white-space:nowrap;
+  }
+  .badge.solid{background:var(--brand);border-color:var(--brand);color:#fff;}
+  .lead{
+    font-size:13.5px;line-height:1.75;color:var(--ink-soft);margin:10px 0 0;max-width:700px;
+  }
+  .lead b{color:var(--ink);font-weight:600;}
+  .rule{height:3px;background:linear-gradient(90deg,var(--brand) 0%,var(--brand-2) 42%,transparent 100%);border-radius:2px;margin:18px 0 0;}
+
+  /* ---------- section head ---------- */
+  .sec-head{display:flex;align-items:baseline;gap:10px;margin:22px 0 10px;}
+  .sec-head h2{font-size:13px;margin:0;letter-spacing:.06em;color:var(--brand);font-weight:700;}
+  .sec-head .hint{font-size:11px;color:var(--ink-faint);}
+
+  /* ---------- map ---------- */
+  .map-wrap{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px 10px 4px;}
+  svg{display:block;width:100%;height:auto;}
+
+  /* ---------- cards ---------- */
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:14px;}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:13px 14px 12px;position:relative;}
+  .card::before{content:"";position:absolute;left:0;right:0;top:0;height:3px;border-radius:12px 12px 0 0;}
+  .card.us::before{background:linear-gradient(90deg,var(--brand),var(--brand-2));}
+  .card.tt::before{background:var(--tt);}
+  .card.st::before{background:var(--st);}
+  .card h3{margin:2px 0 2px;font-size:13.5px;font-weight:700;color:var(--ink);}
+  .card .tag{font-size:10px;letter-spacing:.08em;color:var(--ink-faint);display:block;margin-bottom:8px;}
+  .card ul{margin:0;padding:0;list-style:none;}
+  .card li{font-size:11.2px;line-height:1.62;color:var(--ink-soft);padding-left:12px;position:relative;margin-bottom:5px;}
+  .card li::before{content:"";position:absolute;left:0;top:6px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.35;}
+  .card li.edge{color:#8A6A4A;}
+  .card li b{color:var(--ink);font-weight:600;}
+
+  /* ---------- diffs ---------- */
+  .diffs{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:12px;}
+  .diff{background:var(--tint);border-radius:10px;padding:11px 12px;border:1px solid #EAE6DB;}
+  .diff .n{font-size:10px;color:var(--brand-2);font-weight:700;letter-spacing:.1em;}
+  .diff h4{font-size:12px;margin:4px 0 4px;color:var(--brand);}
+  .diff p{margin:0;font-size:10.6px;line-height:1.6;color:var(--ink-soft);}
+
+  .honesty{
+    margin-top:12px;font-size:11px;line-height:1.7;color:var(--ink-soft);
+    border-left:2px solid var(--brand-2);padding:2px 0 2px 10px;
+  }
+  .honesty b{color:var(--ink);}
+
+  footer{
+    margin-top:16px;padding-top:10px;border-top:1px solid var(--line);
+    display:flex;justify-content:space-between;gap:16px;
+    font-size:9.6px;line-height:1.6;color:var(--ink-faint);
+  }
+  footer .src{max-width:620px;}
+  footer .url{color:var(--brand);font-weight:600;white-space:nowrap;}
+
+  @media print{
+    @page{size:A4 portrait;margin:0;}
+    html,body{background:#fff;}
+    .page{
+      width:210mm;height:297mm;margin:0;padding:0;overflow:hidden;position:relative;
+      box-shadow:none;background:var(--paper);
+    }
+    .sheet{
+      position:absolute;left:50%;top:50%;width:860px;padding:34px 40px 22px;
+      transform:translate(-50%,-50%) scale(.88);transform-origin:center center;
+    }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+<div class="sheet">
+
+  <div class="kicker">
+    <span>竞品定位说明 · Competitor Positioning</span>
+    <strong>2026 年 12 月 / v0.3.12</strong>
+  </div>
+
+  <div class="head">
+    <h1>星语剧场<span>Starlore</span></h1>
+    <div class="badges">
+      <span class="badge solid">本地优先</span>
+      <span class="badge">Web</span>
+      <span class="badge">Windows</span>
+      <span class="badge">Android</span>
+      <span class="badge">MIT</span>
+    </div>
+  </div>
+
+  <p class="lead">
+    长线叙事里最耗人的三件事——<b>记忆、世界书、关系演化</b>——在这里是产品的默认行为，而不是一份待配置清单。
+    所有角色卡、世界书与存档留在本机，换设备用加密短码接着演。
+  </p>
+
+  <div class="rule"></div>
+
+  <div class="sec-head">
+    <h2>竞品定位图</h2>
+    <span class="hint">横轴＝交付形态，纵轴＝叙事自动化的来源；气泡大小≈社区规模。星语在该坐标系下唯一位于右上象限</span>
+  </div>
+
+  <div class="map-wrap">
+    <svg viewBox="0 0 900 348" role="img" aria-label="星语剧场、TavernAI 2 与 SillyTavern 的二维定位比较">
+      <defs>
+        <linearGradient id="usFill" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#2B2F55"/>
+          <stop offset="100%" stop-color="#C8873A"/>
+        </linearGradient>
+        <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M0,0 L10,5 L0,10 z" fill="#B9B5A8"/>
+        </marker>
+      </defs>
+
+      <!-- quadrant tints -->
+      <rect x="92" y="26" width="388" height="146" fill="#F7F5EE"/>
+      <rect x="480" y="26" width="388" height="146" fill="#FBF4E8"/>
+      <rect x="92" y="172" width="388" height="146" fill="#F7F7F7"/>
+      <rect x="480" y="172" width="388" height="146" fill="#F7F5EE"/>
+
+      <!-- quadrant labels -->
+      <text x="106" y="46" font-size="10.5" fill="#A8A493" letter-spacing="1">自建 · 重编排</text>
+      <text x="862" y="46" font-size="10.5" fill="#B08A55" letter-spacing="1" text-anchor="end">成品 · 内建自动化</text>
+      <text x="106" y="308" font-size="10.5" fill="#A8A493" letter-spacing="1">自建 · 轻前端</text>
+      <text x="862" y="308" font-size="10.5" fill="#A8A493" letter-spacing="1" text-anchor="end">成品 · 手动驱动</text>
+
+      <!-- dividers -->
+      <line x1="480" y1="26" x2="480" y2="318" stroke="#E6E2D6" stroke-width="1" stroke-dasharray="4 5"/>
+      <line x1="92" y1="172" x2="868" y2="172" stroke="#E6E2D6" stroke-width="1" stroke-dasharray="4 5"/>
+
+      <!-- axes -->
+      <line x1="92" y1="318" x2="868" y2="318" stroke="#C9C5B7" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <line x1="92" y1="318" x2="92" y2="30" stroke="#C9C5B7" stroke-width="1.2" marker-end="url(#arrow)"/>
+      <text x="874" y="338" font-size="10" fill="#8C8FA3" text-anchor="end">三端成品</text>
+      <text x="96" y="338" font-size="10" fill="#8C8FA3">纯桌面自建</text>
+      <text x="78" y="200" font-size="10" fill="#8C8FA3" text-anchor="middle" transform="rotate(-90 78 200)">叙事自动化：用户自建 → 产品内建</text>
+
+      <!-- SillyTavern bubble -->
+      <circle cx="268" cy="244" r="28" fill="#7B5AA6" fill-opacity=".13" stroke="#7B5AA6" stroke-opacity=".45"/>
+      <circle cx="268" cy="244" r="4" fill="#7B5AA6"/>
+      <text x="268" y="292" font-size="12" fill="#4A3A66" text-anchor="middle" font-weight="600">SillyTavern</text>
+      <text x="268" y="304" font-size="9.5" fill="#8C8FA3" text-anchor="middle">33.5k★ · 数百扩展</text>
+
+      <!-- TavernAI bubble -->
+      <circle cx="352" cy="212" r="14" fill="#2E8C7F" fill-opacity=".16" stroke="#2E8C7F" stroke-opacity=".5"/>
+      <circle cx="352" cy="212" r="3.6" fill="#2E8C7F"/>
+      <text x="372" y="208" font-size="12" fill="#1F6359" font-weight="600">TavernAI 2</text>
+      <text x="372" y="222" font-size="9.5" fill="#8C8FA3">129★ · v2.5.3</text>
+
+      <!-- Starlore bubble -->
+      <circle cx="700" cy="112" r="24" fill="#2B2F55" fill-opacity=".08"/>
+      <circle cx="700" cy="112" r="24" fill="none" stroke="#2B2F55" stroke-width="1.6" stroke-opacity=".75"/>
+      <circle cx="700" cy="112" r="4.4" fill="#C8873A"/>
+      <text x="700" y="62" font-size="13" fill="#2B2F55" text-anchor="middle" font-weight="700">星语剧场 Starlore</text>
+      <text x="700" y="152" font-size="9.5" fill="#8C8FA3" text-anchor="middle">APK / exe / Web · v0.3.12</text>
+    </svg>
+  </div>
+
+  <div class="sec-head">
+    <h2>三方速览</h2>
+    <span class="hint">强项如实标注，边界不隐藏</span>
+  </div>
+
+  <div class="cards">
+    <div class="card us">
+      <h3>星语剧场</h3>
+      <span class="tag">本产品 · 多角色互动剧场</span>
+      <ul>
+        <li><b>三端同源</b>：Web 静态包、Windows 安装版与绿色单文件、Android APK</li>
+        <li><b>内建长线叙事</b>：五段式摘要、中文 BM25 记忆、好感与关系演化、新设定自动入世界书</li>
+        <li><b>世界书工程</b>：80 万字导入、无损瘦身另存、AI 分批提炼、旁路模型跑杂活</li>
+        <li><b>数据自持</b>：ChaCha20 加密短码 + 同 Wi-Fi 局域网同步</li>
+      </ul>
+    </div>
+
+    <div class="card tt">
+      <h3>TavernAI 2</h3>
+      <span class="tag">可编程的提示词系统与游戏引擎</span>
+      <ul>
+        <li><b>强项</b>：提示词按文件夹、激活规则、结构节点编排，可查看最终 prompt 与原始请求</li>
+        <li><b>强项</b>：内置 GGUF 推理（CPU / CUDA / Vulkan）、AI 游戏引擎、多模态文件直塞</li>
+        <li class="edge"><b>边界</b>：仅 Windows / Linux 便携包，手机只能浏览器连电脑或 VPS</li>
+        <li class="edge"><b>边界</b>：记忆与世界书工程需自行搭建；2.x 无许可证文件，10 月底后未更新</li>
+      </ul>
+    </div>
+
+    <div class="card st">
+      <h3>SillyTavern</h3>
+      <span class="tag">生态最大的事实标准前端</span>
+      <ul>
+        <li><b>强项</b>：300+ 贡献者、数百扩展、STscript、社区预设与正则的事实标准</li>
+        <li><b>强项</b>：V1 / V2 / V3 角色卡与世界书规范的源头，兼容面最广</li>
+        <li class="edge"><b>边界</b>：需自建并维护本地 Node 服务；手机依赖 Termux 或连电脑</li>
+        <li class="edge"><b>边界</b>：长记忆、摘要、关系追踪靠扩展自行配置</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec-head">
+    <h2>四个差异点</h2>
+    <span class="hint">按用户可感知的顺序排列</span>
+  </div>
+
+  <div class="diffs">
+    <div class="diff">
+      <div class="n">01</div>
+      <h4>手机是原生端</h4>
+      <p>有独立 APK；TavernAI 2 只有桌面便携包，手机只能靠浏览器连电脑或 VPS。</p>
+    </div>
+    <div class="diff">
+      <div class="n">02</div>
+      <h4>长线不崩是默认值</h4>
+      <p>摘要、关系、入书、预算四件事内建；两家都要用户自己搭管线或装扩展。</p>
+    </div>
+    <div class="diff">
+      <div class="n">03</div>
+      <h4>中文与超大世界书</h4>
+      <p>CJK 分词检索、80 万字导入与瘦身另存，TavernAI 2 与 SillyTavern 无对应链路。</p>
+    </div>
+    <div class="diff">
+      <div class="n">04</div>
+      <h4>许可清晰、可持续</h4>
+      <p>MIT、45 项测试、E2E 与三端发布流水线；TavernAI 2 无 license 且已停更。</p>
+    </div>
+  </div>
+
+  <p class="honesty">
+    <b>我们不争的地方：</b>提示词颗粒度不如 TavernAI 2 可编程，扩展数量远不及 SillyTavern。
+    这两块交给生态——我们负责让第一次打开就有戏、第 200 轮还不崩、换设备能接着演。
+  </p>
+
+  <footer>
+    <div class="src">
+      竞品信息取自 GitHub 公开数据，截至 2026-12-11：TavernAI 2 v2.5.3（129★ / 15 fork / 无 license / 最后提交 2026-10-30）；SillyTavern 33.5k★、AGPL-3.0、300+ 贡献者。定位坐标为定性判断，非量化评分。
+    </div>
+    <div class="url">github.com/whitegivecraig/textai</div>
+  </footer>
+
+</div>
+</div>
+</body>
+</html>

@@ -52,6 +52,8 @@ class BgmController {
   private oscs: OscillatorNode[] = [];
   private playing = false;
   private currentUrl = '';
+  /** 是否因切后台被主动挂起（回前台只恢复这种情况） */
+  private suspended = false;
   /** 进行中的淡入淡出定时器取消函数，stop 时统一清理，避免回调继续操作已换掉的音层 */
   private timers = new Set<() => void>();
 
@@ -62,6 +64,7 @@ class BgmController {
   start(url?: string): void {
     const cleanUrl = (url || '').trim();
     if (this.playing && this.currentUrl === cleanUrl) return;
+    this.suspended = false;
     this.stopLayers(0);
     this.currentUrl = cleanUrl;
     this.playing = true;
@@ -82,6 +85,7 @@ class BgmController {
     }
     this.currentUrl = cleanUrl;
     this.playing = true;
+    this.suspended = false;
     this.stopLayers(fadeMs);
     this.spinUp(cleanUrl, fadeMs);
   }
@@ -94,8 +98,40 @@ class BgmController {
   stop(): void {
     this.playing = false;
     this.currentUrl = '';
+    this.suspended = false;
     this.clearTimers();
     this.stopLayers(0);
+  }
+
+  /**
+   * 切到后台时挂起：暂停 <audio> 并 suspend AudioContext，
+   * 避免 Android WebView 在后台被系统抢占音频焦点时抛 AbortError。
+   */
+  suspend(): void {
+    if (!this.playing || this.suspended) return;
+    this.suspended = true;
+    if (this.audio) {
+      try {
+        this.audio.pause();
+      } catch {
+        /* ignore */
+      }
+    }
+    void this.ctx?.suspend().catch(() => {});
+  }
+
+  /** 回到前台续播；播放被拒绝（自动播放策略）时静默忽略，不打断用户 */
+  resume(): void {
+    if (!this.playing || !this.suspended) return;
+    this.suspended = false;
+    if (this.audio) {
+      try {
+        void this.audio.play().catch(() => {});
+      } catch {
+        /* ignore */
+      }
+    }
+    void this.ctx?.resume().catch(() => {});
   }
 
   /** 摘掉当前音层；fadeMs>0 时让它淡出后再释放，否则立即释放 */
@@ -467,6 +503,8 @@ class AmbientController {
   private lfoGain: GainNode | null = null;
   private playing = false;
   private kind: AmbientKind | null = null;
+  /** 是否因切后台被挂起：回前台只恢复这种情况，不复活用户手动关掉的声景 */
+  private suspended = false;
   private volume = resolveAmbientGain(
     DEFAULT_AMBIENT_PREFS.kindVolume,
     DEFAULT_AMBIENT_PREFS.masterVolume
@@ -496,6 +534,7 @@ class AmbientController {
     this.teardown(0);
     this.kind = kind;
     this.playing = true;
+    this.suspended = false;
 
     const AudioCtx = getAudioContextCtor();
     if (!AudioCtx) return;
@@ -557,12 +596,34 @@ class AmbientController {
   stop(fadeMs = 0): void {
     const wasPlaying = this.playing;
     this.playing = false;
+    this.suspended = false;
     this.kind = null;
     if (!wasPlaying) {
       this.teardown(0);
       return;
     }
     this.teardown(normalizeFadeMs(fadeMs, 0));
+  }
+
+  /** 切后台挂起 AudioContext，避免后台音频焦点被系统回收后 resume 报错 */
+  suspend(): void {
+    if (!this.playing || this.suspended) return;
+    this.suspended = true;
+    void this.ctx?.suspend().catch(() => {});
+  }
+
+  /** 回前台续播；AudioContext 已被回收时按原音色重建一层 */
+  resume(): void {
+    if (!this.playing || !this.suspended) return;
+    this.suspended = false;
+    if (this.ctx) {
+      void this.ctx.resume().catch(() => {});
+      return;
+    }
+    // 上下文已丢失：允许 play() 重建音层（同音色会走「已在播」的早返回，这里先落回未播状态）
+    const kind = this.kind;
+    this.playing = false;
+    if (kind) this.play(kind, { volume: this.volume });
   }
 
   private applyVolume(): void {

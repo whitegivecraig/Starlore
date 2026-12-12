@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Play, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Play, ShieldAlert, Wand2 } from 'lucide-react';
 import type { Character, UserPersona, Worldbook } from '../../types/index.ts';
 import type { TextRule } from '../../utils/regexRules.ts';
 import {
+  applyLintFix,
   lintModPack,
   simulatePromptDryRun,
+  type LintFixResult,
   type LintIssue,
   type LintSeverity,
 } from '../../utils/packLinter.ts';
@@ -16,6 +18,8 @@ interface PackLinterPanelProps {
   regexRules: TextRule[];
   persona?: UserPersona;
   variables?: Record<string, string | number>;
+  /** 写回修复结果：按字段落到角色卡 / 面具 / 世界书 / 正文规则 */
+  onApplyFix?: (patch: LintFixResult['patch']) => void;
 }
 
 const SEVERITY_TONE: Record<LintSeverity, Tone> = {
@@ -36,21 +40,23 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
   regexRules,
   persona,
   variables,
+  onApplyFix,
 }) => {
   const [dryInput, setDryInput] = useState('');
   const [drySeed, setDrySeed] = useState('dry-run');
+  /** 待确认的自动修复：先摊开差异，点确认才写回 */
+  const [pendingFix, setPendingFix] = useState<{
+    title: string;
+    result: LintFixResult;
+  } | null>(null);
+  const [fixNotice, setFixNotice] = useState<string | null>(null);
 
-  const issues: LintIssue[] = useMemo(
-    () =>
-      lintModPack({
-        character,
-        worldbook,
-        regexRules,
-        persona,
-        variables,
-      }),
+  const lintInput = useMemo(
+    () => ({ character, worldbook, regexRules, persona, variables }),
     [character, worldbook, regexRules, persona, variables]
   );
+
+  const issues: LintIssue[] = useMemo(() => lintModPack(lintInput), [lintInput]);
 
   const dryResult = useMemo(() => {
     const trimmed = dryInput.trim();
@@ -66,7 +72,8 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
   }, [dryInput, character, worldbook, regexRules, variables, drySeed]);
 
   return (
-    <div className="flex h-[52dvh] min-h-[260px] flex-1 flex-col gap-3 overflow-y-auto pr-1">
+    // 不再写死 52dvh：跟随弹窗剩余高度，软键盘弹出时整体收缩而不是把输入区顶出屏幕
+    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
       {/* 静态体检区块 */}
       <section className="space-y-2 rounded-xl border border-line bg-raised/60 p-3">
         <div className="flex items-center justify-between gap-2">
@@ -97,10 +104,68 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
                   <Badge tone={SEVERITY_TONE[issue.severity]}>{SEVERITY_LABEL[issue.severity]}</Badge>
                   <span className="font-medium text-fg">{issue.message}</span>
                 </div>
-                <p className="mt-1 text-fg-subtle">{issue.suggestion}</p>
+                <div className="mt-1 flex items-start gap-2">
+                  <p className="min-w-0 flex-1 text-fg-subtle">{issue.suggestion}</p>
+                  {issue.fix && onApplyFix && (
+                    <Button
+                      size="xs"
+                      variant="ghost"
+                      icon={<Wand2 className="h-3 w-3" />}
+                      onClick={() => {
+                        setFixNotice(null);
+                        setPendingFix({
+                          title: issue.message,
+                          result: applyLintFix(lintInput, issue),
+                        });
+                      }}
+                    >
+                      一键修复
+                    </Button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
+        )}
+
+        {/* 修复预览：确认前不写任何存档 */}
+        {pendingFix && (
+          <div className="space-y-1.5 rounded-lg border border-accent-line bg-accent/10 px-2.5 py-2 text-[11px]">
+            <div className="font-medium text-fg">修复预览</div>
+            <p className="text-fg-muted">{pendingFix.title}</p>
+            {pendingFix.result.changes.length === 0 ? (
+              <p className="text-fg-subtle">这条问题已经不需要再改（可能此前已手动修复）。</p>
+            ) : (
+              <ul className="list-disc space-y-0.5 pl-4 text-fg-muted">
+                {pendingFix.result.changes.map((change) => (
+                  <li key={change}>{change}</li>
+                ))}
+              </ul>
+            )}
+            <div className="flex items-center justify-end gap-1.5">
+              <Button size="xs" variant="ghost" onClick={() => setPendingFix(null)}>
+                取消
+              </Button>
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={pendingFix.result.changes.length === 0}
+                onClick={() => {
+                  onApplyFix?.(pendingFix.result.patch);
+                  setFixNotice(`已写入 ${pendingFix.result.changes.length} 项修复，可重新体检确认。`);
+                  setPendingFix(null);
+                }}
+              >
+                确认写入
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {fixNotice && (
+          <Alert tone="success" icon={false}>
+            {fixNotice}
+          </Alert>
         )}
       </section>
 
@@ -120,13 +185,16 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
             onChange={(e) => setDryInput(e.target.value)}
             placeholder="输入一句模拟台词，预览世界书命中与正则清洗效果…"
             aria-label="模拟玩家输入"
+            enterKeyHint="done"
+            className="h-10 sm:h-9"
           />
           <Button
-            size="sm"
+            size="md"
             variant="secondary"
             onClick={() => setDrySeed(`dry-${Date.now()}`)}
             disabled={!dryInput.trim()}
             title="换一个随机种子，复测带概率的世界书条目"
+            className="h-10 w-full shrink-0 sm:h-9 sm:w-auto"
           >
             换种子重测
           </Button>

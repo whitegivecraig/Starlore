@@ -3,6 +3,7 @@ import { MessageSquare, Sparkles, Volume2, X } from 'lucide-react';
 import type { Character, ChatMessage } from '../types/index.ts';
 import type { EmotionTag } from '../utils/emotionSprite.ts';
 import { mapEmotionToStageParams } from '../utils/stageBridge.ts';
+import { MAX_ON_STAGE, resolveStageSlotMaxWidth } from '../utils/vnStageLayout.ts';
 import { Badge, Button, IconButton, type Tone } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
 
@@ -14,9 +15,6 @@ const EMOTION_TONE: Record<EmotionTag, Tone> = {
   shy: 'art',
   surprised: 'warn',
 };
-
-/** 同屏最多展示的在场角色数：再多就挤成一排豆子，视觉小说只留主位 */
-const MAX_ON_STAGE = 3;
 
 interface StageVnViewProps {
   /** 当前在场角色（按剧情顺序），最多取前 3 位同屏 */
@@ -60,6 +58,7 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
   onSwitchToChat,
 }) => {
   const shown = useMemo(() => presentCharacters.slice(0, MAX_ON_STAGE), [presentCharacters]);
+  const slotMaxWidth = resolveStageSlotMaxWidth(shown.length);
   const activeCharacter = useMemo(
     () => shown.find((c) => c.id === activeSpeakerId),
     [shown, activeSpeakerId]
@@ -104,7 +103,10 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/25 to-black/10" />
       </div>
 
-      <header className="relative z-10 flex items-center justify-between gap-2 px-3 pt-3 sm:px-6 sm:pt-4">
+      <header
+        className="relative z-10 flex items-center justify-between gap-2 px-3 pt-3 sm:px-6 sm:pt-4"
+        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+      >
         <div className="flex min-w-0 items-center gap-2">
           <Badge tone="art">视觉小说</Badge>
           <span className="truncate text-[11px] text-fg-muted">
@@ -128,7 +130,8 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
         </div>
       </header>
 
-      <div className="relative z-10 flex min-h-0 flex-1 items-end justify-center gap-2 px-3 pb-2 sm:gap-10 sm:px-8">
+      {/* 立绘区只占剩余高度：窄屏 3 人时自动变窄，对话框永远不会盖住脸和名牌 */}
+      <div className="relative z-10 flex min-h-0 flex-1 items-end justify-center gap-1 px-3 pb-1 sm:gap-10 sm:px-8 sm:pb-2">
         {shown.length === 0 ? (
           <div className="mb-10 flex flex-col items-center gap-2 text-center text-xs text-fg-muted">
             <Sparkles className="h-5 w-5 text-fg-subtle" />
@@ -143,33 +146,34 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
               <div
                 key={character.id}
                 className={cn(
-                  'relative flex flex-col items-center transition-all duration-500 ease-out',
+                  'relative flex h-full min-h-0 flex-1 basis-0 flex-col items-center justify-end transition-all duration-500 ease-out',
                   isActive
                     ? 'translate-y-0 scale-105 opacity-100'
-                    : 'translate-y-3 scale-95 opacity-55'
+                    : 'scale-95 translate-y-3 opacity-55'
                 )}
+                style={{ maxWidth: slotMaxWidth }}
               >
                 {isActive && (
-                  <div className="pointer-events-none absolute bottom-8 h-36 w-36 rounded-full bg-art/25 blur-3xl" />
+                  <div className="pointer-events-none absolute bottom-8 h-32 w-32 rounded-full bg-art/25 blur-3xl sm:h-36 sm:w-36" />
                 )}
-                <div className="relative flex items-end justify-center">
+                <div className="relative flex min-h-0 w-full flex-1 items-end justify-center">
                   {isImageAsset(portrait) ? (
                     <img
                       src={portrait}
                       alt={character.name}
                       draggable={false}
                       referrerPolicy="no-referrer"
-                      className="h-[38vh] max-h-[380px] w-auto max-w-[26vw] object-contain object-bottom drop-shadow-2xl sm:h-[50vh]"
+                      className="max-h-[calc(100%-1.75rem)] w-auto max-w-full object-contain object-bottom drop-shadow-2xl sm:max-h-[50vh]"
                     />
                   ) : (
-                    <span className="block select-none text-[clamp(3.5rem,13vw,8.5rem)] leading-none drop-shadow-2xl">
+                    <span className="block max-w-full select-none text-[clamp(2.5rem,11vw,8.5rem)] leading-none drop-shadow-2xl">
                       {portrait}
                     </span>
                   )}
                 </div>
                 <div
                   className={cn(
-                    'mt-2 flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]',
+                    'mt-1.5 flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:mt-2 sm:text-[11px]',
                     isActive
                       ? 'border-art-line bg-art-soft font-medium text-art-fg'
                       : 'border-line/60 bg-overlay/70 text-fg-muted'
@@ -184,8 +188,11 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
         )}
       </div>
 
-      <div className="relative z-10 mx-auto w-full max-w-4xl px-3 pb-3 sm:px-6 sm:pb-5">
-        <div className="rounded-2xl border border-line/60 bg-overlay/90 p-3.5 shadow-2xl backdrop-blur-md sm:p-5">
+      <div
+        className="relative z-10 mx-auto w-full max-w-4xl px-3 sm:px-6 sm:pb-5"
+        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+      >
+        <div className="rounded-2xl border border-line/60 bg-overlay/90 p-3 shadow-2xl backdrop-blur-md sm:p-5">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <span className="truncate text-sm font-medium text-fg">{speakerName}</span>
@@ -194,14 +201,15 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
                 <span className="text-[11px] text-fg-subtle">发言中</span>
               )}
             </div>
-            <span className="text-[11px] text-fg-subtle">
+            {/* Esc 是桌面操作，手机端不提示；底部重复入口也只在桌面保留 */}
+            <span className="hidden text-[11px] text-fg-subtle sm:inline">
               Esc 或点击右上角可回到对话模式
             </span>
           </div>
-          <p className="max-h-40 overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-fg/95">
+          <p className="max-h-[22dvh] overflow-y-auto whitespace-pre-wrap text-sm leading-relaxed text-fg/95 sm:max-h-40">
             {dialogue || '（等待角色开口…）'}
           </p>
-          <div className="mt-2 flex justify-end">
+          <div className="mt-2 hidden justify-end sm:flex">
             <button
               type="button"
               onClick={onSwitchToChat}

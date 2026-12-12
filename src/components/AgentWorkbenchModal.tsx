@@ -12,6 +12,7 @@ import {
 import { useAppStore } from '../store/useAppStore.ts';
 import { Alert, Badge, Button, IconButton, Input, Modal } from './ui/index.ts';
 import { PackLinterPanel } from './workbench/PackLinterPanel.tsx';
+import { ScenePresetPicker } from './settings/ScenePresetPicker.tsx';
 import {
   applyActions,
   captureSnapshot,
@@ -457,7 +458,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         <button
           type="button"
           onClick={() => setWorkbenchTab('chat')}
-          className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+          className={`min-h-9 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 ${
             workbenchTab === 'chat'
               ? 'bg-accent/15 text-accent'
               : 'text-fg-muted hover:bg-raised hover:text-fg'
@@ -468,7 +469,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         <button
           type="button"
           onClick={() => setWorkbenchTab('linter')}
-          className={`cursor-pointer rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+          className={`min-h-9 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 ${
             workbenchTab === 'linter'
               ? 'bg-accent/15 text-accent'
               : 'text-fg-muted hover:bg-raised hover:text-fg'
@@ -477,6 +478,18 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           模组体检 & 试跑
         </button>
       </div>
+
+      {/* 场景与硬件一键预设：折叠起来，不抢对话主区 */}
+      {workbenchTab === 'chat' && (
+        <details className="shrink-0 rounded-xl border border-line bg-raised/60">
+          <summary className="cursor-pointer list-none px-2.5 py-2 text-[11px] font-medium text-fg-muted hover:text-fg">
+            场景 / 硬件一键预设（采样 · 超时 · 旁路）
+          </summary>
+          <div className="border-t border-line/60 p-2">
+            <ScenePresetPicker compact />
+          </div>
+        </details>
+      )}
 
       {workbenchTab === 'linter' ? (
         <PackLinterPanel
@@ -487,6 +500,12 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           regexRules={textRules}
           persona={personas.find((p) => p.id === activeSession?.personaId)}
           variables={activeSession?.variables}
+          onApplyFix={(patch) => {
+            if (patch.character) upsertCharacter(patch.character);
+            if (patch.persona) upsertPersona(patch.persona);
+            if (patch.worldbook) upsertWorldbook(patch.worldbook);
+            if (patch.regexRules) setTextRules(patch.regexRules);
+          }}
         />
       ) : (
         <>
@@ -498,17 +517,17 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
             type="button"
             disabled={loading}
             onClick={() => void submit(p)}
-            className="cursor-pointer rounded-full border border-line bg-raised px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-accent disabled:opacity-45"
+            className="min-h-8 cursor-pointer rounded-full border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-accent disabled:opacity-45"
           >
             {p}
           </button>
         ))}
       </div>
 
-      {/* 对话区：固定弹性高度，避免空态 / 加载中 / 输出时弹窗忽高忽低或出现多余滚动条 */}
+      {/* 对话区：弹性高度，键盘弹出时让位给输入框；避免空态 / 加载中 / 输出时弹窗忽高忽低 */}
       <div
         ref={scrollRef}
-        className="h-[44dvh] min-h-[220px] max-h-[520px] flex-1 space-y-3 overflow-y-auto overflow-x-hidden pr-1"
+        className="min-h-[96px] max-h-[520px] flex-1 space-y-3 overflow-y-auto overflow-x-hidden pr-1"
       >
         {turns.length === 0 && (
           <div className="rounded-xl border border-dashed border-line px-4 py-6 text-center">
@@ -744,6 +763,8 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           placeholder="一句话说要改什么，或问手册…"
           disabled={loading}
           aria-label="向 AI 管家提要求"
+          enterKeyHint="send"
+          className="h-10"
         />
         <Button
           type="submit"

@@ -8,7 +8,6 @@ import {
 import {
   formatApiError,
   isLocalBaseUrl,
-  requestChatCompletion,
   resolveLocalModel,
   streamChatCompletion,
   streamDemoReply,
@@ -26,6 +25,7 @@ import {
   buildInnerThoughtPrompt,
   parseInnerThought,
   resolveCharacterApiConfig,
+  resolveInnerThoughtEnabled,
 } from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
@@ -465,18 +465,19 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     }
 
     // 导演 2.0 第一段：发言前先让角色悄悄说明动机，只作为本次生成的隐藏上下文，不落库到别处。
-    // 失败、超时或被中止都直接跳过——独白只是锦上添花，不能拖累正文。
+    // 优先走旁路小模型，且失败即跳过：独白只是锦上添花，绝不能变成主模型多等一轮的账单。
     let innerThought = '';
     if (
-      apiConfig.innerThought === true &&
+      resolveInnerThoughtEnabled(targetCharObj, apiConfig.innerThought === true) &&
       !demoMode &&
       !opts?.prefix &&
       targetCharObj &&
       !controller.signal.aborted
     ) {
       try {
-        const raw = await requestChatCompletion({
+        const raw = await requestTaskChatCompletion({
           apiConfig: effectiveApiConfig,
+          task: 'innerThought',
           messages: [
             {
               role: 'user',
@@ -490,6 +491,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           signal: controller.signal,
           maxTokens: 160,
           temperature: Math.min(1.1, Math.max(0.5, (effectiveApiConfig.temperature ?? 0.75) + 0.1)),
+          allowFallback: false,
         });
         innerThought = parseInnerThought(raw);
       } catch {

@@ -10,6 +10,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { STARTER_PACKS } from '../data/starterPacks.ts';
+import { SAMPLE_MODULE_PACKS } from '../data/sampleModulePacks.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 import type { TrpgRulePreset } from '../types/index.ts';
 import {
@@ -101,9 +102,9 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     [characters]
   );
 
-  /** 工坊索引 + 本地已装版本 → 每张卡片都带「新包 / 可更新 / 已最新」状态 */
+  /** 工坊索引 + 本地已装版本 → 每张卡片都带「新包 / 可更新 / 已最新」状态；内置示例包排在最前 */
   const indexedPacks = useMemo(
-    () => annotatePackIndex(feedPacks, installedPacks),
+    () => annotatePackIndex([...SAMPLE_MODULE_PACKS, ...feedPacks], installedPacks),
     [feedPacks, installedPacks]
   );
 

@@ -23,6 +23,7 @@ import {
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
 import { normalizeSummary, resolveSummaryCharLimit } from '../utils/sessionMemory.ts';
 import { normalizeWorldLedger } from '../utils/worldState.ts';
+import { normalizeActionPrefs } from '../utils/messageActionBar.ts';
 import type { PersistedState } from './useAppStore.ts';
 
 export function numOrNow(value: number | undefined, fallback: number): number {
@@ -200,6 +201,8 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     mediaConfig: mergeMediaConfig(parsed.mediaConfig),
     balance: parsed.balance ?? null,
     textRules: Array.isArray(parsed.textRules) ? parsed.textRules : [],
+    // 消息操作条的显隐与排序：旧存档没有这个字段时回落到默认顺序
+    actionBarPrefs: normalizeActionPrefs(parsed.actionBarPrefs),
     extensions: Array.isArray(parsed.extensions) ? parsed.extensions : [],
     seededPresetIds: Array.from(seeded),
   };

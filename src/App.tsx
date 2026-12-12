@@ -13,6 +13,7 @@ import type { UpdateInfo } from './utils/appUpdater.ts';
 import type { SettingsTab } from './components/chat/types.ts';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
 import { extractSyncCodeFromUrl } from './utils/syncUrl.ts';
+import { useViewportInsets } from './hooks/useViewportInsets.ts';
 
 const SettingsModal = lazyWithRetry(() =>
   import('./components/SettingsModal.tsx').then((m) => ({ default: m.SettingsModal }))
@@ -52,6 +53,7 @@ const UndoToast = () => {
 };
 
 export function App() {
+  useViewportInsets();
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('characters');

@@ -116,7 +116,7 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
             checked={sidecar.enabled}
             onChange={(checked) => updateSidecar({ enabled: checked })}
             label="启用旁路小模型分流"
-            description="让主大模型专心写戏，把长剧情摘要、角色精修、一句话建卡、生图/音色分析等辅助任务分流到低成本或本地小模型。"
+            description="让主大模型专心写戏，把导演内心独白、长剧情摘要、角色精修、一句话建卡、生图/音色分析等辅助任务分流到低成本或本地小模型。"
           />
 
           <div className="grid gap-3 sm:grid-cols-2">

@@ -56,8 +56,13 @@ export const Modal: React.FC<ModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 flex items-end sm:items-center justify-center"
-      style={{ zIndex: z }}
+      className="fixed inset-x-0 top-0 flex items-end justify-center sm:items-center"
+      // 按可视视口定位：软键盘弹出时整体抬到键盘之上，桌面端变量等于窗口高度
+      style={{
+        zIndex: z,
+        top: 'var(--app-vv-top, 0px)',
+        height: 'var(--app-vv-h, 100dvh)',
+      }}
       role="dialog"
       aria-modal="true"
     >
@@ -68,7 +73,7 @@ export const Modal: React.FC<ModalProps> = ({
       />
       <div
         className={cn(
-          'relative z-10 flex max-h-[94dvh] sm:max-h-[90dvh] w-full flex-col overflow-hidden',
+          'relative z-10 flex max-h-[94%] sm:max-h-[90%] w-full flex-col overflow-hidden',
           'bg-surface border border-line rounded-t-2xl sm:rounded-2xl shadow-pop',
           maxWidthClass
         )}
@@ -103,7 +108,10 @@ export const Modal: React.FC<ModalProps> = ({
         </div>
 
         {footer && (
-          <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-raised px-4 py-3">
+          <footer
+            className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-raised px-4 pt-3"
+            style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+          >
             {footer}
           </footer>
         )}
@@ -142,7 +150,13 @@ export const Drawer: React.FC<DrawerProps> = ({
   if (!open) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex" role="dialog" aria-modal="true">
+    <div
+      className="fixed inset-x-0 top-0 z-50 flex"
+      // 抽屉同样跟随可视视口：编辑世界账本时软键盘不会把底部字段顶出屏幕
+      style={{ top: 'var(--app-vv-top, 0px)', height: 'var(--app-vv-h, 100dvh)' }}
+      role="dialog"
+      aria-modal="true"
+    >
       <div
         className="fixed inset-0 bg-overlay backdrop-blur-xs"
         style={{ transform: 'translateZ(0)' }}
@@ -172,6 +186,8 @@ export const Drawer: React.FC<DrawerProps> = ({
             'min-h-0 flex-1 overflow-y-auto overscroll-y-contain',
             bodyClassName
           )}
+          // 底部留出 Home 条 / 手势区，最后一行按钮不会被遮住
+          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
         >
           {children}
         </div>

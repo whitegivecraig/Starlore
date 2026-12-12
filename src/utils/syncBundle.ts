@@ -100,6 +100,7 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
     },
     balance: raw.balance ?? null,
     textRules: Array.isArray(raw.textRules) ? raw.textRules : [],
+    actionBarPrefs: raw.actionBarPrefs,
     extensions: Array.isArray(raw.extensions) ? raw.extensions : [],
     seededPresetIds: Array.isArray(raw.seededPresetIds) ? raw.seededPresetIds : [],
   };
@@ -324,6 +325,7 @@ export function mergePersistedState(
       : inheritMediaSecrets(incoming.mediaConfig, current.mediaConfig),
     balance: keepConfig ? current.balance : incoming.balance,
     textRules: keepConfig ? current.textRules : incoming.textRules,
+    actionBarPrefs: keepConfig ? current.actionBarPrefs : incoming.actionBarPrefs,
     extensions,
     seededPresetIds,
   };

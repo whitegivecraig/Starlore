@@ -120,6 +120,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'media', label: '生图与语音接口（TTS / STT）', path: '生图与语音', tab: 'media', keywords: '生图 画画 语音 tts stt 音色 朗读' },
   { id: 'media-backdrop', label: '自定义剧场背景壁纸（4:3 PC / 9:20 手机）', path: '生图与语音', tab: 'media', anchor: 'media-backdrop', keywords: '背景 壁纸 素材 导入 4:3 9:20 横屏 竖屏 ui' },
   { id: 'text', label: '正文正则替换 / 显示清洗', path: '界面与正文', tab: 'text', keywords: '正则 清洗 替换 显示 规则' },
+  { id: 'action-bar', label: '消息操作条：按钮显隐与上下排序', path: '界面与正文', tab: 'text', anchor: 'action-bar', keywords: '操作条 按钮 排序 显示 隐藏 继续写 接话 重新生成 朗读 播放' },
   { id: 'ui-skins', label: 'UI 皮肤方案与接入现成 UI（CSS / JSON）', path: '界面与正文', tab: 'text', anchor: 'ui-skins', keywords: 'ui 皮肤 主题 羊皮卷 樱花 导入 css json 外部接入' },
   { id: 'extensions', label: '侧栏沙盒扩展面板（行囊 / 状态栏 / 插件）', path: '扩展面板', tab: 'extensions', keywords: '扩展 插件 沙盒 侧栏 背包 状态栏 extension' },
   { id: 'sync', label: '多端加密同步 / 导入导出全量备份', path: '同步与关于', tab: 'sync', keywords: '同步 加密 备份 导出 导入 二维码 局域网' },

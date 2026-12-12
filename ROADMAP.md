@@ -2,7 +2,7 @@
 
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/textai/issues) 中补充建议或认领感兴趣的方向。
 
-> **当前版本：v0.3.2**。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
+> **当前版本：v0.4.2**。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 
 ---
 
@@ -41,15 +41,41 @@
 - [x] **桌面单实例与启动兜底**：重复启动只聚焦已有窗口，规避 WebView2 多实例崩溃；初始化失败改用原生对话框给出可读提示。
 - [x] **同步包字段补全**：`extensions` / `seededPresetIds` 随同步包与 IndexedDB meta 往返，修复扩展与预设种子丢失。
 
+### v0.4.0 ~ v0.4.1 —— 长剧情可控性与上手门槛
+
+- [x] **导演 2.0：内心独白**：角色发言前先产出 1–2 句私密动机，只对本人可见、不进其他角色上下文；单角色可单独开关（`resolveInnerThoughtEnabled`），长剧情的动机连续性靠它兜底。
+- [x] **世界账本自动演化 + 战争迷雾**：每轮增量提取地点、在场角色、天气与标记；消息可挂 `visibleToCharacterIds`，被隔离的消息不进入其他角色的上下文，消息操作条里能逐条勾选知情范围。
+- [x] **旁路优先**：内心独白与世界账本增量提取优先路由到 Sidecar 小模型（可按任务分档），避免主模型每次发言翻倍等待与消耗。
+- [x] **移动端 v0.4 打磨**：VN 舞台在 360–430px 竖屏下的 2–3 人站位与对话框高度、世界账本抽屉与管家面板在软键盘弹出时的视口、TTS / 环境声在前后台切换时的暂停恢复。
+- [x] **场景 / 硬件一键预设**：8G 显存均衡、核显防超时、云端省流、CoC 调查跑团、DND 冒险跑团五档，一键配齐采样、超时与旁路策略。
+- [x] **模组体检一键修复**：`packLinter.ts` 覆盖未启用正则、死词条、`getvar` 缺省值等可修复项，先给差异预览再写回。
+- [x] **内置示例模组包**：两套 MIT 原创 `.starlorepack`（雾港回声 / 青锋客栈），带情绪差分、条件词条与状态栏扩展，可直接当二创模板。
+- [x] **v0.4.1 E2E 回归**：自研 CDP 脚本覆盖 12 步主链路（含 VN 舞台、模组体检、五档预设、手机比例、长对话分页），本版追加导演绑档与示例包直装两步。
+
+### v0.4.x 复杂度消化（本版收口）
+
+- [x] **按职责拆薄前端**：`ChatView.tsx` 拆出 `chat/useSceneAudio`、`chat/useMessageHistoryWindow`、`chat/useSceneScan`、`chat/useMessageDisplay`、`chat/useMessageActions` 与 `chat/MessageList`；`AppStoreProvider.tsx` 拆出 `store/useStorePersistence` 与 `store/domains/actionBundles`（会话 / 实体 / 配置 / 同步四组）。
+- [x] **大体积媒体默认沉降至 OPFS**：立绘差分、BGM 与消息配图改存 `media://sha256/<hash>` 引用，内容按哈希去重进 `opfsVault.ts` 的 media 分片；采用「写前确认」策略，只剥离已确认落盘的哈希，冷启动按需回填。
+- [x] **E2E 增补**：导演绑档（角色绑定专属接口配置档 + 单独开启内心独白）与内置示例包一键直装进入自动化回归。
+- [x] **文档刷新**：`ROADMAP.md` 与本手册补齐 v0.4.x 能力条目，为 v0.5.0 的关系图谱与联机同房跑团打好底盘。
+
+### 玩家辅助三件套（本版新增）
+
+- [x] **继续写常驻**：操作条固定提供播放按钮，任意一条 AI 回复都能从断点续写；被长度上限截断时保留「回复被长度上限截断」提示，但不再单独挂一个按钮。
+- [x] **接话选项**：卡壳时一键让 AI 产出三条玩家视角候选（台词 / 动作），以胶囊贴在输入框上方；点一条只填入不发送，失败 / 离线演示都给降级文案与「换一批」重试。模型默认跟随主接口，配了 Sidecar 可路由到小模型（新增 `replySuggest` 任务分档）。
+- [x] **操作条自定义**：「界面与正文 → 消息操作条」可勾选显隐并用 ↑ ↓ 排序，偏好存进 `actionBarPrefs` 随存档导出 / 同步；脏数据在 `stateNormalizer` 统一收敛（`src/utils/messageActionBar.ts`）。
+
 ---
 
-## 近期计划（v0.3.x）
+## 近期计划（v0.5.0）
 
-- [ ] **Playwright E2E 落地**：覆盖「新建会话 → 导入大文档 / PNG 角色卡 → Agent 工作台一句话改配置 → 刷新验证持久化」主链路。当前只有 `node --test` 纯逻辑层测试，端到端与组件级验证仍空缺。
-- [ ] **推送 tag 自动全端构建发布**：`.github/workflows/` 目前只有 `ci.yml`（test / lint / build），尚无 `v*` tag 触发 Web + Windows + Android 的自动产出与 Releases 归档，发布仍靠手工打包。
-- [ ] **模块持续瘦身与测试补全**：继续拆分 `agentWorkbench.ts`（1134 行）、`AppStoreProvider.tsx`（968 行）、`ChatView.tsx`（965 行）以及 `vite.config.ts` 内联的 dev 代理插件，进一步扩充单元测试覆盖面。
+- [ ] **关系图谱可视化**：把世界账本的势力 / 好感度 / 知情关系画成可缩放的关系图，支持按角色筛选「谁知道谁、谁恨谁」，并直接从图上跳到对应消息；底层复用 `affection.ts` 的分数与 `worldState.ts` 的在场角色。
+- [ ] **联机同房跑团**：同一存档多人同房（DM + 玩家），只同步消息增量与知情范围，不做全量存档广播；需要先把增量同步 2.0 的会话级 diff 接到实时通道上。
+- [ ] **媒体外置收尾**：给 OPFS 媒体池补上引用计数与垃圾回收（当前只做内容寻址写入与按需读回），按对象引用缓存沉降结果以省掉每次落盘的全量遍历，并让同步包按哈希跳过已存在的媒体。
+- [ ] **模块持续瘦身与测试补全**：`ChatView.tsx` 与 `AppStoreProvider.tsx` 已按职责拆到 `chat/` 与 `store/domains/`（各降到千行内），下一步继续拆 `useChatGeneration.ts`、`sessionMemory.ts` 与 `vite.config.ts` 内联的 dev 代理插件。
+- [ ] **推送 tag 自动全端构建发布**：`.github/workflows/` 目前只有 `ci.yml`（test / lint / build / e2e），尚无 `v*` tag 触发 Web + Windows + Android 的自动产出与 Releases 归档，发布仍靠手工打包。
 
-## 中长期探索（v0.4+）
+## 中长期探索（v0.6+）
 
 - [ ] **`.starlorepack` 统一模组包**：角色卡 + 世界书 + 预设 + 正则 + 扩展 + TRPG 规则 + 立绘/BGM 打包导入，媒体资源按内容哈希去重。
 - [ ] **增量同步 2.0**：基于 `session.updatedAt` 与媒体哈希做差异传输。注意中转三处（`vite.config.ts` 的局域网中转、`workers/sync-worker.js`、`server/sync-relay.py`）目前都是整包 payload，需同步改造协议。

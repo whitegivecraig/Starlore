@@ -1,27 +1,8 @@
 import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
-import {
-  matchWorldbookEntries,
-  replacePlaceholders,
-  resolveSceneMode,
-} from '../utils/promptBuilder.ts';
+import { matchWorldbookEntries } from '../utils/promptBuilder.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
-import { stripNpcMarkers } from '../utils/npcCast.ts';
-import { stripPlotProgress } from '../utils/plotPlan.ts';
-import { stripStreamingVariableTags } from '../utils/macroEngine.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
-import { applyTextRules } from '../utils/regexRules.ts';
-import {
-  AMBIENT_CHANGE_EVENT,
-  ambientPlayer,
-  bgmPlayer,
-  readAmbientPrefs,
-  resolveAmbientGain,
-  resolveAmbientKindFromWorldState,
-  resolveSceneBgmUrl,
-  type AmbientPrefs,
-} from '../utils/bgmPlayer.ts';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
 import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
@@ -37,9 +18,6 @@ import { ImageLightbox } from './MessageImage.tsx';
 import { ImageJobDock } from './ImageJobDock.tsx';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
 import { lazyWithRetry } from '../utils/lazyRetry.ts';
-
-// 按消息对象引用缓存清洗后的展示文本：未变化的历史消息在打字/流式时 O(1) 命中，不重复跑正则
-const msgDisplayCache = new WeakMap<ChatMessage, { key: string; text: string }>();
 
 const ImageStudio = lazyWithRetry(() =>
   import('./ImageStudio.tsx').then((m) => ({ default: m.ImageStudio }))
@@ -68,7 +46,6 @@ const TheaterBar = lazyWithRetry(() =>
 const SceneStatusDrawer = lazyWithRetry(() =>
   import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusDrawer }))
 );
-import { Button } from './ui/index.ts';
 import { TopBar } from './chat/TopBar.tsx';
 import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
 import {
@@ -77,22 +54,24 @@ import {
   NoticeStack,
 } from './chat/Banners.tsx';
 import { getSidecarHintReason } from '../utils/sidecarHint.ts';
-import { MessageItem, type BubbleVariant } from './chat/MessageItem.tsx';
+import type { BubbleVariant } from './chat/MessageItem.tsx';
 import { Composer } from './chat/Composer.tsx';
 import { LocationCard } from './chat/LocationCard.tsx';
+import { MessageList } from './chat/MessageList.tsx';
 import { useChatGeneration } from './chat/useChatGeneration.ts';
 import { useChatImageJobs } from './chat/useChatImageJobs.ts';
 import { useChatScroll } from './chat/useChatScroll.ts';
 import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay.ts';
+import { useMessageActions } from './chat/useMessageActions.ts';
+import { useMessageDisplay } from './chat/useMessageDisplay.ts';
+import { useReplySuggestions } from './chat/useReplySuggestions.ts';
+import { ReplySuggestBar } from './chat/ReplySuggestBar.tsx';
+import { resolveVisibleActions } from '../utils/messageActionBar.ts';
+import { useAnchorScrollEffect, useMessageHistoryWindow } from './chat/useMessageHistoryWindow.ts';
+import { useSceneAudio } from './chat/useSceneAudio.ts';
+import { useSceneScan } from './chat/useSceneScan.ts';
 import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
-import {
-  EARLIER_MESSAGE_PAGE_SIZE,
-  RECENT_MESSAGE_LIMIT,
-  expandEarlierMessageRange,
-  resolveAroundMessageRange,
-  resolveRecentMessageRange,
-  type ChatMessageRange,
-} from '../utils/chatHistoryView.ts';
+import { RECENT_MESSAGE_LIMIT } from '../utils/chatHistoryView.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { TOGGLE_VIEW_EVENT } from '../utils/workbenchEvents.ts';
@@ -103,17 +82,6 @@ import {
   resolveBackdropUrl,
   type BackdropConfig,
 } from '../utils/backdropPrefs.ts';
-
-/** 当前存档的消息渲染窗口 */
-type ChatHistoryWindow =
-  | { mode: 'recent'; limit: number }
-  | { mode: 'anchor'; anchorId: string; earlierPages: number };
-
-/** 默认窗口用常量，避免每次渲染都生成新对象导致 memo / effect 反复触发 */
-const DEFAULT_HISTORY_WINDOW: ChatHistoryWindow = {
-  mode: 'recent',
-  limit: RECENT_MESSAGE_LIMIT,
-};
 
 interface ChatViewProps {
   onOpenSessions: () => void;
@@ -153,10 +121,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
     balance,
     storageError,
     textRules,
+    actionBarPrefs,
   } = useAppStore();
 
   const { theme, toggleTheme } = useTheme();
-  const [bgmOn, setBgmOn] = useState(false);
   const [sceneStatusOpen, setSceneStatusOpen] = useState(false);
   const [stageOpen, setStageOpen] = useState(false);
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
@@ -218,15 +186,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return target;
     });
   }, []);
-  /**
-   * 长对话渲染窗口：
-   * - recent：只渲染最近 N 条（默认 50），点「显示更早」逐步向前扩；
-   * - anchor：从剧情图定位旧消息时，只渲染目标前后各 20 条，不为一条消息挂载全部后续历史。
-   */
-  const [historyViews, setHistoryViews] = useState<Record<string, ChatHistoryWindow>>({});
-  const historyView: ChatHistoryWindow =
-    historyViews[activeSession.id] ?? DEFAULT_HISTORY_WINDOW;
-
   const mainAffection = useMemo(
     () => readCharacterAffection(activeSession.variables, activeCharacter.name, activeCharacter),
     [activeSession.variables, activeCharacter]
@@ -256,39 +215,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return activeCharacter;
   }, [lastAssistantMsg, activeSessionCast, activeCharacter]);
 
-  const activeBgmUrl =
-    resolveSceneBgmUrl(
-      activeSession.worldState,
-      activeCharacter,
-      activeWorldbook,
-      mainAffection.mood
-    ) || undefined;
-  useEffect(() => {
-    if (bgmOn) {
-      void bgmPlayer.crossfade(activeBgmUrl);
-    }
-  }, [bgmOn, activeBgmUrl]);
-
-  useEffect(() => () => bgmPlayer.stop(), []);
-
-  // 声景 2.0：环境白噪音层独立于 BGM，按世界状态（天气/地点）自动选音色，音量单独可调
-  const [ambientPrefs, setAmbientPrefs] = useState<AmbientPrefs>(() => readAmbientPrefs());
-  useEffect(() => {
-    const sync = () => setAmbientPrefs(readAmbientPrefs());
-    window.addEventListener(AMBIENT_CHANGE_EVENT, sync);
-    return () => window.removeEventListener(AMBIENT_CHANGE_EVENT, sync);
-  }, []);
-  useEffect(() => {
-    if (!ambientPrefs.enabled) {
-      ambientPlayer.stop();
-      return;
-    }
-    const kind = resolveAmbientKindFromWorldState(activeSession.worldState) ?? ambientPrefs.kind;
-    ambientPlayer.play(kind, {
-      volume: resolveAmbientGain(ambientPrefs.kindVolume, ambientPrefs.masterVolume),
-    });
-  }, [ambientPrefs, activeSession.worldState]);
-  useEffect(() => () => ambientPlayer.stop(), []);
+  // BGM / 声景 / 前后台闸门统一收在 useSceneAudio，本组件只关心开关与当前曲目
+  const { bgmOn, toggleBgm } = useSceneAudio({
+    worldState: activeSession.worldState,
+    character: activeCharacter,
+    worldbook: activeWorldbook,
+    mood: mainAffection.mood,
+  });
 
   /** 每个存档独立的草稿：切存档回来还能接着写 */
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -341,6 +274,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
 
   const gen = useChatGeneration({ speak, resolveVoice: voiceDirector.resolve });
 
+  // 接话选项：卡壳时让 AI 给几条玩家视角的候选，点选只填入输入框
+  const replySuggest = useReplySuggestions({
+    character: activeCharacter,
+    persona: activePersona,
+    messages: activeSession.messages,
+    demoMode: gen.demoMode,
+  });
+  const { close: closeReplySuggest } = replySuggest;
+  useEffect(() => {
+    if (gen.isStreaming) closeReplySuggest();
+    // close 是稳定回调，只在开始生成时收起旧候选
+  }, [gen.isStreaming, closeReplySuggest]);
+
   // 语音输入回填时要拿到「此刻」的草稿，不能用闭包里的旧值
   const inputRef = useRef(input);
   useEffect(() => {
@@ -375,24 +321,19 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const lastMessageContent =
     activeSession.messages[activeSession.messages.length - 1]?.content ?? '';
 
-  // 当前要挂载的消息区间：默认最近 50 条；定位旧消息时只展开目标附近
-  const messageRange = useMemo<ChatMessageRange>(() => {
-    const messages = activeSession.messages;
-    const total = messages.length;
-    if (historyView.mode === 'anchor') {
-      const index = messages.findIndex((m) => m.id === historyView.anchorId);
-      const around = index >= 0 ? resolveAroundMessageRange(total, index) : null;
-      if (around) {
-        return historyView.earlierPages > 0
-          ? expandEarlierMessageRange(around, historyView.earlierPages * EARLIER_MESSAGE_PAGE_SIZE)
-          : around;
-      }
-    }
-    const limit = historyView.mode === 'recent' ? historyView.limit : RECENT_MESSAGE_LIMIT;
-    return resolveRecentMessageRange(total, limit);
-  }, [activeSession.messages, historyView]);
+  const {
+    historyView,
+    messageRange,
+    renderKey,
+    resetHistoryView,
+    loadEarlierMessages,
+    jumpToMessage,
+    returnToLatest,
+  } = useMessageHistoryWindow({
+    sessionId: activeSession.id,
+    messages: activeSession.messages,
+  });
 
-  const renderKey = `${messageRange.start}:${messageRange.end}`;
   const {
     scrollRef,
     showJumpToBottom,
@@ -408,71 +349,30 @@ export const ChatView: React.FC<ChatViewProps> = ({
     renderKey,
   });
 
-  const resetHistoryView = useCallback(() => {
-    setHistoryViews((prev) => {
-      const current = prev[activeSession.id];
-      if (!current || current.mode === 'recent') return prev;
-      return { ...prev, [activeSession.id]: { mode: 'recent', limit: RECENT_MESSAGE_LIMIT } };
-    });
-  }, [activeSession.id]);
+  useAnchorScrollEffect(historyView, scrollRef);
 
-  /** 向前加载一页历史：先记录滚动基准，插入后保持眼前消息不跳动 */
-  const loadEarlierMessages = useCallback(() => {
+  const showCollapse =
+    historyView.mode === 'anchor' ||
+    (historyView.mode === 'recent' && historyView.limit > RECENT_MESSAGE_LIMIT);
+
+  /** 加载更早消息：先记录滚动基准，插入后保持眼前消息不跳动 */
+  const handleLoadEarlier = useCallback(() => {
     holdScrollAnchor();
-    setHistoryViews((prev) => {
-      const current: ChatHistoryWindow =
-        prev[activeSession.id] ?? { mode: 'recent', limit: RECENT_MESSAGE_LIMIT };
-      if (current.mode === 'anchor') {
-        return {
-          ...prev,
-          [activeSession.id]: { ...current, earlierPages: current.earlierPages + 1 },
-        };
-      }
-      return {
-        ...prev,
-        [activeSession.id]: { mode: 'recent', limit: current.limit + EARLIER_MESSAGE_PAGE_SIZE },
-      };
-    });
-  }, [activeSession.id, holdScrollAnchor]);
+    loadEarlierMessages();
+  }, [holdScrollAnchor, loadEarlierMessages]);
 
-  /** 从剧情图定位到某条旧消息：只渲染它附近，避免为一条消息挂载整段后续历史 */
-  const jumpToMessage = useCallback(
-    (messageId: string) => {
-      if (!activeSession.messages.some((m) => m.id === messageId)) return;
-      releaseFollow();
-      setHistoryViews((prev) => ({
-        ...prev,
-        [activeSession.id]: { mode: 'anchor', anchorId: messageId, earlierPages: 0 },
-      }));
-    },
-    [activeSession.id, activeSession.messages, releaseFollow]
-  );
-
-  const returnToLatest = useCallback(() => {
-    setHistoryViews((prev) => ({
-      ...prev,
-      [activeSession.id]: { mode: 'recent', limit: RECENT_MESSAGE_LIMIT },
-    }));
+  const handleReturnToLatest = useCallback(() => {
+    returnToLatest();
     scrollToBottom(true);
-  }, [activeSession.id, scrollToBottom]);
+  }, [returnToLatest, scrollToBottom]);
 
-  // 定位窗口渲染完成后再滚到目标；连滚两次，兼容屏幕外消息首次渲染尺寸与预估高度不同
-  useEffect(() => {
-    if (historyView.mode !== 'anchor') return;
-    const anchorId = historyView.anchorId;
-    let second = 0;
-    const first = requestAnimationFrame(() => {
-      const el = scrollRef.current?.querySelector(`[data-msg-id="${anchorId}"]`);
-      el?.scrollIntoView({ block: 'center' });
-      second = requestAnimationFrame(() => {
-        el?.scrollIntoView({ block: 'center' });
-      });
-    });
-    return () => {
-      cancelAnimationFrame(first);
-      cancelAnimationFrame(second);
-    };
-  }, [historyView, scrollRef]);
+  const handleJumpToMessage = useCallback(
+    (messageId: string) => {
+      releaseFollow();
+      jumpToMessage(messageId);
+    },
+    [releaseFollow, jumpToMessage]
+  );
 
   // 切存档时把正在朗读停掉，避免串场
   useEffect(() => {
@@ -598,7 +498,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     );
   };
 
-  const actionsRef = useRef({
+  const messageActions = useMessageActions({
+    sessionId: activeSession.id,
     saveEdit,
     openImageStudio,
     handleSpeak,
@@ -606,117 +507,45 @@ export const ChatView: React.FC<ChatViewProps> = ({
     resetHistoryView,
     regenerate: gen.regenerate,
     continueWriting: gen.continueWriting,
+    suggestReplies: () => {
+      if (gen.isStreaming) return;
+      pinToBottom();
+      void replySuggest.request();
+    },
     switchMessageSwipe,
     branchSessionFromMessage,
     deleteMessage,
-    sessionId: activeSession.id,
     toggleMessageVisibility,
-  });
-  useEffect(() => {
-    actionsRef.current = {
-      saveEdit,
-      openImageStudio,
-      handleSpeak,
-      pinToBottom,
-      resetHistoryView,
-      regenerate: gen.regenerate,
-      continueWriting: gen.continueWriting,
-      switchMessageSwipe,
-      branchSessionFromMessage,
-      deleteMessage,
-      sessionId: activeSession.id,
-      toggleMessageVisibility,
-    };
+    applyVisibility: setMessageVisibility,
+    openLightbox: setLightbox,
   });
 
-  const onSaveEditStable = useCallback(() => actionsRef.current.saveEdit(), []);
-  const onOpenImageStudioStable = useCallback(
-    (msg: ChatMessage, content: string) => actionsRef.current.openImageStudio(msg, content),
-    []
-  );
-  const onSpeakStable = useCallback(
-    (msg: ChatMessage, text: string) => void actionsRef.current.handleSpeak(msg, text),
-    []
-  );
-  const onOpenLightboxStable = useCallback((img: MessageImage) => setLightbox(img), []);
-  const onRegenerateStable = useCallback((msgId: string) => {
-    actionsRef.current.resetHistoryView();
-    actionsRef.current.pinToBottom();
-    void actionsRef.current.regenerate(msgId);
-  }, []);
-  const onContinueStable = useCallback((msgId: string) => {
-    actionsRef.current.resetHistoryView();
-    actionsRef.current.pinToBottom();
-    void actionsRef.current.continueWriting(msgId);
-  }, []);
-  const onSwitchSwipeStable = useCallback(
-    (msgId: string, delta: number) =>
-      actionsRef.current.switchMessageSwipe(actionsRef.current.sessionId, msgId, delta),
-    []
-  );
-  const onBranchStable = useCallback(
-    (msgId: string) =>
-      actionsRef.current.branchSessionFromMessage(actionsRef.current.sessionId, msgId),
-    []
-  );
-  const onDeleteStable = useCallback(
-    (msgId: string) => actionsRef.current.deleteMessage(actionsRef.current.sessionId, msgId),
-    []
-  );
   const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api'), [onOpenSettings]);
-  const onToggleVisibilityStable = useCallback(
-    (msg: ChatMessage) => actionsRef.current.toggleMessageVisibility(msg),
-    []
+  // 操作条顺序算一次就复用，避免每条消息各自解析偏好
+  const actionOrder = useMemo(() => resolveVisibleActions(actionBarPrefs), [actionBarPrefs]);
+  const listActions = useMemo(
+    () => ({ ...messageActions, onOpenApiSettings: onOpenApiSettingsStable }),
+    [messageActions, onOpenApiSettingsStable]
   );
 
-  const sceneMode = resolveSceneMode(activeSession);
-  const openingId =
-    activeSession.messages[0]?.role === 'assistant' ? activeSession.messages[0].id : null;
-
-  // 说话人 / 隔离统计要扫全量历史；流式输出时每帧扫一遍会掉帧，用延迟值让它在空闲时更新
-  const deferredMessages = useDeferredValue(activeSession.messages);
-  const sceneScan = useMemo(() => {
-    const names: string[] = [];
-    const seen = new Set<string>();
-    let firstPersonaName: string | undefined;
-    for (const m of deferredMessages) {
-      if (!firstPersonaName && m.role === 'user' && m.personaName) {
-        firstPersonaName = m.personaName;
-      }
-      if (m.kind === 'directive' || m.role !== 'user' || !m.personaId) continue;
-      if (seen.has(m.personaId)) continue;
-      seen.add(m.personaId);
-      names.push(m.personaName || activePersona.name);
-    }
-    if (!seen.has(activePersona.id)) names.push(activePersona.name);
-
-    let isolatedCount = 0;
-    const isolatedNameSet = new Set<string>();
-    if (sceneMode === 'solo') {
-      for (const m of deferredMessages) {
-        if (
-          m.kind === 'directive' ||
-          m.id === openingId ||
-          !m.personaId ||
-          m.personaId === activePersona.id
-        ) {
-          continue;
-        }
-        isolatedCount += 1;
-        if (m.personaName) isolatedNameSet.add(m.personaName);
-      }
-    }
-
-    return {
-      speakerNames: names,
-      multiSpeaker: sceneMode === 'multi' && names.length > 1,
-      isolatedCount,
-      isolatedNames: Array.from(isolatedNameSet),
-      openingName:
-        sceneMode === 'multi' ? firstPersonaName || activePersona.name : activePersona.name,
-    };
-  }, [deferredMessages, sceneMode, openingId, activePersona.id, activePersona.name]);
-  const { speakerNames, multiSpeaker, isolatedCount, isolatedNames, openingName } = sceneScan;
+  // 说话人 / 隔离统计 / 知情候选：全量历史扫描统一收在 useSceneScan（内部已延迟到空闲帧）
+  const {
+    sceneMode,
+    openingId,
+    deferredMessages,
+    isIsolated,
+    visibilityCandidates,
+    speakerNames,
+    multiSpeaker,
+    isolatedCount,
+    isolatedNames,
+    openingName,
+  } = useSceneScan({
+    session: activeSession,
+    activeCharacter,
+    activePersona,
+    cast: activeSessionCast,
+  });
 
   // 地点卡只在展开时才解析；否则长对话里每帧从尾部逐条跑正则找地点标记，纯属浪费
   const locationStatus = useMemo(
@@ -730,17 +559,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
           })
         : null,
     [locationCardOpen, activeSession.variables, deferredMessages, activeWorldbook, liveEntries]
-  );
-
-  // 只有「单线隔离」模式才会把其他面具的发言挡在上下文外
-  const isIsolated = useCallback(
-    (m: ChatMessage) =>
-      sceneMode === 'solo' &&
-      m.kind !== 'directive' &&
-      m.id !== openingId &&
-      !!m.personaId &&
-      m.personaId !== activePersona.id,
-    [sceneMode, openingId, activePersona.id]
   );
 
   // 顶栏余额速览：只显示与当前接口匹配、且不是本地服务的查询结果
@@ -760,32 +578,12 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return msg.speakerName ? 'cast' : 'ai';
   };
 
-  const displayRuleKey = useMemo(
-    () =>
-      `${openingId ?? ''}|${activeCharacter.name}|${openingName}|${textRules
-        .map((r) => `${r.id}:${r.enabled}:${r.find}:${r.replace}:${r.isRegex}`)
-        .join(';')}`,
-    [openingId, activeCharacter.name, openingName, textRules]
-  );
-
-  const displayOf = (msg: ChatMessage) => {
-    const cached = msgDisplayCache.get(msg);
-    if (cached && cached.key === displayRuleKey) return cached.text;
-    // 开场白按当前面具重新渲染，保证界面与发给模型的称呼一致
-    const raw =
-      msg.id === openingId && msg.rawContent
-        ? replacePlaceholders(msg.rawContent, activeCharacter.name, openingName)
-        : msg.content;
-    // 登记标记是给程序看的，流式过程中会逐字出现，展示层再兜底剥一次
-    const cleaned =
-      msg.role === 'user'
-        ? raw
-        : stripStreamingVariableTags(stripPlotProgress(stripNpcMarkers(raw)));
-    // 正文替换规则只影响显示，不改存档原文
-    const result = textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
-    msgDisplayCache.set(msg, { key: displayRuleKey, text: result });
-    return result;
-  };
+  const { displayOf } = useMessageDisplay({
+    openingId,
+    characterName: activeCharacter.name,
+    openingName,
+    textRules,
+  });
 
   const pendingChecks = useMemo(() => {
     if (gen.isStreaming) return [];
@@ -808,6 +606,18 @@ export const ChatView: React.FC<ChatViewProps> = ({
     pinToBottom();
     void gen.send(resultLine, true);
   };
+
+  /** 开场白后的一键破冰：跑团模式下多给一条「搜寻线索」 */
+  const icebreakers = useMemo(
+    () => [
+      '*环顾四周，打量眼前的情景*',
+      '“你好，能聊聊这里刚刚发生了什么吗？”',
+      ...(activeSession.plot?.trpgPreset && activeSession.plot.trpgPreset !== 'none'
+        ? ['*仔细搜寻周围的线索，看看有什么异常*']
+        : []),
+    ],
+    [activeSession.plot]
+  );
 
   return (
     <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface">
@@ -852,15 +662,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           updateMediaConfig({ voice: { autoRead: !mediaConfig.voice.autoRead } })
         }
         bgmOn={bgmOn}
-        onToggleBgm={() => {
-          if (bgmOn) {
-            bgmPlayer.stop();
-            setBgmOn(false);
-          } else {
-            bgmPlayer.start(activeBgmUrl);
-            setBgmOn(true);
-          }
-        }}
+        onToggleBgm={toggleBgm}
         demoMode={gen.demoMode}
         theme={theme}
         onToggleTheme={toggleTheme}
@@ -960,153 +762,48 @@ export const ChatView: React.FC<ChatViewProps> = ({
             onOpenWorldbooks={() => onOpenSettings('worldbooks')}
           />
         )}
-        <main
-          ref={scrollRef}
+        <MessageList
+          scrollRef={scrollRef}
           onScroll={handleScroll}
-          aria-label="对话消息"
-          className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5"
-          style={{ contain: 'layout paint', willChange: 'scroll-position' }}
-        >
-          <div className="mx-auto flex w-full max-w-4xl flex-col space-y-4">
-          {(messageRange.start > 0 || historyView.mode === 'anchor') && (
-            <div className="flex flex-wrap items-center justify-center gap-2 pb-1">
-              {messageRange.start > 0 && (
-                <Button
-                  size="xs"
-                  onClick={loadEarlierMessages}
-                  title="展开更早的历史对话"
-                >
-                  显示更早消息（还有 {messageRange.start} 条）
-                </Button>
-              )}
-              {(historyView.mode === 'anchor' ||
-                (historyView.mode === 'recent' && historyView.limit > RECENT_MESSAGE_LIMIT)) && (
-                <Button
-                  size="xs"
-                  onClick={() =>
-                    setHistoryViews((prev) => ({
-                      ...prev,
-                      [activeSession.id]: { mode: 'recent', limit: RECENT_MESSAGE_LIMIT },
-                    }))
-                  }
-                  title="只保留最近 50 条渲染以保持长对话流畅"
-                >
-                  收起至最近 50 条
-                </Button>
-              )}
-            </div>
-          )}
-          {(() => {
-            const total = activeSession.messages.length;
-            return activeSession.messages
-              .slice(messageRange.start, messageRange.end)
-              .map((msg, localIdx) => {
-                const index = messageRange.start + localIdx;
-              const isUser = msg.role === 'user';
-              const displayContent = displayOf(msg);
-              const isLast = index === total - 1;
-              const isPending = !isUser && gen.isStreaming && msg.content === '...';
-              const isStreamingThis = !isUser && gen.isStreaming && isLast && !isPending;
-              const isEditing = editingMsgId === msg.id;
-              const speakState =
-                speechLoadingId === msg.id ? 'loading' : speakingId === msg.id ? 'speaking' : 'idle';
-
-              return (
-                <MessageItem
-                  key={msg.id}
-                  msg={msg}
-                  displayContent={displayContent}
-                  variant={variantOf(msg)}
-                  speakerLabel={
-                    msg.kind === 'directive'
-                      ? '剧情推进'
-                      : isUser
-                        ? msg.personaName || activePersona.name
-                        : msg.speakerName || activeCharacter.name
-                  }
-                  isolated={isIsolated(msg)}
-                  isPending={isPending}
-                  streaming={isStreamingThis}
-                  thinkingChars={isPending ? gen.thinkingChars : 0}
-                  waitSeconds={isPending ? gen.waitSeconds : 0}
-                  canRegenerate={index > 0}
-                  canDelete={total > 1}
-                  swipeIndex={msg.swipeIndex ?? 0}
-                  swipeCount={msg.swipes?.length || 1}
-                  truncated={gen.finishReasons[msg.id] === 'length' && !gen.isStreaming}
-                  actionsDisabled={gen.isStreaming}
-                  isEditing={isEditing}
-                  editingText={isEditing ? editingText : ''}
-                  onEditingTextChange={setEditingText}
-                  onStartEdit={startEdit}
-                  onCancelEdit={cancelEdit}
-                  onSaveEdit={onSaveEditStable}
-                  copied={copiedId === msg.id}
-                  onCopy={handleCopy}
-                  speakState={speakState}
-                  onSpeak={onSpeakStable}
-                  onOpenImageStudio={onOpenImageStudioStable}
-                  onOpenLightbox={onOpenLightboxStable}
-                  onRegenerate={onRegenerateStable}
-                  onContinue={onContinueStable}
-                  onSwitchSwipe={onSwitchSwipeStable}
-                  onBranch={onBranchStable}
-                  onDelete={onDeleteStable}
-                  onToggleVisibility={onToggleVisibilityStable}
-                  onOpenApiSettings={onOpenApiSettingsStable}
-                />
-              );
-            });
-          })()}
-
-          {activeSession.messages.length === 1 &&
-            activeSession.messages[0]?.role === 'assistant' &&
-            !gen.isStreaming && (
-              <div className="flex flex-wrap items-center gap-1.5 pt-1 pl-1 text-[11px] text-fg-muted">
-                <span className="text-fg-subtle">快速破冰：</span>
-                {[
-                  '*环顾四周，打量眼前的情景*',
-                  `“你好，能聊聊这里刚刚发生了什么吗？”`,
-                  ...(activeSession.plot?.trpgPreset &&
-                  activeSession.plot.trpgPreset !== 'none'
-                    ? ['*仔细搜寻周围的线索，看看有什么异常*']
-                    : []),
-                ].map((suggestion) => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    onClick={() => setInput(suggestion)}
-                    title="点击填入输入框，可直接发送或修改"
-                    className="rounded-full border border-line bg-surface/80 px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-fg cursor-pointer"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        </main>
-
-        {/* 翻历史时新内容不抢滚动，改由用户自己决定是否回到底部；定位旧消息时始终给出退出口 */}
-        {(showJumpToBottom || historyView.mode === 'anchor') && (
-          <Button
-            onClick={returnToLatest}
-            title="回到最新消息"
-            className="absolute bottom-3 right-4 z-20 rounded-full shadow-pop backdrop-blur"
-          >
-            <ArrowDown className="h-3.5 w-3.5" />
-            {historyView.mode === 'anchor' ? '回到最新消息' : '回到底部'}
-          </Button>
-        )}
-
-        {copyHint && (
-          <div
-            role="status"
-            className="absolute bottom-3 left-1/2 z-20 -translate-x-1/2 rounded-[var(--radius-control)] border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted shadow-pop"
-          >
-            {copyHint}
-          </div>
-        )}
+          messages={activeSession.messages}
+          messageRange={messageRange}
+          historyMode={historyView.mode}
+          showCollapse={showCollapse}
+          onLoadEarlier={handleLoadEarlier}
+          onCollapse={resetHistoryView}
+          displayOf={displayOf}
+          variantOf={variantOf}
+          isIsolated={isIsolated}
+          characterName={activeCharacter.name}
+          personaName={activePersona.name}
+          stream={{
+            isStreaming: gen.isStreaming,
+            thinkingChars: gen.thinkingChars,
+            waitSeconds: gen.waitSeconds,
+            finishReasons: gen.finishReasons,
+          }}
+          editing={{
+            id: editingMsgId,
+            text: editingText,
+            onChange: setEditingText,
+            onStart: startEdit,
+            onCancel: cancelEdit,
+            onSave: messageActions.onSaveEdit,
+          }}
+          copiedId={copiedId}
+          onCopy={handleCopy}
+          speakingId={speakingId}
+          speechLoadingId={speechLoadingId}
+          actions={listActions}
+          actionOrder={actionOrder}
+          visibilityCandidates={visibilityCandidates}
+          showJumpToBottom={showJumpToBottom}
+          onReturnToLatest={handleReturnToLatest}
+          copyHint={copyHint}
+          icebreakers={icebreakers}
+          onPickIcebreaker={setInput}
+          showIcebreakers={activeSession.messages.length === 1}
+        />
       </div>
 
       <NoticeStack
@@ -1223,6 +920,20 @@ export const ChatView: React.FC<ChatViewProps> = ({
         </div>
       )}
 
+      <ReplySuggestBar
+        open={replySuggest.open}
+        loading={replySuggest.loading}
+        items={replySuggest.items}
+        error={replySuggest.error}
+        demoFallback={replySuggest.demoFallback}
+        onPick={(text) => {
+          setInput(text);
+          replySuggest.close();
+        }}
+        onRetry={() => void replySuggest.request()}
+        onClose={replySuggest.close}
+      />
+
       <Composer
         value={input}
         onChange={setInput}
@@ -1304,7 +1015,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
             <StoryGraphModal
               open
               onClose={() => setStoryGraphOpen(false)}
-              onJumpToMessage={jumpToMessage}
+              onJumpToMessage={handleJumpToMessage}
             />
           </Suspense>
         </PanelErrorBoundary>

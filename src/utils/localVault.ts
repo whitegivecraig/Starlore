@@ -34,6 +34,7 @@ export interface VaultMetaPayload {
   mediaConfig: PersistedState['mediaConfig'];
   balance: PersistedState['balance'];
   textRules: PersistedState['textRules'];
+  actionBarPrefs?: PersistedState['actionBarPrefs'];
   extensions?: PersistedState['extensions'];
   seededPresetIds?: PersistedState['seededPresetIds'];
   sessionIds: string[];
@@ -152,6 +153,7 @@ export function buildVaultMeta(state: PersistedState, ts: number): VaultMetaPayl
     mediaConfig: state.mediaConfig,
     balance: state.balance,
     textRules: state.textRules,
+    actionBarPrefs: state.actionBarPrefs,
     extensions: state.extensions,
     seededPresetIds: state.seededPresetIds,
     sessionIds: state.sessions.map((s) => s.id),
@@ -224,6 +226,7 @@ export function buildExportBlobParts(state: PersistedState): string[] {
   parts.push('"mediaConfig":', JSON.stringify(state.mediaConfig), ',');
   parts.push('"balance":', JSON.stringify(state.balance), ',');
   parts.push('"textRules":', JSON.stringify(state.textRules), ',');
+  parts.push('"actionBarPrefs":', JSON.stringify(state.actionBarPrefs ?? null), ',');
   parts.push('"extensions":', JSON.stringify(state.extensions ?? []), ',');
   parts.push('"seededPresetIds":', JSON.stringify(state.seededPresetIds ?? []), ',');
   parts.push('"sessions":[');
@@ -505,6 +508,7 @@ export async function restoreFromBackupDirectory(): Promise<{
         mediaConfig: meta.mediaConfig,
         balance: meta.balance,
         textRules: meta.textRules,
+        actionBarPrefs: meta.actionBarPrefs,
         extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
         seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
       };

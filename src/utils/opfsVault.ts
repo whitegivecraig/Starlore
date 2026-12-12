@@ -11,6 +11,10 @@ import { buildVaultMeta, type VaultMetaPayload } from './localVault.ts';
 
 const OPFS_ROOT_DIR = 'starlore-vault';
 const OPFS_SESSIONS_DIR = 'sessions';
+/** 立绘差分 / BGM / 配图等大体积媒体的内容寻址分片目录 */
+const OPFS_MEDIA_DIR = 'media';
+const MEDIA_INDEX_FILE = 'index.json';
+const MEDIA_HASH_RE = /^[a-f0-9]{64}$/;
 
 export interface OpfsVaultInfo {
   supported: boolean;
@@ -135,6 +139,7 @@ export async function saveShardedOpfsVault(
       prev.mediaConfig !== next.mediaConfig ||
       prev.balance !== next.balance ||
       prev.textRules !== next.textRules ||
+      prev.actionBarPrefs !== next.actionBarPrefs ||
       prev.extensions !== next.extensions ||
       prev.seededPresetIds !== next.seededPresetIds ||
       prev.sessions.length !== next.sessions.length;
@@ -228,6 +233,7 @@ export async function loadOpfsVaultState(
       mediaConfig: meta.mediaConfig,
       balance: meta.balance,
       textRules: meta.textRules,
+      actionBarPrefs: meta.actionBarPrefs,
       extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
       seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
       characters: charsRaw ? (JSON.parse(charsRaw) as PersistedState['characters']) : [],
@@ -245,3 +251,93 @@ export async function loadOpfsVaultState(
     return null;
   }
 }
+
+// ── 媒体池（内容寻址分片）──────────────────────────────────
+// 立绘差分 / BGM / 配图按 sha256 哈希各存一个文件，主存档里只留 media://sha256/<hash> 引用。
+// 冷启动只读「当前这批状态真正用到的哈希」，不必把整个媒体库读进内存。
+
+async function getOpfsMediaDir(
+  customRoot: OpfsDirectoryLike | undefined,
+  create: boolean
+): Promise<OpfsDirectoryLike | null> {
+  const dirs = await getOpfsRootDir(customRoot, create);
+  if (!dirs) return null;
+  try {
+    return await dirs.vaultDir.getDirectoryHandle(OPFS_MEDIA_DIR, { create });
+  } catch {
+    return null;
+  }
+}
+
+async function readMediaIndex(dir: OpfsDirectoryLike): Promise<string[]> {
+  const raw = await readTextFile(dir, MEDIA_INDEX_FILE);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((hash): hash is string => typeof hash === 'string' && MEDIA_HASH_RE.test(hash));
+  } catch {
+    return [];
+  }
+}
+
+/** 写入尚未落盘的媒体分片；索引只在文件全部写成功后更新，失败由调用方下次重试 */
+export async function saveOpfsMedia(
+  pool: Record<string, string>,
+  customRoot?: OpfsDirectoryLike
+): Promise<boolean> {
+  const entries = Object.entries(pool).filter(
+    ([hash, value]) => MEDIA_HASH_RE.test(hash) && typeof value === 'string' && value.length > 0
+  );
+  if (entries.length === 0) return true;
+  if (!customRoot && !isOpfsAvailable()) return false;
+
+  const task = writeQueue.then(async () => {
+    const dir = await getOpfsMediaDir(customRoot, true);
+    if (!dir) return false;
+    await Promise.all(entries.map(([hash, value]) => writeTextFile(dir, `${hash}.media`, value)));
+    const index = await readMediaIndex(dir);
+    const merged = new Set(index);
+    for (const [hash] of entries) merged.add(hash);
+    if (merged.size !== index.length) {
+      await writeTextFile(dir, MEDIA_INDEX_FILE, JSON.stringify([...merged]));
+    }
+    return true;
+  });
+
+  writeQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task.catch(() => false);
+}
+
+/** 已落盘的媒体哈希清单：冷启动用它判断引用是否可安全剥离 */
+export async function listOpfsMediaHashes(customRoot?: OpfsDirectoryLike): Promise<string[]> {
+  if (!customRoot && !isOpfsAvailable()) return [];
+  const dir = await getOpfsMediaDir(customRoot, false);
+  if (!dir) return [];
+  return readMediaIndex(dir);
+}
+
+/** 按需读取指定哈希的媒体内容，缺失或损坏的直接跳过 */
+export async function loadOpfsMedia(
+  hashes: string[],
+  customRoot?: OpfsDirectoryLike
+): Promise<Record<string, string>> {
+  const wanted = [...new Set(hashes.filter((hash) => MEDIA_HASH_RE.test(hash)))];
+  if (wanted.length === 0) return {};
+  if (!customRoot && !isOpfsAvailable()) return {};
+  const dir = await getOpfsMediaDir(customRoot, false);
+  if (!dir) return {};
+
+  const pool: Record<string, string> = {};
+  await Promise.all(
+    wanted.map(async (hash) => {
+      const value = await readTextFile(dir, `${hash}.media`);
+      if (value) pool[hash] = value;
+    })
+  );
+  return pool;
+}
+

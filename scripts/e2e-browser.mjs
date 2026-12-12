@@ -8,11 +8,13 @@
  *   3. 导入世界书 JSON（真实 <input type="file"> 文件上传）
  *   4. AI 管家一句话离线改配置（切换浅色主题 + 开启自动朗读）并预览应用
  *   5. 刷新页面验证持久化（主题、新建存档、导入的世界书均留存）
- *   6. 打开上下文透视台验证「花费估算与省流诊断」，并打开本场档案验证好感度记录渲染无报错
+ *   6. 打开上下文透视台验证「花费估算与省流诊断」与「战争迷雾（知情范围）」区块，并打开本场档案验证好感度记录渲染无报错
  *   7. 接口配置档：另存多档 → 切换互不污染 → 刷新后仍在
  *   8. VN 视觉小说舞台：从场景菜单切换 → 全屏舞台渲染 → 回到对话流
- *   9. AI 管家「模组体检 & 试跑」标签页：静态体检与 Dry-Run 区块正常渲染
- *  10. 战争迷雾：私密发言开关写入知情范围提示，可正常开关
+ *   9. AI 管家「模组体检 & 试跑」标签页：静态体检与 Dry-Run 区块正常渲染；场景/硬件一键预设五档可套用
+ *   9c. 导演绑档：角色卡绑定专属接口配置档 + 单独开启内心独白，并确认写入存档
+ *   9d. 内置示例包：模组工坊里把 .starlorepack 示例包一键直装
+ *  10. 战争迷雾：私密发言开关写入知情范围提示，可正常开关；消息上的眼睛按钮可逐条勾选知情角色
  *  11. 手机比例适配：9:20（360×800）与 3:4（600×800）下聊天页与世界账本无横向溢出
  *
  * 第 4 步会先清空接口地址，确保管家走确定性的离线规则；
@@ -454,6 +456,14 @@ try {
     `return document.body.innerText.includes('花费估算与省流诊断');`,
     'context inspector cost diagnostics'
   );
+  // 6b. 战争迷雾透视区块：能选角色、能在「已知 / 被隔离」之间切换
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('战争迷雾（知情范围）')
+       && !!document.querySelector('select[aria-label="选择要检查知情范围的角色"]')
+       && document.body.innerText.includes('已知 ');`,
+    'fog inspector section rendered'
+  );
   await cdp.eval(`document.querySelector('button[aria-label="关闭上下文透视"]')?.click()`);
 
   // 6b. 本场档案：好感度变化记录区块（当前剧情未触发 AI 更新，应显示空状态）
@@ -573,6 +583,44 @@ try {
   console.log('[e2e] 7/12 接口配置档创建/切换/持久化通过');
 
   // 8. VN 视觉小说舞台：场景菜单切到 VN → 全屏舞台渲染 → 回到对话流
+  const VN_LAYOUT_PROBE = `(() => {
+    const stage = document.querySelector('[aria-label="视觉小说舞台"]');
+    if (!stage) return null;
+    const box = [...stage.querySelectorAll('div')].find(
+      (d) => d.className.includes('rounded-2xl') && d.textContent?.includes('回到对话模式')
+    );
+    if (!box) return null;
+    const viewport = window.visualViewport;
+    const imgs = [...stage.querySelectorAll('img')];
+    const rect = box.getBoundingClientRect();
+    return {
+      bottom: Math.round(rect.bottom),
+      top: Math.round(rect.top),
+      height: Math.round(rect.height),
+      viewport: Math.round(viewport?.height ?? window.innerHeight),
+      portraitBottom: imgs.length
+        ? Math.round(Math.max(...imgs.map((i) => i.getBoundingClientRect().bottom)))
+        : 0,
+      overflowX: document.documentElement.scrollWidth - window.innerWidth,
+    };
+  })()`;
+  function assertVnStageLayout(layout, label) {
+    assert(layout, `${label}: VN 舞台或底部对话框未渲染`);
+    assert(
+      layout.bottom <= layout.viewport + 1,
+      `${label} VN 对话框超出可视区域：${JSON.stringify(layout)}`
+    );
+    assert(
+      layout.height <= layout.viewport * 0.55,
+      `${label} VN 对话框过高，挤压立绘：${JSON.stringify(layout)}`
+    );
+    assert(
+      layout.portraitBottom <= layout.top + 1,
+      `${label} VN 立绘被对话框遮挡：${JSON.stringify(layout)}`
+    );
+    assert(layout.overflowX <= 1, `${label} VN 舞台横向溢出：${layout.overflowX}px`);
+  }
+
   await cdp.eval(`document.querySelector('button[aria-label="更多场景状态"]')?.click()`);
   await waitForExpr(
     cdp,
@@ -591,6 +639,7 @@ try {
     `return !!document.querySelector('[aria-label="视觉小说舞台"]');`,
     'VN stage rendered'
   );
+  assertVnStageLayout(await cdp.eval(VN_LAYOUT_PROBE), '桌面');
   await cdp.eval(`(() => {
     const btn = [...document.querySelectorAll('[aria-label="视觉小说舞台"] button')].find(b => b.textContent?.includes('回到对话'));
     btn?.click();
@@ -612,6 +661,28 @@ try {
     `return !!document.querySelector('input[aria-label="向 AI 管家提要求"]');`,
     'workbench reopened for linter'
   );
+
+  // 9b. 场景/硬件一键预设：折叠区展开 → 五档按钮齐全 → 套用后给出成功提示
+  const presetApplied = await cdp.eval(`(() => {
+    const summary = [...document.querySelectorAll('summary')].find((s) =>
+      s.textContent?.includes('场景 / 硬件一键预设')
+    );
+    if (!summary) return false;
+    summary.click();
+    const labels = ['8G 显存均衡档', '核显防超时档', '云端省流档', 'CoC 调查跑团', 'DND 冒险跑团'];
+    const buttons = [...document.querySelectorAll('button')];
+    if (!labels.every((l) => buttons.some((b) => b.textContent?.trim() === l))) return false;
+    const btn = buttons.find((b) => b.textContent?.trim() === '云端省流档');
+    btn?.click();
+    return true;
+  })()`);
+  assert(presetApplied, 'scene preset picker missing (五档预设按钮应齐全)');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('已套用「云端省流档」');`,
+    'scene preset applied'
+  );
+
   await cdp.eval(`(() => {
     const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('模组体检 & 试跑'));
     tab?.click();
@@ -622,8 +693,288 @@ try {
      return text.includes('模组静态体检') && text.includes('零成本 Dry-Run 试跑');`,
     'mod linter tab rendered'
   );
+  const linterTouch = await cdp.eval(`(() => {
+    const input = document.querySelector('input[aria-label="模拟玩家输入"]');
+    const btn = [...document.querySelectorAll('button')].find((b) => b.textContent?.includes('换种子重测'));
+    const height = (el) => (el ? Math.round(el.getBoundingClientRect().height) : 0);
+    return { input: height(input), button: height(btn) };
+  })()`);
+  assert(
+    linterTouch.input >= 32 && linterTouch.button >= 32,
+    `模组体检触控热区过小：${JSON.stringify(linterTouch)}`
+  );
   await cdp.eval(`document.querySelector('button[aria-label="关闭 AI 管家"]')?.click()`);
   console.log('[e2e] 9/12 模组体检标签页静态体检与 Dry-Run 渲染通过');
+
+  // 9c. 导演绑档：角色卡绑定专属接口配置档 + 单独开启内心独白，并确认落盘
+  await waitForExpr(
+    cdp,
+    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+     if (!btn) return false;
+     btn.click();
+     return document.body.innerText.includes('角色与面具');`,
+    'settings opened for director binding'
+  );
+  await cdp.eval(`(() => {
+    const group = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '角色与面具');
+    group?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === '登场角色');`,
+    'roles group opened'
+  );
+  const openedCharactersTab = await cdp.eval(`(() => {
+    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '登场角色');
+    if (!tab) return false;
+    tab.click();
+    return true;
+  })()`);
+  assert(openedCharactersTab, '设置里找不到「登场角色」标签页');
+  const editOpened = await waitForExpr(
+    cdp,
+    `let raw;
+     try { raw = JSON.parse(localStorage.getItem('starlore_rp_state_v1') || 'null'); } catch { return false; }
+     const session = raw?.sessions?.find(s => s.id === raw.activeSessionId) || raw?.sessions?.[0];
+     const char = raw?.characters?.find(c => c.id === session?.characterId);
+     if (!char || !char.name) return false;
+     const row = [...document.querySelectorAll('[role="button"][tabindex="0"]')].find(el => el.textContent?.includes(char.name));
+     if (!row) return false;
+     row.click();
+     return char.name;`,
+    'character editor opened'
+  );
+  assert(editOpened, '未打开角色卡编辑面板');
+  await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => b.textContent?.includes('保存角色卡'));`,
+    'character editor form rendered'
+  );
+  const directorBound = await cdp.eval(`(() => {
+    const field = (text) => [...document.querySelectorAll('label')].find(l => l.textContent?.includes(text));
+    const profileSelect = field('专属接口配置档')?.querySelector('select');
+    const thoughtSelect = field('内心独白（导演 2.0）')?.querySelector('select');
+    if (!profileSelect || !thoughtSelect || profileSelect.options.length < 2) return null;
+    profileSelect.value = profileSelect.options[1].value;
+    profileSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    thoughtSelect.value = 'on';
+    thoughtSelect.dispatchEvent(new Event('change', { bubbles: true }));
+    return { profileId: profileSelect.value, profileLabel: profileSelect.options[1].textContent };
+  })()`);
+  assert(directorBound, '导演绑档下拉缺失，或前面没有建出可绑定的接口配置档');
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('保存角色卡'));
+    btn?.click();
+  })()`);
+  // 落盘有 600ms 防抖：显式触发 beforeunload 走立即 flush
+  await cdp.eval(`window.dispatchEvent(new Event('beforeunload'))`);
+  await sleep(300);
+  const boundDiag = await cdp.eval(`(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('starlore_rp_state_v1') || 'null');
+      const session = raw?.sessions?.find(s => s.id === raw.activeSessionId) || raw?.sessions?.[0];
+      const char = raw?.characters?.find(c => c.id === session?.characterId) || raw?.characters?.[0];
+      return JSON.stringify({ apiProfileId: char?.apiProfileId ?? null, innerThought: char?.innerThought ?? null });
+    } catch { return 'parse-failed'; }
+  })()`);
+  assert(
+    boundDiag.includes('"innerThought":true'),
+    `角色内心独白未被单独开启：${boundDiag}`
+  );
+  assert(
+    boundDiag.includes('"apiProfileId":"') && !boundDiag.includes('"apiProfileId":null'),
+    `角色未绑定专属接口配置档：${boundDiag}`
+  );
+  console.log('[e2e] 9c 导演绑档（专属配置档 + 内心独白）落盘通过');
+
+  // 9d. 内置示例包：模组工坊一键直装 .starlorepack
+  const discoverOpened = await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '示例库');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(discoverOpened, '登场角色工具栏缺少「示例库」入口');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('原创示例、订阅源与模组工坊');`,
+    'discover modal opened'
+  );
+  await cdp.eval(`(() => {
+    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('模组工坊'));
+    tab?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('雾港回声（示例·赛博悬疑）');`,
+    'sample module pack card rendered'
+  );
+  const packInstalled = await cdp.eval(`(() => {
+    const cards = [...document.querySelectorAll('div')].filter(
+      (d) => d.textContent?.includes('雾港回声（示例·赛博悬疑）') && d.textContent?.includes('一键直装')
+    );
+    const card = cards[cards.length - 1];
+    const btn = [...(card?.querySelectorAll('button') || [])].find(
+      (b) => b.textContent?.trim() === '一键直装'
+    );
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(packInstalled, '示例包卡片缺少「一键直装」按钮');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('已直装「雾港回声」');`,
+    'sample module pack installed'
+  );
+  // 关掉示例库与设置，回到对话页继续后面的用例
+  await cdp.eval(`window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+  await sleep(200);
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await sleep(200);
+  console.log('[e2e] 9d 内置示例包一键直装通过');
+
+  // 9e. 继续写常驻播放按钮 + 接话选项：候选胶囊 → 点选填入输入框
+  const actionBarProbe = await cdp.eval(`(() => {
+    const item = [...document.querySelectorAll('[data-msg-id]')].pop();
+    if (!item) return null;
+    return {
+      continueBtn: !!item.querySelector('button[aria-label="继续写下去"]'),
+      suggestBtn: !!item.querySelector('button[aria-label="帮我想几条接话"]'),
+    };
+  })()`);
+  assert(actionBarProbe, '找不到任何消息用于验证操作条');
+  assert(actionBarProbe.continueBtn, 'AI 回复下方缺少常驻「继续写」播放按钮');
+  assert(actionBarProbe.suggestBtn, 'AI 回复下方缺少「接话选项」按钮');
+
+  const suggestOpened = await cdp.eval(`(() => {
+    const item = [...document.querySelectorAll('[data-msg-id]')].pop();
+    const btn = item?.querySelector('button[aria-label="帮我想几条接话"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(suggestOpened, '接话按钮无法点击');
+  const suggestSettled = await waitForExpr(
+    cdp,
+    `const bar = document.querySelector('[data-reply-suggest]');
+     if (!bar) return false;
+     const options = bar.querySelectorAll('[data-reply-option]').length;
+     return options > 0 || /连不上|失败|接口|模型|额度|超时|错误/.test(bar.innerText);`,
+    'reply suggestions resolved'
+  );
+  assert(suggestSettled, '接话选项既没有候选也没有降级提示');
+  const suggestState = await cdp.eval(`(() => {
+    const bar = document.querySelector('[data-reply-suggest]');
+    return {
+      count: bar ? bar.querySelectorAll('[data-reply-option]').length : 0,
+      text: bar?.innerText || '',
+    };
+  })()`);
+
+  if (suggestState.count > 0) {
+    const picked = await cdp.eval(`(() => {
+      const btn = document.querySelector('[data-reply-option]');
+      const text = btn?.textContent?.trim() || '';
+      btn?.click();
+      return text;
+    })()`);
+    assert(picked && picked.length > 0, '接话候选内容为空');
+    await waitForExpr(
+      cdp,
+      `const box = document.querySelector('textarea[aria-label="输入你的发言"]');
+       return !!box && box.value.length > 0;`,
+      'reply suggestion filled composer'
+    );
+    await waitForExpr(
+      cdp,
+      `return !document.querySelector('[data-reply-suggest]');`,
+      'reply suggest bar closed after pick'
+    );
+    // 只填入不发送：清空草稿，避免影响后面用例
+    await cdp.eval(`(() => {
+      const box = document.querySelector('textarea[aria-label="输入你的发言"]');
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+      setter.call(box, '');
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    })()`);
+  } else {
+    // 离线 / 接口不可用：至少要有可重试的降级出口
+    const retried = await cdp.eval(`(() => {
+      const btn = document.querySelector('button[aria-label="换一批接话"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert(retried, '接话失败后缺少「换一批」重试入口');
+    await cdp.eval(`document.querySelector('button[aria-label="关闭接话选项"]')?.click()`);
+  }
+  console.log('[e2e] 9e 继续写常驻入口与接话选项通过');
+
+  // 9f. 操作条自定义：设置里关掉「编辑」→ 消息下方不再渲染该按钮，偏好落盘
+  await waitForExpr(
+    cdp,
+    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+     if (!btn) return false;
+     btn.click();
+     return document.body.innerText.includes('角色与面具');`,
+    'settings opened for action bar prefs'
+  );
+  await cdp.eval(`(() => {
+    const group = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '模型与引擎');
+    group?.click();
+  })()`);
+  const engineGroupOpened = await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === '界面与正文');`,
+    'engine group opened'
+  );
+  assert(engineGroupOpened, '设置里找不到「界面与正文」分组');
+  await cdp.eval(`(() => {
+    const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '界面与正文');
+    tab?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[data-action-item="edit"] input[type="checkbox"]');`,
+    'action bar preference list rendered'
+  );
+  const hiddenToggled = await cdp.eval(`(() => {
+    const box = document.querySelector('[data-action-item="edit"] input[type="checkbox"]');
+    if (!box || !box.checked) return false;
+    box.click();
+    return true;
+  })()`);
+  assert(hiddenToggled, '操作条「编辑」默认应为显示状态');
+  const draggableRows = await cdp.eval(`(() => {
+    const rows = [...document.querySelectorAll('[data-action-item]')];
+    return {
+      total: rows.length,
+      draggable: rows.filter((r) => r.getAttribute('draggable') === 'true').length,
+    };
+  })()`);
+  assert(
+    draggableRows.total > 0 && draggableRows.draggable === draggableRows.total,
+    `消息操作条应支持拖动排序：${JSON.stringify(draggableRows)}`
+  );
+  await cdp.eval(`window.dispatchEvent(new Event('beforeunload'))`);
+  await sleep(250);
+  const prefsHiddenSaved = await cdp.eval(`(() => {
+    try {
+      const raw = JSON.parse(localStorage.getItem('starlore_rp_state_v1') || 'null');
+      return raw?.actionBarPrefs?.hidden?.includes('edit') === true;
+    } catch { return false; }
+  })()`);
+  assert(prefsHiddenSaved, '操作条显隐偏好没有写进存档');
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await waitForExpr(
+    cdp,
+    `const item = [...document.querySelectorAll('[data-msg-id]')].pop();
+     return !!item && !item.querySelector('button[aria-label="编辑消息"]');`,
+    'edit action hidden in message bar'
+  );
+  console.log('[e2e] 9f 消息操作条显隐自定义与落盘通过');
+
 
   // 10. 战争迷雾：私密发言开关 → 知情范围提示出现 → 关掉后消失
   const privateOn = await cdp.eval(`(() => {
@@ -645,7 +996,33 @@ try {
     `return !document.body.innerText.includes('私密发言：这条消息只写入当前在场角色的知情范围');`,
     'fog-of-war private hint cleared'
   );
-  console.log('[e2e] 10/12 战争迷雾私密发言开关通过');
+
+  // 10b. 逐条勾选知情范围：点开消息上的眼睛 → 勾选面板出现 → 保存后收起
+  const pickerOpened = await cdp.eval(`(() => {
+    const item = [...document.querySelectorAll('[data-msg-id]')].pop();
+    const btn = item?.querySelector('button[aria-label="仅对在场角色可见"]');
+    if (!btn) return false;
+    btn.click();
+    return true;
+  })()`);
+  assert(pickerOpened, 'per-message visibility picker trigger missing');
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('谁知道这条消息（都不勾 = 全场公开）')
+       && !!document.querySelector('button[aria-label="关闭知情范围面板"]');`,
+    'per-message visibility picker rendered'
+  );
+  await cdp.eval(`(() => {
+    const panel = document.querySelector('button[aria-label="关闭知情范围面板"]')?.parentElement?.parentElement;
+    const btn = [...(panel?.querySelectorAll('button') || [])].find((b) => b.textContent?.trim() === '保存');
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return !document.body.innerText.includes('谁知道这条消息（都不勾 = 全场公开）');`,
+    'per-message visibility picker closed'
+  );
+  console.log('[e2e] 10/12 战争迷雾私密发言开关与逐条知情勾选通过');
 
   // 10b. 长对话渲染窗口：超过 50 条只渲染最近一页；加载更早后眼前消息不跳走
   // 页面卸载时会 flush 内存里的旧状态，直接改 localStorage 会被覆盖；
@@ -733,6 +1110,7 @@ try {
   // 11. 手机比例适配：9:20（360×800）与 3:4（600×800）不允许出现横向溢出
   const viewports = [
     { name: '9:20', width: 360, height: 800 },
+    { name: '430 宽', width: 430, height: 932 },
     { name: '3:4', width: 600, height: 800 },
   ];
   for (const vp of viewports) {
@@ -812,6 +1190,43 @@ try {
 
     await cdp.eval(`document.querySelector('[role="dialog"] button[aria-label="关闭"]')?.click()`);
     await sleep(150);
+
+    // 手机竖屏 VN：立绘按人数等分、对话框不超可视区且不压住立绘
+    const mobileVnOpened = await cdp.eval(`(() => {
+      const btn = document.querySelector('button[aria-label="更多场景状态"]');
+      if (!btn) return false;
+      btn.click();
+      return true;
+    })()`);
+    assert(mobileVnOpened, `${vp.name}: 场景状态菜单入口缺失`);
+    await waitForExpr(
+      cdp,
+      `return !!document.querySelector('[role="menu"][aria-label="更多场景状态"]');`,
+      `${vp.name} scene menu`
+    );
+    const mobileVnToggled = await cdp.eval(`(() => {
+      const item = [...document.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.includes('VN 剧场模式'));
+      if (!item) return false;
+      item.click();
+      return true;
+    })()`);
+    assert(mobileVnToggled, `${vp.name}: VN 剧场模式菜单项缺失`);
+    await waitForExpr(
+      cdp,
+      `return !!document.querySelector('[aria-label="视觉小说舞台"]');`,
+      `${vp.name} VN stage rendered`
+    );
+    await sleep(250);
+    assertVnStageLayout(await cdp.eval(VN_LAYOUT_PROBE), vp.name);
+    await cdp.eval(`(() => {
+      const btn = [...document.querySelectorAll('[aria-label="视觉小说舞台"] button')].find((b) => b.textContent?.includes('回到对话'));
+      btn?.click();
+    })()`);
+    await waitForExpr(
+      cdp,
+      `return !document.querySelector('[aria-label="视觉小说舞台"]');`,
+      `${vp.name} VN stage closed`
+    );
     console.log(`[e2e] 12/12 ${vp.name} 手机比例适配通过`);
   }
   await cdp.call('Emulation.clearDeviceMetricsOverride');

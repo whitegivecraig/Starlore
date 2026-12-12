@@ -8,6 +8,7 @@ import {
   buildInnerThoughtPrompt,
   parseInnerThought,
   resolveCharacterApiConfig,
+  resolveInnerThoughtEnabled,
   resolveTheaterBeat,
 } from '../src/utils/directorEngine.ts';
 import type { TheaterBeat } from '../src/utils/directorEngine.ts';
@@ -104,6 +105,21 @@ function makeMessage(
   messageSeq += 1;
   return { id: `m-${messageSeq}`, role, content, timestamp: messageSeq, ...extra };
 }
+
+test('导演 2.0 · 内心独白三态开关：角色卡显式设置优先，缺省跟随全局', () => {
+  assert.equal(resolveInnerThoughtEnabled({}, true), true);
+  assert.equal(resolveInnerThoughtEnabled({}, false), false);
+  assert.equal(resolveInnerThoughtEnabled(null, true), true);
+  assert.equal(resolveInnerThoughtEnabled(undefined, false), false);
+  // 角色卡显式开/关都能越级生效，长剧情里可以只让关键角色动脑
+  assert.equal(resolveInnerThoughtEnabled({ innerThought: true }, false), true);
+  assert.equal(resolveInnerThoughtEnabled({ innerThought: false }, true), false);
+  // 脏数据（非布尔）按缺省处理
+  assert.equal(
+    resolveInnerThoughtEnabled({ innerThought: 'yes' as unknown as boolean }, true),
+    true
+  );
+});
 
 test('导演 2.0 · 内心独白提示词：注入人设、最近剧情与世界局势，并要求只输出 1–2 句', () => {
   const messages = Array.from({ length: 8 }, (_, i) =>

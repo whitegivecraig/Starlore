@@ -1,7 +1,14 @@
 import type { ImportedCharacter } from './cardImport.ts';
 import { uid } from './id.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
-import type { ApiConfig, Worldbook } from '../types/index.ts';
+import { normalizePlotPlan } from './plotPlan.ts';
+import type {
+  ApiConfig,
+  PlotPlan,
+  SidecarTaskType,
+  TrpgRulePreset,
+  Worldbook,
+} from '../types/index.ts';
 
 export interface DiscoverFeedEntryInput {
   title: string;
@@ -44,26 +51,40 @@ export interface DiscoverFeed {
 /* ───────────────── 模组工坊：包索引 / 版本检测 / 硬件预设 ───────────────── */
 
 /** 硬件预设：一键把接口配置调成对应档位 */
-export type HardwarePresetId = 'local8g' | 'cloudSaver';
+export type HardwarePresetId =
+  | 'local8g'
+  | 'igpuTimeout'
+  | 'cloudSaver'
+  | 'coc7e'
+  | 'dnd5e';
 
 export interface DiscoverHardwarePreset {
   id: HardwarePresetId;
   label: string;
   description: string;
+  /** 场景标签：本地硬件 / 云端 / 跑团，用于分组展示 */
+  group: 'hardware' | 'cloud' | 'trpg';
   /** 套用后写入 ApiConfig 的补丁（不含接口地址与密钥） */
   apiPatch: Partial<ApiConfig>;
+  /**
+   * 旁路分流策略：只覆盖任务开关，保留用户已填的旁路地址与密钥。
+   * 没配旁路模型时只是把策略存下来，等用户填了自动生效。
+   */
+  sidecarTasks?: Partial<Record<SidecarTaskType, boolean>>;
+  /** 跑团预设：套用时写入当前存档的 plot.trpgPreset（仅影响当前存档） */
+  trpgPreset?: TrpgRulePreset;
 }
 
 /**
- * 两档常用预设：
- * - local8g：8G 显存本地推理，缩上下文与输出长度、关掉额外后台任务，避免爆显存；
- * - cloudSaver：云端中转按量付费，拉长上下文但关掉自动精修/自动摘要，省 Token。
+ * 五档一键预设：覆盖「本地 8G 均衡 / 核显防超时 / 云端省流 / CoC / DND」五种常见起手式。
+ * 采样、超时、后台任务与旁路任务一次配齐，接口地址与密钥永不改动。
  */
 export const HARDWARE_PRESETS: DiscoverHardwarePreset[] = [
   {
     id: 'local8g',
-    label: '8G 显存本地档',
+    label: '8G 显存均衡档',
     description: '本地 Q4 7B：8K 上下文、输出上限 768、抗复读 mild，关闭思考与后台自动任务，稳而不爆显存。',
+    group: 'hardware',
     apiPatch: {
       model: 'qwen2.5-7b-instruct',
       contextWindow: 8192,
@@ -79,11 +100,53 @@ export const HARDWARE_PRESETS: DiscoverHardwarePreset[] = [
       autoSummary: false,
       maxPromptChars: 9000,
     },
+    sidecarTasks: {
+      summary: true,
+      cardRefine: false,
+      innerThought: true,
+      worldEvolve: true,
+      mediaDirector: false,
+      characterGen: false,
+      extensionGen: false,
+    },
+  },
+  {
+    id: 'igpuTimeout',
+    label: '核显防超时档',
+    description:
+      '核显 / 小显存跑本地模型：首字等待放宽到 300 秒、字间空闲 120 秒，上下文与输出压短，关掉思考与后台任务，优先保证「不半路超时」。',
+    group: 'hardware',
+    apiPatch: {
+      contextWindow: 4096,
+      maxTokens: 512,
+      temperature: 0.7,
+      topP: 0.9,
+      minP: 0.05,
+      antiRepeat: 'mild',
+      repeatWindow: 192,
+      samplerBackend: 'auto',
+      disableThinking: true,
+      firstTokenTimeoutSec: 300,
+      idleTimeoutSec: 120,
+      maxPromptChars: 6000,
+      autoRefineCards: false,
+      autoSummary: false,
+    },
+    sidecarTasks: {
+      summary: true,
+      cardRefine: false,
+      innerThought: true,
+      worldEvolve: true,
+      mediaDirector: false,
+      characterGen: true,
+      extensionGen: false,
+    },
   },
   {
     id: 'cloudSaver',
     label: '云端省流档',
     description: '云端中转：64K 上下文、输出上限 1200、抗复读关闭，关闭自动精修与自动摘要，按量付费更省。',
+    group: 'cloud',
     apiPatch: {
       model: 'deepseek-chat',
       contextWindow: 65536,
@@ -97,6 +160,68 @@ export const HARDWARE_PRESETS: DiscoverHardwarePreset[] = [
       autoSummary: false,
       maxPromptChars: 16000,
     },
+    sidecarTasks: {
+      summary: true,
+      cardRefine: false,
+      innerThought: true,
+      worldEvolve: true,
+      mediaDirector: false,
+      characterGen: false,
+      extensionGen: false,
+    },
+  },
+  {
+    id: 'coc7e',
+    label: 'CoC 调查跑团',
+    description:
+      '克苏鲁的呼唤 7e：低温低发散（0.6）、输出 900，开启世界账本自动演化与内心独白，旁路只保留摘要与账本，把跑团规则写进当前存档。',
+    group: 'trpg',
+    apiPatch: {
+      temperature: 0.6,
+      topP: 0.9,
+      minP: 0.05,
+      maxTokens: 900,
+      antiRepeat: 'mild',
+      repeatWindow: 256,
+      autoWorldState: true,
+      autoCast: true,
+    },
+    sidecarTasks: {
+      summary: true,
+      cardRefine: false,
+      innerThought: true,
+      worldEvolve: true,
+      mediaDirector: false,
+      characterGen: false,
+      extensionGen: false,
+    },
+    trpgPreset: 'coc7',
+  },
+  {
+    id: 'dnd5e',
+    label: 'DND 冒险跑团',
+    description:
+      '龙与地下城 5e：节奏更活（0.8）、输出 1200，开启自动登场人物与世界账本演化，跑团规则写进当前存档。',
+    group: 'trpg',
+    apiPatch: {
+      temperature: 0.8,
+      topP: 0.95,
+      maxTokens: 1200,
+      antiRepeat: 'mild',
+      repeatWindow: 256,
+      autoWorldState: true,
+      autoCast: true,
+    },
+    sidecarTasks: {
+      summary: true,
+      cardRefine: false,
+      innerThought: true,
+      worldEvolve: true,
+      mediaDirector: false,
+      characterGen: false,
+      extensionGen: false,
+    },
+    trpgPreset: 'dnd5e',
   },
 ];
 
@@ -105,24 +230,64 @@ export function resolveHardwarePreset(id: unknown): DiscoverHardwarePreset | nul
   return HARDWARE_PRESETS.find((preset) => preset.id === id) ?? null;
 }
 
+/** 预设分组标题：向导与管家按这三组展示 */
+export const HARDWARE_PRESET_GROUPS: Array<{
+  group: DiscoverHardwarePreset['group'];
+  label: string;
+}> = [
+  { group: 'hardware', label: '本地硬件' },
+  { group: 'cloud', label: '云端省流' },
+  { group: 'trpg', label: '跑团场景' },
+];
+
 /**
  * 生成「一键套用」的配置补丁：
  * - 接口地址与当前档位同族（本地 ↔ 云端）时才改模型名，避免把云端模型名写进本地服务；
+ * - 旁路只合并任务开关，保留用户已经填好的地址与密钥；
  * - 其余字段原样套用，用户之后仍可手动微调。
  */
 export function buildHardwarePresetPatch(
   id: unknown,
-  apiConfig?: Pick<ApiConfig, 'baseUrl'> | null
+  apiConfig?: Pick<ApiConfig, 'baseUrl' | 'sidecar'> | null
 ): Partial<ApiConfig> | null {
   const preset = resolveHardwarePreset(id);
   if (!preset) return null;
   const patch: Partial<ApiConfig> = { ...preset.apiPatch };
   const local = apiConfig ? isLocalBaseUrl(apiConfig.baseUrl) : false;
-  const presetIsLocal = preset.id === 'local8g';
+  const presetIsLocal = preset.id === 'local8g' || preset.id === 'igpuTimeout';
   if (apiConfig && local !== presetIsLocal) {
     delete patch.model;
   }
+  if (preset.sidecarTasks) {
+    const current = apiConfig?.sidecar;
+    patch.sidecar = {
+      enabled: current?.enabled ?? false,
+      fallbackToPrimary: current?.fallbackToPrimary !== false,
+      ...(current?.protocol ? { protocol: current.protocol } : {}),
+      ...(current?.baseUrl ? { baseUrl: current.baseUrl } : {}),
+      ...(current?.apiKey ? { apiKey: current.apiKey } : {}),
+      ...(current?.model ? { model: current.model } : {}),
+      tasks: { ...(current?.tasks ?? {}), ...preset.sidecarTasks },
+    };
+  }
   return patch;
+}
+
+/**
+ * 跑团预设套用到当前存档时生成 plot：跑团规则只影响这一个存档，
+ * 因此单独返回给调用方写 updateSessionMeta，避免污染全局配置。
+ */
+export function buildHardwarePresetPlotPatch(
+  id: unknown,
+  currentPlot?: Partial<PlotPlan> | null
+): PlotPlan | null {
+  const preset = resolveHardwarePreset(id);
+  if (!preset?.trpgPreset) return null;
+  return normalizePlotPlan({
+    ...(currentPlot ?? {}),
+    trpgPreset: preset.trpgPreset,
+    enabled: true,
+  });
 }
 
 /** 工坊索引里的一个模组包条目 */
@@ -158,10 +323,8 @@ function asTags(v: unknown): string[] {
 
 function asPresetIds(v: unknown): HardwarePresetId[] {
   if (!Array.isArray(v)) return HARDWARE_PRESETS.map((p) => p.id);
-  const ids = v.filter(
-    (id): id is HardwarePresetId =>
-      id === 'local8g' || id === 'cloudSaver'
-  );
+  const known = new Set(HARDWARE_PRESETS.map((p) => p.id));
+  const ids = v.filter((id): id is HardwarePresetId => typeof id === 'string' && known.has(id as HardwarePresetId));
   return ids.length > 0 ? Array.from(new Set(ids)) : HARDWARE_PRESETS.map((p) => p.id);
 }
 

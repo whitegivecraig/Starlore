@@ -61,6 +61,7 @@ interface MetaRecord {
   mediaConfig: PersistedState['mediaConfig'];
   balance: PersistedState['balance'];
   textRules: PersistedState['textRules'];
+  actionBarPrefs?: PersistedState['actionBarPrefs'];
   extensions?: PersistedState['extensions'];
   seededPresetIds?: PersistedState['seededPresetIds'];
   ts: number;
@@ -340,6 +341,7 @@ export async function saveShardedState(
           mediaConfig: next.mediaConfig,
           balance: next.balance,
           textRules: next.textRules,
+          actionBarPrefs: next.actionBarPrefs,
           extensions: next.extensions,
           seededPresetIds: next.seededPresetIds,
           ts,
@@ -415,6 +417,7 @@ export async function loadShardedState(): Promise<ShardedLoadResult | null> {
               mediaConfig: meta.mediaConfig,
               balance: meta.balance,
               textRules: meta.textRules,
+              actionBarPrefs: meta.actionBarPrefs,
               extensions: meta.extensions,
               seededPresetIds: meta.seededPresetIds,
             },

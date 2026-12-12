@@ -33,6 +33,10 @@ interface SpeechRun {
   urls: string[];
   /** 取消时把「等待播放结束」的 Promise 解开，避免循环卡死 */
   resolveAudio: (() => void) | null;
+  /** 因切后台暂停了远端音频：回前台从原位置继续 */
+  pausedByBackground: boolean;
+  /** 因切后台暂停了系统语音：回前台 resume */
+  synthPausedByBackground: boolean;
 }
 
 function createRun(key: number): SpeechRun {
@@ -43,6 +47,8 @@ function createRun(key: number): SpeechRun {
     audio: null,
     urls: [],
     resolveAudio: null,
+    pausedByBackground: false,
+    synthPausedByBackground: false,
   };
 }
 
@@ -238,6 +244,73 @@ export function useSpeech(mediaConfig: MediaConfig, apiConfig: ApiConfig) {
   );
 
   useEffect(() => stop, [stop]);
+
+  /**
+   * 手机切到后台时，Android WebView 会抢占音频焦点。
+   * 主动暂停再恢复，比让系统硬打断更稳；恢复失败就停掉本次朗读，
+   * 避免 UI 卡在「正在朗读」而实际没声音。
+   */
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+
+    const handleVisibility = () => {
+      const visible = document.visibilityState !== 'hidden';
+      const run = runRef.current;
+
+      if (!visible) {
+        if (run.audio && !run.audio.paused) {
+          try {
+            run.audio.pause();
+            run.pausedByBackground = true;
+          } catch {
+            /* ignore */
+          }
+        }
+        if (
+          typeof window !== 'undefined' &&
+          'speechSynthesis' in window &&
+          window.speechSynthesis.speaking &&
+          !window.speechSynthesis.paused
+        ) {
+          try {
+            window.speechSynthesis.pause();
+            run.synthPausedByBackground = true;
+          } catch {
+            /* ignore */
+          }
+        }
+        return;
+      }
+
+      if (run.pausedByBackground && run.audio) {
+        run.pausedByBackground = false;
+        run.audio.play().catch(() => {
+          if (runRef.current.key === run.key) stop();
+        });
+      }
+
+      if (run.synthPausedByBackground) {
+        run.synthPausedByBackground = false;
+        try {
+          window.speechSynthesis.resume();
+        } catch {
+          /* ignore */
+        }
+        // WebView 后台打断后可能出现「paused 已复位但引擎没出声」的幽灵状态
+        const key = run.key;
+        window.setTimeout(() => {
+          if (runRef.current.key !== key) return;
+          if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+          if (!window.speechSynthesis.speaking && !window.speechSynthesis.pending) {
+            setSpeakingId(null);
+          }
+        }, 1200);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => document.removeEventListener('visibilitychange', handleVisibility);
+  }, [stop]);
 
   return {
     speak,

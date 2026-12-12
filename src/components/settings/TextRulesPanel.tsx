@@ -1,6 +1,29 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Copy, Palette, Plus, RotateCcw, Sparkles, Trash2, Upload } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  GripVertical,
+  ListOrdered,
+  Palette,
+  Plus,
+  RotateCcw,
+  Sparkles,
+  Trash2,
+  Upload,
+} from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
+import {
+  ACTION_BAR_ITEMS,
+  DEFAULT_ACTION_ORDER,
+  moveActionItem,
+  moveActionToIndex,
+  normalizeActionPrefs,
+  toggleActionHidden,
+  type ActionBarPrefs,
+  type MessageActionId,
+} from '../../utils/messageActionBar.ts';
 import {
   RULE_TEMPLATES,
   applyTextRules,
@@ -20,6 +43,7 @@ import {
   type UiSkinId,
 } from '../../utils/uiSkins.ts';
 import { MessageContent } from '../MessageContent.tsx';
+import { cn } from '../ui/cn.ts';
 import { Alert, Badge, Button, EmptyState, IconButton, Input, SectionCard, Textarea } from '../ui/index.ts';
 
 const PREVIEW_TEXT = [
@@ -36,13 +60,19 @@ const PREVIEW_TEXT = [
  * 只改显示，不改存档原文——导出和同步仍然是原始内容。
  */
 export const TextRulesPanel: React.FC = () => {
-  const { textRules, setTextRules } = useAppStore();
+  const { textRules, setTextRules, actionBarPrefs, setActionBarPrefs } = useAppStore();
   const [preview, setPreview] = useState(PREVIEW_TEXT);
   const [activeSkin, setActiveSkin] = useState<UiSkinId>(() => readStoredUiSkin());
   const [customUi, setCustomUi] = useState<CustomUiTheme | null>(() => readStoredCustomUi());
   const [rawUiCode, setRawUiCode] = useState('');
   const [uiNotice, setUiNotice] = useState<string | null>(null);
   const [uiErr, setUiErr] = useState<string | null>(null);
+  /** 拖拽排序：正在拖的项与当前悬停行（手机上仍用 ↑↓） */
+  const [draggingId, setDraggingId] = useState<MessageActionId | null>(null);
+  const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
+
+  const actionPrefs = normalizeActionPrefs(actionBarPrefs);
+  const commitActionPrefs = (next: ActionBarPrefs) => setActionBarPrefs(next);
 
   useEffect(() => {
     const sync = () => {
@@ -221,6 +251,135 @@ export const TextRulesPanel: React.FC = () => {
               </div>
             </div>
           </div>
+        </div>
+      </SectionCard>
+
+      {/* ── 消息操作条：勾选显隐 + 上下排序 ────────────────────── */}
+      <SectionCard
+        title="消息操作条"
+        icon={<ListOrdered className="h-3.5 w-3.5 text-accent" />}
+        aside={
+          <Badge tone="info">
+            {`${DEFAULT_ACTION_ORDER.length - actionPrefs.hidden.length}/${DEFAULT_ACTION_ORDER.length} 项显示`}
+          </Badge>
+        }
+        bodyClassName="space-y-2"
+      >
+        <div data-setting-anchor="action-bar" className="space-y-1.5">
+          <p className="text-[11px] leading-relaxed text-fg-muted">
+            每条 AI 回复下方那一排小按钮：勾选要显示的项，拖动行或按 ↑ ↓ 调整顺序。
+            「继续写」「接话选项」也在这里开关，偏好随存档一起保存。
+          </p>
+          {actionPrefs.order.map((id, index) => {
+            const meta = ACTION_BAR_ITEMS.find((item) => item.id === id);
+            if (!meta) return null;
+            const visible = !actionPrefs.hidden.includes(id);
+            const dragging = draggingId === id;
+            const dropTarget = dragOverIndex === index && draggingId !== null && !dragging;
+            return (
+              <div
+                key={id}
+                data-action-item={id}
+                draggable
+                onDragStart={(e) => {
+                  // 勾选框 / 箭头按钮上按下时不启动拖拽，避免误触
+                  if ((e.target as HTMLElement).closest('input,button')) {
+                    e.preventDefault();
+                    return;
+                  }
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData('text/plain', id);
+                  setDraggingId(id);
+                }}
+                onDragOver={(e) => {
+                  if (!draggingId || draggingId === id) return;
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect = 'move';
+                  if (dragOverIndex !== index) setDragOverIndex(index);
+                }}
+                onDragLeave={() => {
+                  setDragOverIndex((prev) => (prev === index ? null : prev));
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const from = draggingId;
+                  setDraggingId(null);
+                  setDragOverIndex(null);
+                  if (!from || from === id) return;
+                  commitActionPrefs({
+                    ...actionPrefs,
+                    order: moveActionToIndex(actionPrefs.order, from, index),
+                  });
+                }}
+                onDragEnd={() => {
+                  setDraggingId(null);
+                  setDragOverIndex(null);
+                }}
+                className={cn(
+                  'flex items-center gap-2 rounded-lg border bg-inset px-2 py-1.5 transition-colors',
+                  dragging ? 'border-accent-line opacity-50' : 'border-line',
+                  dropTarget ? 'border-accent bg-accent-soft/30' : ''
+                )}
+              >
+                <GripVertical
+                  className="h-3.5 w-3.5 shrink-0 cursor-grab text-fg-subtle active:cursor-grabbing"
+                  aria-hidden="true"
+                />
+                <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-2 text-[11px] text-fg">
+                  <input
+                    type="checkbox"
+                    checked={visible}
+                    onChange={() =>
+                      commitActionPrefs({
+                        ...actionPrefs,
+                        hidden: toggleActionHidden(actionPrefs.hidden, id),
+                      })
+                    }
+                    className="accent-accent"
+                  />
+                  <span className="shrink-0 font-medium">{meta.label}</span>
+                  <span className="hidden truncate text-[10px] text-fg-subtle sm:inline">
+                    {meta.hint}
+                  </span>
+                </label>
+                <div className="flex shrink-0 items-center gap-0.5">
+                  <IconButton
+                    size="icon-sm"
+                    label={`上移「${meta.label}」`}
+                    disabled={index === 0}
+                    onClick={() =>
+                      commitActionPrefs({
+                        ...actionPrefs,
+                        order: moveActionItem(actionPrefs.order, id, -1),
+                      })
+                    }
+                  >
+                    <ChevronUp className="h-3.5 w-3.5" />
+                  </IconButton>
+                  <IconButton
+                    size="icon-sm"
+                    label={`下移「${meta.label}」`}
+                    disabled={index === actionPrefs.order.length - 1}
+                    onClick={() =>
+                      commitActionPrefs({
+                        ...actionPrefs,
+                        order: moveActionItem(actionPrefs.order, id, 1),
+                      })
+                    }
+                  >
+                    <ChevronDown className="h-3.5 w-3.5" />
+                  </IconButton>
+                </div>
+              </div>
+            );
+          })}
+          <Button
+            size="xs"
+            icon={<RotateCcw className="h-3 w-3" />}
+            onClick={() => commitActionPrefs({ order: DEFAULT_ACTION_ORDER, hidden: [] })}
+          >
+            恢复默认
+          </Button>
         </div>
       </SectionCard>
 

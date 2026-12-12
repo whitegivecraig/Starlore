@@ -1,0 +1,543 @@
+/**
+ * 持久化引擎：首屏 localStorage → IndexedDB 分片 → 原生保险库 / OPFS 抢救恢复，
+ * 外加大体积媒体的沉降与按需回填。
+ *
+ * 从 `AppStoreProvider.tsx` 抽出来的原因：这一段是纯「读盘 / 写盘 / 错误提示」，
+ * 与业务 action 无关，但占了 Provider 近一半体积，且几乎每次改动都碰不到它。
+ */
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { ChatSession } from '../types/index.ts';
+import {
+  hasLocalOverflowed,
+  loadIdbSnapshot,
+  loadLocalSnapshot,
+  loadShardedState,
+  markLocalOverflowed,
+  saveLocalSnapshot,
+  saveShardedState,
+} from '../utils/persistStore.ts';
+import {
+  getNativeVaultInfo,
+  getLinkedBackupDirectoryName,
+  isTauriVaultAvailable,
+  listVaultSessions,
+  mirrorShardedToBackupDirectory,
+  readLegacyNativeVault,
+  readVaultShard,
+  requestBrowserPersistence,
+  saveShardedNativeVault,
+  type VaultMetaPayload,
+} from '../utils/localVault.ts';
+import {
+  getOpfsVaultInfo,
+  isOpfsAvailable,
+  listOpfsMediaHashes,
+  loadOpfsMedia,
+  loadOpfsVaultState,
+  saveOpfsMedia,
+  saveShardedOpfsVault,
+} from '../utils/opfsVault.ts';
+import {
+  collectMediaRefs,
+  expandMediaInState,
+  sinkMediaInState,
+} from '../utils/mediaVault.ts';
+import {
+  buildInitialSession,
+  normalizePersistedState,
+  parsePersistedState,
+} from './stateNormalizer.ts';
+import {
+  DEFAULT_API_CONFIG,
+  DEFAULT_MEDIA_CONFIG,
+  PRESET_CHARACTERS,
+  PRESET_PERSONAS,
+  PRESET_WORLDBOOKS,
+} from '../data/presets.ts';
+import { ensureApiProfiles } from '../utils/apiProfiles.ts';
+import type { PersistedState } from './useAppStore.ts';
+
+export interface PersistenceBoot {
+  state: PersistedState;
+  ts: number;
+  hadLocal: boolean;
+}
+
+export interface StorePersistence {
+  storageError: string | null;
+  vaultError: string | null;
+  hydrated: boolean;
+  /** 读当前最新状态：同步导出、增量同步等「非渲染期」路径用 */
+  getState: () => PersistedState;
+  /** 把最新状态写进 ref：Provider 的同步提交语义靠它保持同 tick 可见 */
+  writeState: (next: PersistedState) => void;
+}
+
+function defaultState(): PersistedState {
+  const firstSession = buildInitialSession(PRESET_CHARACTERS[0], PRESET_PERSONAS[0]);
+  return {
+    characters: PRESET_CHARACTERS,
+    worldbooks: PRESET_WORLDBOOKS,
+    personas: PRESET_PERSONAS,
+    sessions: [firstSession],
+    summaries: [],
+    activeSessionId: firstSession.id,
+    apiConfig: ensureApiProfiles(DEFAULT_API_CONFIG),
+    mediaConfig: DEFAULT_MEDIA_CONFIG,
+    balance: null,
+    textRules: [],
+  };
+}
+
+/**
+ * 启动时的同步快照：先读 localStorage 立刻渲染，IndexedDB 里更新的版本稍后异步补上
+ * （localStorage 写满后仍在玩的进度就存在 IndexedDB 里）。
+ */
+export function loadInitialState(): { state: PersistedState; ts: number; hadLocal: boolean } {
+  const snapshot = loadLocalSnapshot();
+  const parsed = parsePersistedState(snapshot?.json ?? null);
+  return {
+    state: parsed ?? defaultState(),
+    ts: snapshot?.ts ?? 0,
+    hadLocal: !!parsed,
+  };
+}
+
+export function useStorePersistence(
+  boot: PersistenceBoot,
+  state: PersistedState,
+  setState: React.Dispatch<React.SetStateAction<PersistedState>>
+): StorePersistence {
+  const [storageError, setStorageError] = useState<string | null>(null);
+  const [vaultError, setVaultError] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  const storedTs = useRef(boot.ts);
+  const persistEnabled = useRef(false);
+  const latestState = useRef(state);
+  const prevPersistedState = useRef<PersistedState | null>(null);
+  const localOverflowed = useRef(hasLocalOverflowed());
+  const persistTimer = useRef<number | null>(null);
+  const lastVaultMirrorTs = useRef(0);
+  const lastVaultState = useRef<PersistedState | null>(null);
+  const lastBackupDirectoryState = useRef<PersistedState | null>(null);
+  const vaultWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  /** 已确认落在 OPFS media 分片里的哈希：只有这些引用才能安全剥离 */
+  const confirmedMedia = useRef<Set<string>>(new Set());
+
+  const writeState = useCallback((next: PersistedState) => {
+    latestState.current = next;
+  }, []);
+
+  const getState = useCallback(() => latestState.current, []);
+
+  /** 按需回填：只读当前这批状态真正用到的媒体分片，不整库加载 */
+  const inflateState = useCallback(
+    async <T extends Partial<PersistedState>>(partial: T): Promise<T> => {
+      const refs = collectMediaRefs(partial);
+      if (refs.length === 0) return partial;
+      const pool = await loadOpfsMedia(refs);
+      return Object.keys(pool).length > 0 ? expandMediaInState(partial, pool) : partial;
+    },
+    []
+  );
+
+  /**
+   * 落盘前的媒体沉降：已确认的媒体换成引用，新发现的媒体先写 OPFS，
+   * 本轮仍保持内联，下一轮保存时再剥离 —— 绝不写入「有引用没内容」的存档。
+   */
+  const sinkForPersist = useCallback((snapshot: PersistedState): PersistedState => {
+    if (isTauriVaultAvailable() || !isOpfsAvailable()) return snapshot;
+    const result = sinkMediaInState(snapshot, {
+      canSink: (hash) => confirmedMedia.current.has(hash),
+    });
+    const newHashes = Object.keys(result.discovered);
+    if (newHashes.length > 0) {
+      void saveOpfsMedia(result.discovered).then((ok) => {
+        if (!ok) return;
+        for (const hash of newHashes) confirmedMedia.current.add(hash);
+      });
+    }
+    return result.state;
+  }, []);
+
+  const persist = useCallback(
+    (snapshot: PersistedState) => {
+      const ts = Date.now();
+      storedTs.current = ts;
+      const persistState = sinkForPersist(snapshot);
+      const prevSnapshot = prevPersistedState.current;
+      prevPersistedState.current = persistState;
+
+      const shardedPromise = saveShardedState(prevSnapshot, persistState, ts);
+
+      if (!localOverflowed.current) {
+        try {
+          const json = JSON.stringify(persistState);
+          const localOk = saveLocalSnapshot({ json, ts });
+          if (localOk) {
+            setStorageError((prev) => (prev === null ? prev : null));
+          } else {
+            localOverflowed.current = true;
+            markLocalOverflowed(true);
+          }
+        } catch {
+          localOverflowed.current = true;
+          markLocalOverflowed(true);
+        }
+      }
+
+      // 至少每 15 秒向独立保险库增量镜像一次。写入串行执行，只有成功后才推进各后端基准；
+      // 任一分片失败都会保留旧基准，后续落盘自动补写，并通过现有顶部横幅提示。
+      if (ts - lastVaultMirrorTs.current >= 15000) {
+        lastVaultMirrorTs.current = ts;
+        const run = async () => {
+          const jobs: Array<{
+            kind: 'native' | 'directory' | 'opfs';
+            start: () => Promise<boolean>;
+          }> = [];
+
+          if (isTauriVaultAvailable()) {
+            jobs.push({
+              kind: 'native',
+              start: () => saveShardedNativeVault(lastVaultState.current, persistState, ts),
+            });
+          } else {
+            const linkedDirectory = await getLinkedBackupDirectoryName();
+            if (linkedDirectory) {
+              jobs.push({
+                kind: 'directory',
+                start: () => mirrorShardedToBackupDirectory(
+                  lastBackupDirectoryState.current,
+                  persistState,
+                  ts
+                ),
+              });
+            }
+            if (isOpfsAvailable()) {
+              jobs.push({
+                kind: 'opfs',
+                start: () => saveShardedOpfsVault(lastVaultState.current, persistState, ts),
+              });
+            }
+          }
+
+          if (jobs.length === 0) return;
+          const results = await Promise.all(jobs.map((job) => job.start()));
+          let failed = false;
+          results.forEach((ok, index) => {
+            const { kind } = jobs[index];
+            if (!ok) {
+              failed = true;
+              return;
+            }
+            if (kind === 'directory') lastBackupDirectoryState.current = persistState;
+            else lastVaultState.current = persistState;
+          });
+
+          if (failed) {
+            lastVaultMirrorTs.current = 0;
+            setVaultError('独立保险库最近一次写入失败，当前更改将在下次保存时重试。请检查磁盘空间、文件夹权限，并尽快手动导出 JSON 备份。');
+          } else {
+            setVaultError(null);
+          }
+        };
+        vaultWriteQueue.current = vaultWriteQueue.current.then(run, run).catch(() => {
+          lastVaultMirrorTs.current = 0;
+          setVaultError('独立保险库写入异常，当前更改将在下次保存时重试。请尽快手动导出 JSON 备份。');
+        });
+      }
+
+      if (localOverflowed.current) {
+        void shardedPromise.then((idbOk) => {
+          setStorageError(
+            idbOk
+              ? null
+              : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
+          );
+        });
+      } else {
+        void shardedPromise;
+      }
+    },
+    [sinkForPersist]
+  );
+
+  /** 从保险库恢复后把状态写回 IndexedDB 时也要先沉降，否则大存档又整包塞回去 */
+  const reseedSharded = useCallback(
+    (next: PersistedState, ts: number) => {
+      void saveShardedState(null, sinkForPersist(next), ts);
+    },
+    [sinkForPersist]
+  );
+
+  // 启动水合：localStorage 已经用于首屏，这里从 IndexedDB v2 分片（或原生保险库 / 旧版 v1）补齐最新状态
+  useEffect(() => {
+    let alive = true;
+    if (!isTauriVaultAvailable()) {
+      void requestBrowserPersistence();
+    }
+    void (async () => {
+      try {
+        // 先把首屏 localStorage 里的媒体引用回填，避免头像/配图短暂裂图
+        if (!isTauriVaultAvailable() && isOpfsAvailable()) {
+          for (const hash of await listOpfsMediaHashes()) confirmedMedia.current.add(hash);
+          const inflatedBoot = await inflateState(latestState.current);
+          if (alive && inflatedBoot !== latestState.current) {
+            latestState.current = inflatedBoot;
+            setState(inflatedBoot);
+          }
+        }
+
+        const [sharded, vaultInfo] = await Promise.all([loadShardedState(), getNativeVaultInfo()]);
+        const shardedTs = sharded?.ts ?? 0;
+        const knownTs = Math.max(shardedTs, storedTs.current);
+        const shouldTryVault = Boolean(
+          vaultInfo?.exists && (!sharded || vaultInfo.ts === null || vaultInfo.ts > knownTs)
+        );
+
+        // 仅在 IndexedDB 缺失或原生保险库更新时才读取恢复，正常冷启动 0 开销
+        if (shouldTryVault) {
+          const metaRaw = await readVaultShard('meta');
+          if (metaRaw) {
+            const meta = JSON.parse(metaRaw) as VaultMetaPayload;
+            const [charsRaw, wbsRaw, personasRaw, summariesRaw] = await Promise.all([
+              readVaultShard('characters'),
+              readVaultShard('worldbooks'),
+              readVaultShard('personas'),
+              readVaultShard('summaries'),
+            ]);
+            const allIds =
+              meta.sessionIds?.length > 0 ? meta.sessionIds : await listVaultSessions();
+            const firstId = meta.activeSessionId || allIds[0];
+            const firstRaw = firstId ? await readVaultShard('session', firstId) : null;
+            const firstSessions: ChatSession[] = firstRaw
+              ? [JSON.parse(firstRaw) as ChatSession]
+              : [];
+
+            const firstState = normalizePersistedState(
+              await inflateState({
+                characters: charsRaw ? JSON.parse(charsRaw) : undefined,
+                worldbooks: wbsRaw ? JSON.parse(wbsRaw) : undefined,
+                personas: personasRaw ? JSON.parse(personasRaw) : undefined,
+                summaries: summariesRaw ? JSON.parse(summariesRaw) : undefined,
+                sessions: firstSessions,
+                activeSessionId: meta.activeSessionId,
+                apiConfig: meta.apiConfig,
+                mediaConfig: meta.mediaConfig,
+                balance: meta.balance,
+                textRules: meta.textRules,
+                extensions: Array.isArray(meta.extensions) ? meta.extensions : [],
+                seededPresetIds: Array.isArray(meta.seededPresetIds) ? meta.seededPresetIds : [],
+              })
+            );
+
+            if (alive) {
+              storedTs.current = meta.ts || Date.now();
+              prevPersistedState.current = firstState;
+              lastVaultState.current = firstState;
+              latestState.current = firstState;
+              setState(firstState);
+            }
+
+            // 其余历史会话在后台分批恢复，避免 100MB～1GB 大存档阻塞首屏
+            const restIds = allIds.filter((id) => id !== firstId);
+            if (restIds.length > 0) {
+              void (async () => {
+                const extra: ChatSession[] = [];
+                for (const sid of restIds) {
+                  if (!alive) return;
+                  const sRaw = await readVaultShard('session', sid);
+                  if (sRaw) {
+                    try {
+                      extra.push(JSON.parse(sRaw) as ChatSession);
+                    } catch {
+                      /* 单个坏分片不影响其余会话恢复 */
+                    }
+                  }
+                  await new Promise((r) => window.setTimeout(r, 0));
+                }
+                if (!alive || extra.length === 0) return;
+                const inflatedExtra = (await inflateState({ sessions: extra })).sessions ?? extra;
+                setState((curr) => {
+                  const seen = new Set(curr.sessions.map((s) => s.id));
+                  const merged = [...curr.sessions];
+                  for (const s of inflatedExtra) {
+                    if (!seen.has(s.id)) merged.push(s);
+                  }
+                  const next = normalizePersistedState({ ...curr, sessions: merged });
+                  prevPersistedState.current = next;
+                  lastVaultState.current = next;
+                  latestState.current = next;
+                  reseedSharded(next, meta.ts || Date.now());
+                  return next;
+                });
+              })();
+            } else {
+              reseedSharded(firstState, meta.ts || Date.now());
+            }
+            return;
+          }
+
+          // 兼容旧版单文件保险库
+          const legacyVault = await readLegacyNativeVault();
+          const legacyParsed = legacyVault ? parsePersistedState(legacyVault.json) : null;
+          if (legacyVault && legacyParsed && (!sharded || legacyVault.ts > knownTs)) {
+            if (alive) {
+              storedTs.current = legacyVault.ts;
+              prevPersistedState.current = legacyParsed;
+              lastVaultState.current = legacyParsed;
+              latestState.current = legacyParsed;
+              setState(legacyParsed);
+            }
+            reseedSharded(legacyParsed, legacyVault.ts);
+            return;
+          }
+        }
+
+        if (sharded && sharded.ts > 0) {
+          // 纯浏览器端：若 OPFS 镜像比 IndexedDB 更新，优先从 OPFS 恢复
+          if (!isTauriVaultAvailable()) {
+            const opfsInfo = await getOpfsVaultInfo();
+            if (
+              opfsInfo.exists &&
+              opfsInfo.ts !== null &&
+              opfsInfo.ts > Math.max(sharded.ts, storedTs.current)
+            ) {
+              const opfs = await loadOpfsVaultState();
+              if (opfs && opfs.ts > sharded.ts) {
+                const normalized = normalizePersistedState(await inflateState(opfs.state));
+                if (alive) {
+                  storedTs.current = opfs.ts;
+                  prevPersistedState.current = normalized;
+                  latestState.current = normalized;
+                  lastVaultState.current = normalized;
+                  setState(normalized);
+                }
+                reseedSharded(normalized, opfs.ts);
+                return;
+              }
+            }
+          }
+          if (alive && (sharded.ts >= storedTs.current || !boot.hadLocal)) {
+            const normalized = normalizePersistedState(await inflateState(sharded.state));
+            storedTs.current = sharded.ts;
+            prevPersistedState.current = normalized;
+            latestState.current = normalized;
+            setState(normalized);
+          }
+          return;
+        }
+
+        // IndexedDB 缺失时，纯浏览器端尝试从 OPFS 私有文件系统抢救恢复
+        if (!isTauriVaultAvailable()) {
+          const opfs = await loadOpfsVaultState();
+          if (opfs && (opfs.state.sessions?.length || opfs.state.characters?.length)) {
+            const normalized = normalizePersistedState(await inflateState(opfs.state));
+            if (alive && (opfs.ts >= storedTs.current || !boot.hadLocal)) {
+              storedTs.current = opfs.ts;
+              prevPersistedState.current = normalized;
+              latestState.current = normalized;
+              lastVaultState.current = normalized;
+              setState(normalized);
+            }
+            reseedSharded(normalized, opfs.ts);
+            return;
+          }
+        }
+
+        const idb = await loadIdbSnapshot();
+        if (idb) {
+          const parsed = parsePersistedState(idb.json);
+          if (parsed) {
+            if (alive && idb.ts > storedTs.current) {
+              storedTs.current = idb.ts;
+              prevPersistedState.current = parsed;
+              latestState.current = parsed;
+              setState(parsed);
+            }
+            reseedSharded(parsed, idb.ts);
+            return;
+          }
+        }
+
+        if (boot.hadLocal) {
+          prevPersistedState.current = latestState.current;
+          reseedSharded(latestState.current, storedTs.current || Date.now());
+        }
+      } finally {
+        if (alive) {
+          persistEnabled.current = true;
+          setHydrated(true);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [boot.hadLocal, inflateState, reseedSharded, setState]);
+
+  // 600ms 防抖 + 空闲帧落盘，避免流式输出或打字时主线程频繁序列化卡顿 Web
+  useEffect(() => {
+    latestState.current = state;
+    if (!persistEnabled.current) return;
+    if (persistTimer.current !== null) window.clearTimeout(persistTimer.current);
+    let idleId: number | null = null;
+    const ric = (window as unknown as {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    }).requestIdleCallback;
+    const cic = (window as unknown as { cancelIdleCallback?: (id: number) => void })
+      .cancelIdleCallback;
+
+    persistTimer.current = window.setTimeout(() => {
+      persistTimer.current = null;
+      if (typeof ric === 'function') {
+        idleId = ric(
+          () => {
+            idleId = null;
+            persist(latestState.current);
+          },
+          { timeout: 1200 }
+        );
+      } else {
+        persist(latestState.current);
+      }
+    }, 600);
+    return () => {
+      if (persistTimer.current !== null) {
+        window.clearTimeout(persistTimer.current);
+        persistTimer.current = null;
+      }
+      if (idleId !== null && typeof cic === 'function') {
+        cic(idleId);
+      }
+    };
+  }, [state, persist]);
+
+  // 页面隐藏/关闭时立刻落盘
+  useEffect(() => {
+    const flush = () => {
+      if (!persistEnabled.current) return;
+      if (persistTimer.current !== null) {
+        window.clearTimeout(persistTimer.current);
+        persistTimer.current = null;
+      }
+      persist(latestState.current);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flush();
+    };
+    window.addEventListener('pagehide', flush);
+    window.addEventListener('beforeunload', flush);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      window.removeEventListener('beforeunload', flush);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [persist]);
+
+  return { storageError, vaultError, hydrated, getState, writeState };
+}

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { ApiConfig, Character, UserPersona, Worldbook } from '../src/types/index.ts';
 import {
+  ALL_SIDECAR_TASKS,
   isSidecarTaskEnabled,
   requestTaskChatCompletion,
   resolveSidecarApiConfig,
@@ -93,6 +94,63 @@ test('sidecarClient: falls back to primary model on sidecar failure unless abort
       }),
     (err: Error) => err.name === 'AbortError'
   );
+});
+
+test('sidecarClient: 内心独白可分流，且允许「失败即跳过」不回退主模型', async () => {
+  const api = makeBaseApiConfig({
+    sidecar: {
+      enabled: true,
+      model: 'sidecar-mini',
+      fallbackToPrimary: true,
+    },
+  });
+
+  assert.equal(ALL_SIDECAR_TASKS.includes('innerThought'), true);
+  assert.equal(isSidecarTaskEnabled(api, 'innerThought'), true);
+
+  const calledModels: string[] = [];
+  await assert.rejects(
+    () =>
+      requestTaskChatCompletion({
+        apiConfig: api,
+        task: 'innerThought',
+        messages: [{ role: 'user', content: 'hi' }],
+        allowFallback: false,
+        requester: async ({ apiConfig }) => {
+          calledModels.push(apiConfig.model);
+          throw new Error('sidecar down');
+        },
+      }),
+    /sidecar down/
+  );
+  // 只打旁路一次：独白失败不能演变成主模型多等一轮
+  assert.deepEqual(calledModels, ['sidecar-mini']);
+
+  // 没配旁路时照常走主模型，allowFallback 不影响正常调用
+  const plain = makeBaseApiConfig();
+  const res = await requestTaskChatCompletion({
+    apiConfig: plain,
+    task: 'innerThought',
+    messages: [{ role: 'user', content: 'hi' }],
+    allowFallback: false,
+    requester: async ({ apiConfig }) => `ok:${apiConfig.model}`,
+  });
+  assert.equal(res, 'ok:main-big-model');
+
+  // 世界账本仍沿用开关：默认允许回退主模型
+  const evolveModels: string[] = [];
+  const evolve = await requestTaskChatCompletion({
+    apiConfig: api,
+    task: 'worldEvolve',
+    messages: [{ role: 'user', content: 'hi' }],
+    requester: async ({ apiConfig }) => {
+      evolveModels.push(apiConfig.model);
+      if (apiConfig.model === 'sidecar-mini') throw new Error('sidecar down');
+      return 'primary-ok';
+    },
+  });
+  assert.equal(evolve, 'primary-ok');
+  assert.deepEqual(evolveModels, ['sidecar-mini', 'main-big-model']);
 });
 
 test('contextBudget (experimental token mode): knapsack prioritizes pinned & concise high-priority entries', () => {

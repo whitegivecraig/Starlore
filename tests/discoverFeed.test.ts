@@ -4,6 +4,7 @@ import { STARTER_PACKS } from '../src/data/starterPacks.ts';
 import {
   annotatePackIndex,
   buildHardwarePresetPatch,
+  buildHardwarePresetPlotPatch,
   compareSemver,
   HARDWARE_PRESETS,
   isNewerVersion,
@@ -109,8 +110,11 @@ test('discoverFeed: 解析工坊模组包索引（内联包 / 下载地址 / 硬
   assert.deepEqual(mist.hardwarePresets, ['cloudSaver']);
   assert.equal(mist.sizeBytes, 2048);
 
-  // 缺省硬件预设时两档都可用
-  assert.deepEqual(feed.packs[1].hardwarePresets, ['local8g', 'cloudSaver']);
+  // 缺省硬件预设时所有档位都可用
+  assert.deepEqual(
+    feed.packs[1].hardwarePresets,
+    HARDWARE_PRESETS.map((p) => p.id)
+  );
   assert.ok(feed.packs[1].pack);
 });
 
@@ -159,7 +163,7 @@ test('discoverFeed: 索引按本地已装版本标注更新状态', () => {
 });
 
 test('discoverFeed: 硬件预设一键补丁按接口族决定是否改模型名', () => {
-  assert.equal(HARDWARE_PRESETS.length, 2);
+  assert.equal(HARDWARE_PRESETS.length, 5);
   assert.ok(resolveHardwarePreset('local8g'));
   assert.equal(resolveHardwarePreset('unknown'), null);
 
@@ -184,6 +188,53 @@ test('discoverFeed: 硬件预设一键补丁按接口族决定是否改模型名
   assert.equal('model' in (cloudOnLocal ?? {}), false);
 
   assert.equal(buildHardwarePresetPatch('nope', { baseUrl: '' }), null);
+});
+
+test('discoverFeed: 核显防超时预设放宽等待上限，并不覆盖已有旁路密钥', () => {
+  const patch = buildHardwarePresetPatch('igpuTimeout', {
+    baseUrl: 'http://127.0.0.1:8080/v1',
+    sidecar: {
+      enabled: true,
+      baseUrl: 'http://127.0.0.1:11434/v1',
+      apiKey: 'sk-sidecar',
+      model: 'qwen2.5:3b',
+      tasks: { summary: false },
+    },
+  });
+  assert.ok(patch);
+  assert.equal(patch?.firstTokenTimeoutSec, 300);
+  assert.equal(patch?.idleTimeoutSec, 120);
+  assert.equal(patch?.disableThinking, true);
+  assert.equal(patch?.autoRefineCards, false);
+  // 旁路只合并任务开关：地址、密钥、模型原样保留
+  assert.equal(patch?.sidecar?.baseUrl, 'http://127.0.0.1:11434/v1');
+  assert.equal(patch?.sidecar?.apiKey, 'sk-sidecar');
+  assert.equal(patch?.sidecar?.model, 'qwen2.5:3b');
+  assert.equal(patch?.sidecar?.enabled, true);
+  assert.equal(patch?.sidecar?.tasks?.innerThought, true);
+  assert.equal(patch?.sidecar?.tasks?.summary, true);
+  assert.equal(patch?.sidecar?.tasks?.mediaDirector, false);
+  // 核显档不改模型名（本地模型名千差万别）
+  assert.equal('model' in (patch ?? {}), false);
+});
+
+test('discoverFeed: 跑团预设写入当前存档的 plot，且不动接口与采样以外的存档数据', () => {
+  const coc = buildHardwarePresetPlotPatch('coc7e', {
+    premise: '旧港的连环失踪案',
+    goals: [{ id: 'g1', text: '找到灯塔看守', done: false }],
+  });
+  assert.ok(coc);
+  assert.equal(coc?.trpgPreset, 'coc7');
+  assert.equal(coc?.enabled, true);
+  assert.equal(coc?.premise, '旧港的连环失踪案');
+  assert.equal(coc?.goals[0]?.text, '找到灯塔看守');
+
+  const dnd = buildHardwarePresetPlotPatch('dnd5e');
+  assert.equal(dnd?.trpgPreset, 'dnd5e');
+
+  // 非跑团预设不该碰存档
+  assert.equal(buildHardwarePresetPlotPatch('cloudSaver'), null);
+  assert.equal(buildHardwarePresetPlotPatch('nope'), null);
 });
 
 test('discoverFeed: 已装版本表在 Node 环境安全降级', () => {

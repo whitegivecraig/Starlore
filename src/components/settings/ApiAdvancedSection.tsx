@@ -99,7 +99,7 @@ export const ApiAdvancedSection: React.FC<ApiAdvancedSectionProps> = ({
           checked={apiConfig.innerThought === true}
           onChange={(checked) => updateApiConfig({ innerThought: checked })}
           label="两段式内心独白（导演 2.0，默认关闭）"
-          description="每次回复前先让当前角色单独写 1–2 句只有自己知道的动机与判断，再据此生成正文，气泡里可折叠查看。独白不会进入其他角色的上下文；会多一次模型调用，按量付费建议按需开启。"
+          description="每次回复前先让当前角色单独写 1–2 句只有自己知道的动机与判断，再据此生成正文，气泡里可折叠查看。独白不会进入其他角色的上下文；会多一次模型调用，建议在「旁路小模型」里把「导演内心独白」分流到小模型（旁路失败会直接跳过，不会让主模型多等一轮），也可在角色卡上按角色开关。"
         />
 
         <Switch

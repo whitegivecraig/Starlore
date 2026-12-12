@@ -198,3 +198,71 @@ export function filterMessagesForSpeaker(
     return includeNarration || !isNarration(message);
   });
 }
+
+/** 单个角色的迷雾透视结果：与 filterMessagesForSpeaker 完全同一套判定 */
+export interface FogPartition {
+  /** 该角色当前已知（会进上下文）的消息 id */
+  visibleIds: string[];
+  /** 被隔离、不会进入该角色上下文的消息 id */
+  isolatedIds: string[];
+}
+
+/**
+ * 按某个角色切出「已知 vs 被隔离」两组消息 id，供迷雾透视与批量修正使用。
+ * targetCharacterId 为空时全部视为已知（不做隔离）。
+ */
+export function partitionMessagesByVisibility(
+  messages: ChatMessage[],
+  targetCharacterId?: string,
+  options: SpeakerFilterOptions = {}
+): FogPartition {
+  const list = Array.isArray(messages) ? messages : [];
+  if (list.length === 0) return { visibleIds: [], isolatedIds: [] };
+
+  const visible = filterMessagesForSpeaker(list, targetCharacterId, options);
+  const visibleIds = visible.map((message) => message.id);
+  const visibleSet = new Set(visibleIds);
+  const isolatedIds = list
+    .filter((message) => message && typeof message === 'object' && !visibleSet.has(message.id))
+    .map((message) => message.id);
+  return { visibleIds, isolatedIds };
+}
+
+/**
+ * 修正一条消息对某个角色是否可见，返回新的 visibleToCharacterIds；
+ * 返回 undefined 表示「全场公开」（保持存档精简，避免写冗余白名单）。
+ *
+ * - known=true：公开消息不产生字段；白名单补齐后若覆盖了全部角色，合并回全场公开；
+ * - known=false：公开消息收敛成「除该角色外的其余角色」；白名单剔除该角色，
+ *   剔除后为空则退化回全场公开（避免出现没人能看到的死消息）。
+ * 角色 id 为空或全员未知时原样返回当前列表，绝不抛错。
+ */
+export function setCharacterKnown(params: {
+  visibleTo?: string[] | null;
+  characterId: string;
+  known: boolean;
+  /** 本次场景里可能知情的全部角色 id：用于把「全场公开」精确换算成白名单 */
+  allCharacterIds?: readonly string[];
+}): string[] | undefined {
+  const characterId = cleanText(params.characterId);
+  const current = normalizeVisibility(params.visibleTo);
+  if (!characterId) return current.length > 0 ? current : undefined;
+
+  const all = cleanStringList(params.allCharacterIds ? [...params.allCharacterIds] : []);
+  const others = all.filter((id) => id !== characterId);
+
+  if (params.known) {
+    if (current.length === 0) return undefined;
+    if (current.includes(characterId)) return current;
+    const next = [...current, characterId];
+    if (all.length > 0 && others.every((id) => next.includes(id))) return undefined;
+    return next;
+  }
+
+  if (current.length === 0) {
+    return others.length > 0 ? others : undefined;
+  }
+  if (!current.includes(characterId)) return current;
+  const next = current.filter((id) => id !== characterId);
+  return next.length > 0 ? next : undefined;
+}
