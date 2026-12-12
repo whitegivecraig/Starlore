@@ -422,7 +422,7 @@ export function App() {
                     className={cn(
                       sceneDockVisible
                         ? 'flex min-w-0 flex-1 flex-col lg:border-l lg:border-line'
-                        : 'mx-auto flex w-full min-w-0 max-w-3xl flex-col lg:border-x lg:border-line',
+                        : 'flex min-w-0 flex-1 flex-col lg:border-x lg:border-line',
                       dropTarget === 'chat' && 'ring-1 ring-inset ring-accent/70'
                     )}
                   >
