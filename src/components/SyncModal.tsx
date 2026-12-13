@@ -7,10 +7,18 @@ import {
   FileArchive,
   Link2,
   Loader2,
+  RefreshCw,
   ShieldCheck,
+  Unlink,
   Upload,
   Wifi,
 } from 'lucide-react';
+import {
+  useAutoSyncActions,
+  useAutoSyncPair,
+  useAutoSyncRuntime,
+} from '../hooks/useAutoSync.ts';
+import { buildPairShareUrl, isTauriOrigin } from '../utils/syncUrl.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 import {
   encodeOfflineSyncCode,
@@ -38,6 +46,8 @@ interface SyncModalProps {
   open: boolean;
   initialMode?: SyncModalMode;
   initialCode?: string;
+  initialPairInvite?: { code: string; relayUrl?: string } | null;
+  onConsumeInitialPair?: () => void;
   onClose: () => void;
 }
 
@@ -51,6 +61,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   open,
   initialMode = 'export',
   initialCode = '',
+  initialPairInvite = null,
+  onConsumeInitialPair,
   onClose,
 }) => {
   const {
@@ -63,7 +75,9 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   } = useAppStore();
 
   const [mode, setMode] = useState<SyncModalMode>(initialMode);
-  const [relayUrl, setRelayUrl] = useState(apiConfig.syncRelayUrl || '');
+  const [relayUrl, setRelayUrl] = useState(
+    () => initialPairInvite?.relayUrl || apiConfig.syncRelayUrl || ''
+  );
   const [includeImages, setIncludeImages] = useState(true);
   const [forceFull, setForceFull] = useState(false);
 
@@ -85,7 +99,33 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const syncFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [doneMsg, setDoneMsg] = useState<string | null>(null);
+  const [doneMsg, setDoneMsg] = useState<string | null>(() =>
+    initialPairInvite ? '已通过配对链接绑定设备，正在后台自动同步…' : null
+  );
+
+  // 多端一次配对 · 自动异步/准实时同步
+  const pair = useAutoSyncPair();
+  const autoRuntime = useAutoSyncRuntime();
+  const { startPairHost, joinPair, setEnabled: setPairEnabled, unpair, syncNow } =
+    useAutoSyncActions();
+  const [pairInput, setPairInput] = useState('');
+  const [pairCopied, setPairCopied] = useState<'code' | 'link' | null>(null);
+
+  useEffect(() => {
+    if (!initialPairInvite) return;
+    try {
+      const full = initialPairInvite.relayUrl
+        ? `${initialPairInvite.code}@${initialPairInvite.relayUrl}`
+        : initialPairInvite.code;
+      joinPair(full, includeImages);
+      if (initialPairInvite.relayUrl) {
+        updateApiConfig({ syncRelayUrl: initialPairInvite.relayUrl });
+      }
+      void syncNow();
+    } finally {
+      onConsumeInitialPair?.();
+    }
+  }, [initialPairInvite, includeImages, joinPair, onConsumeInitialPair, syncNow, updateApiConfig]);
 
   // 中转服务连通性 & 局域网自动探测
   const [pinging, setPinging] = useState(false);
@@ -379,6 +419,152 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
         {errorMsg && <Alert tone="danger">{errorMsg}</Alert>}
         {doneMsg && <Alert tone="success">{doneMsg}</Alert>}
+
+        {/* 多端一次配对 · 独立槽位自动异步/准实时同步 */}
+        <div className="space-y-2.5 rounded-xl border border-accent-line bg-accent-soft/25 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="flex items-center gap-1.5 text-xs font-medium text-fg">
+                <RefreshCw className={`h-3.5 w-3.5 text-accent ${autoRuntime.syncing ? 'animate-spin' : ''}`} />
+                设备配对 · 自动同步（免每次粘贴）
+              </div>
+              <p className="mt-0.5 text-[11px] text-fg-subtle">
+                一次配对后各写各的独立槽位：双方在线 12s 内准实时同步，离线时 7 天内异步接力，自动保留各自本机 API 与语音设置。
+              </p>
+            </div>
+            {pair && (
+              <Badge tone={pair.enabled ? 'success' : 'neutral'}>
+                {pair.enabled ? `已配对 · ${pair.pairId}` : `已暂停 · ${pair.pairId}`}
+              </Badge>
+            )}
+          </div>
+
+          {!pair ? (
+            <div className="space-y-2">
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  size="xs"
+                  variant="primary"
+                  onClick={() => {
+                    startPairHost(includeImages);
+                    void syncNow();
+                  }}
+                >
+                  生成本组配对码
+                </Button>
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  <Input
+                    value={pairInput}
+                    onChange={(e) => setPairInput(e.target.value)}
+                    placeholder="粘贴 SLP-XXXX.密钥 或配对链接…"
+                    className="font-mono text-[11px]"
+                  />
+                  <Button
+                    size="xs"
+                    variant="accent-soft"
+                    disabled={!pairInput.trim()}
+                    onClick={() => {
+                      try {
+                        const rec = joinPair(pairInput, includeImages);
+                        if (rec.relayUrl) setRelayUrl(rec.relayUrl);
+                        setPairInput('');
+                        setErrorMsg(null);
+                        void syncNow();
+                      } catch (e) {
+                        setErrorMsg(e instanceof Error ? e.message : String(e));
+                      }
+                    }}
+                  >
+                    绑定
+                  </Button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-fg-muted">
+                <span>
+                  本机：{pair.deviceName} · 已发现对端 {autoRuntime.peerCount} 台
+                  {pair.lastPullAt
+                    ? ` · 最近同步 ${new Date(pair.lastPullAt).toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+                    : ''}
+                </span>
+                <Switch
+                  checked={pair.enabled}
+                  onChange={(v) => setPairEnabled(v)}
+                  label={pair.enabled ? '自动同步已开启' : '自动同步已暂停'}
+                />
+              </div>
+              {autoRuntime.error && (
+                <p className="text-[11px] text-danger-fg">{autoRuntime.error}</p>
+              )}
+              {autoRuntime.lastNotice && !autoRuntime.error && (
+                <p className="text-[11px] text-success-fg">{autoRuntime.lastNotice}</p>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  size="xs"
+                  variant="primary"
+                  disabled={autoRuntime.syncing}
+                  icon={<RefreshCw className={`h-3 w-3 ${autoRuntime.syncing ? 'animate-spin' : ''}`} />}
+                  onClick={() => void syncNow()}
+                >
+                  {autoRuntime.syncing ? '同步中…' : '立即同步'}
+                </Button>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  icon={pairCopied === 'code' ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                  onClick={async () => {
+                    const code = `SLP-${pair.pairId}.${pair.keyStr}`;
+                    const full =
+                      pair.relayUrl && !isTauriOrigin(pair.relayUrl)
+                        ? `${code}@${pair.relayUrl}`
+                        : code;
+                    if (await copyText(full)) {
+                      setPairCopied('code');
+                      setTimeout(() => setPairCopied(null), 1500);
+                    }
+                  }}
+                >
+                  {pairCopied === 'code' ? '已复制口令' : '复制配对口令'}
+                </Button>
+                {typeof window !== 'undefined' && !isTauriOrigin(window.location.origin) && (
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    icon={pairCopied === 'link' ? <Check className="h-3 w-3" /> : <Link2 className="h-3 w-3" />}
+                    onClick={async () => {
+                      const code = `SLP-${pair.pairId}.${pair.keyStr}`;
+                      const effectiveRelay =
+                        pair.relayUrl || relayUrl.trim() || `${window.location.origin}/sync-relay`;
+                      const url = buildPairShareUrl(
+                        window.location.origin,
+                        window.location.pathname,
+                        code,
+                        effectiveRelay
+                      );
+                      if (await copyText(url)) {
+                        setPairCopied('link');
+                        setTimeout(() => setPairCopied(null), 1500);
+                      }
+                    }}
+                  >
+                    {pairCopied === 'link' ? '已复制链接' : '复制配对链接'}
+                  </Button>
+                )}
+                <Button
+                  size="xs"
+                  variant="ghost"
+                  icon={<Unlink className="h-3 w-3" />}
+                  onClick={unpair}
+                >
+                  解除配对
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
 
         {mode === 'export' ? (
           <div className="space-y-3">

@@ -19,7 +19,12 @@ import {
 } from './utils/appUpdater.ts';
 import type { SettingsTab } from './components/chat/types.ts';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
-import { extractRoomInviteFromUrl, extractSyncCodeFromUrl } from './utils/syncUrl.ts';
+import {
+  extractPairInviteFromUrl,
+  extractRoomInviteFromUrl,
+  extractSyncCodeFromUrl,
+} from './utils/syncUrl.ts';
+import { useAutoSyncRunner } from './hooks/useAutoSync.ts';
 import { useViewportInsets } from './hooks/useViewportInsets.ts';
 import { useMediaQuery } from './hooks/useMediaQuery.ts';
 
@@ -118,6 +123,11 @@ const RoomModal = lazyWithRetry(() =>
   import('./components/RoomModal.tsx').then((m) => ({ default: m.RoomModal }))
 );
 
+const AutoSyncRunner = () => {
+  useAutoSyncRunner();
+  return null;
+};
+
 /** 删除消息/存档后的撤销条：6 秒内可反悔，避免误触丢剧情 */
 const UndoToast = () => {
   const { pendingDelete, undoDelete, dismissUndo } = useAppStore();
@@ -151,6 +161,9 @@ export function App() {
   const [urlRoomInvite, setUrlRoomInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
     extractRoomInviteFromUrl(window.location.href)
   );
+  const [urlPairInvite, setUrlPairInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
+    extractPairInviteFromUrl(window.location.href)
+  );
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
@@ -158,6 +171,16 @@ export function App() {
   const [roomOpen, setRoomOpen] = useState(() =>
     Boolean(extractRoomInviteFromUrl(window.location.href))
   );
+
+  useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
 
   useEffect(() => {
     if (!urlRoomInvite) return;
@@ -182,6 +205,16 @@ export function App() {
   const [dropTarget, setDropTarget] = useState<ColumnId | null>(null);
   const [mobileArchiveOpen, setMobileArchiveOpen] = useState(false);
   const sceneDockVisible = sceneDockWide && sceneDockOpen;
+
+  useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
 
   useEffect(() => {
     try {
@@ -238,6 +271,16 @@ export function App() {
       if (from && from !== id) moveColumn(from, id);
     },
   });
+
+  useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
 
   useEffect(() => {
     try {
@@ -312,6 +355,16 @@ export function App() {
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
   useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
+
+  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== 'k') return;
@@ -321,6 +374,16 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
 
   useEffect(() => {
     let alive = true;
@@ -345,6 +408,16 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, []);
+
+  useEffect(() => {
+    if (!urlPairInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlPairInvite]);
 
   useEffect(() => {
     if (!urlSyncCode) return;
@@ -511,13 +584,18 @@ export function App() {
                 />
               </Suspense>
             )}
-            {urlSyncCode && (
+            {(urlSyncCode || urlPairInvite) && (
               <Suspense fallback={null}>
                 <SyncModal
-                  open
+                  open={Boolean(urlSyncCode || urlPairInvite)}
                   initialMode="import"
-                  initialCode={urlSyncCode}
-                  onClose={() => setUrlSyncCode(null)}
+                  initialCode={urlSyncCode ?? ''}
+                  initialPairInvite={urlPairInvite}
+                  onConsumeInitialPair={() => setUrlPairInvite(null)}
+                  onClose={() => {
+                    setUrlSyncCode(null);
+                    setUrlPairInvite(null);
+                  }}
                 />
               </Suspense>
             )}
@@ -553,6 +631,7 @@ export function App() {
             <UndoToast />
             {/* 余额轮询：进场即查一次，之后每 5 分钟自动刷新顶栏余额 */}
             <BalancePoller />
+            <AutoSyncRunner />
           </div>
         </div>
       </AppStoreProvider>

@@ -331,7 +331,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
       </div>
       <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
         <span className="flex items-center gap-1">
-          <span className="inline-block h-0.5 w-4 bg-accent" /> 共现（互相知情实线 / 单方虚线）
+          <span className="inline-block h-0.5 w-4 bg-accent" /> 知情共现（私密/迷雾 · 互相知情实线 / 单方虚线）
         </span>
         <span className="flex items-center gap-1">
           <span className="inline-block h-0.5 w-4 bg-success" /> 好感上升
@@ -437,6 +437,14 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
     (e) => (!neighborIds || (neighborIds.has(e.source) && neighborIds.has(e.target))) &&
       nodeById.has(e.source) && nodeById.has(e.target)
   );
+  // 同对节点间的多条边（如双向设定边、好感+共现）做平行法向偏移，避免像素级重合
+  const pairEdgeGroups = new Map<string, number[]>();
+  visibleEdges.forEach((edge, i) => {
+    const key = edge.source < edge.target ? `${edge.source}|${edge.target}` : `${edge.target}|${edge.source}`;
+    const list = pairEdgeGroups.get(key) ?? [];
+    list.push(i);
+    pairEdgeGroups.set(key, list);
+  });
 
   return (
     <div className="space-y-3">
@@ -459,16 +467,25 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
             {visibleEdges.map((edge, i) => {
               const a = nodeById.get(edge.source)!;
               const b = nodeById.get(edge.target)!;
+              const key = edge.source < edge.target ? `${edge.source}|${edge.target}` : `${edge.target}|${edge.source}`;
+              const group = pairEdgeGroups.get(key) ?? [i];
+              const slot = group.indexOf(i);
+              const offset = group.length > 1 ? (slot - (group.length - 1) / 2) * 5 : 0;
+              const dx = b.x - a.x;
+              const dy = b.y - a.y;
+              const len = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
+              const nx = (-dy / len) * offset;
+              const ny = (dx / len) * offset;
               const stroke = edgeStroke(edge);
               const label = edge.label || `${nodeName(edge.source)} ↔ ${nodeName(edge.target)}`;
               return (
                 <g key={`${edge.source}-${edge.target}-${edge.kind}-${i}`}>
                   <line
                     data-testid="relation-edge"
-                    x1={a.x}
-                    y1={a.y}
-                    x2={b.x}
-                    y2={b.y}
+                    x1={a.x + nx}
+                    y1={a.y + ny}
+                    x2={b.x + nx}
+                    y2={b.y + ny}
                     stroke="currentColor"
                     strokeOpacity={0.75}
                     className={cn('cursor-pointer', stroke.className)}

@@ -87,3 +87,48 @@ export function extractRoomInviteFromUrl(
     return null;
   }
 }
+
+export function buildPairShareUrl(
+  origin: string,
+  pathname: string,
+  code: string,
+  relayUrl?: string
+): string {
+  const params = new URLSearchParams();
+  params.set('pair', code.trim());
+  const trimmedRelay = relayUrl?.trim().replace(/\/+$/, '');
+  if (trimmedRelay && !isTauriOrigin(trimmedRelay)) params.set('relay', trimmedRelay);
+  return `${origin}${pathname}#${params.toString()}`;
+}
+
+export function extractPairInviteFromUrl(
+  rawInput: string
+): { code: string; relayUrl?: string } | null {
+  const trimmed = rawInput.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('SLP-')) {
+    const atIdx = trimmed.indexOf('@');
+    if (atIdx <= 0) return { code: trimmed };
+    const code = trimmed.slice(0, atIdx).trim();
+    const rawRelay = trimmed.slice(atIdx + 1).trim();
+    const relayUrl =
+      rawRelay && /^https?:\/\//i.test(rawRelay) && !isTauriOrigin(rawRelay)
+        ? rawRelay.replace(/\/+$/, '')
+        : undefined;
+    return relayUrl ? { code, relayUrl } : { code };
+  }
+  try {
+    const url = new URL(trimmed);
+    const fragmentParams = new URLSearchParams(url.hash.replace(/^#/, ''));
+    const code = (fragmentParams.get('pair') || url.searchParams.get('pair') || '').trim();
+    if (!code.startsWith('SLP-')) return null;
+    const rawRelay = (fragmentParams.get('relay') || url.searchParams.get('relay') || '').trim();
+    const relayUrl =
+      rawRelay && /^https?:\/\//i.test(rawRelay) && !isTauriOrigin(rawRelay)
+        ? rawRelay.replace(/\/+$/, '')
+        : undefined;
+    return { code, relayUrl };
+  } catch {
+    return null;
+  }
+}

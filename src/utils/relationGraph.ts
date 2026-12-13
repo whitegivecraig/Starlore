@@ -76,6 +76,25 @@ interface BuildInput {
   messages: readonly ChatMessage[];
 }
 
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchSettingName(text: string, lowerName: string): { matched: boolean; masked: string } {
+  const escaped = escapeRegExp(lowerName);
+  const isAsciiWord = /^[a-z0-9 _-]+$/i.test(lowerName);
+  const pattern = isAsciiWord
+    ? `(?<![a-z0-9_])${escaped}(?![a-z0-9_])`
+    : `${escaped}(?!们)`;
+  const re = new RegExp(pattern, 'gi');
+  let matched = false;
+  const masked = text.replace(re, (m) => {
+    matched = true;
+    return ' '.repeat(m.length);
+  });
+  return { matched, masked };
+}
+
 /**
  * 构建关系图。
  *
@@ -194,14 +213,16 @@ export function buildRelationGraph(input: BuildInput): RelationGraph {
     const text = c.relationships?.trim();
     if (!text) continue;
     addNode(c.id, c.name, 'character');
-    const lower = text.toLowerCase();
+    let remaining = text.toLowerCase();
     const matched: Character[] = [];
     const matchedNames = new Set<string>();
     for (const [lowerName, target] of knownNames) {
       if (target.id === c.id || matchedNames.has(lowerName)) continue;
-      if (lower.includes(lowerName)) {
+      const res = matchSettingName(remaining, lowerName);
+      if (res.matched) {
         matched.push(target);
         matchedNames.add(lowerName);
+        remaining = res.masked;
       }
     }
     if (matched.length === 0) {
@@ -248,7 +269,9 @@ export function buildRelationGraph(input: BuildInput): RelationGraph {
   }
   for (const summary of summaries) {
     if (summary.net === 0) continue;
-    const char = characters.find((c) => c.name?.trim() === summary.name);
+    const char =
+      characters.find((c) => c.name?.trim() === summary.name && nodes.has(c.id)) ??
+      characters.find((c) => c.name?.trim() === summary.name);
     const sourceId = char ? char.id.trim() : '';
     if (!sourceId || !nodes.has(sourceId)) continue;
     const sign = summary.net > 0 ? '+' : '';

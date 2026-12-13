@@ -95,7 +95,7 @@ test('host 轮询发现成员、上抛指令、剔除离线', async () => {
     activeSessionId: 'sess-1',
     transport,
     tickIntervalMs: 20,
-    memberTimeoutMs: 60,
+    memberTimeoutMs: 140,
     minPublishIntervalMs: 0,
     onDirective: (d) => directives.push(d.text),
     onMembersChange: (m) => membersSeen.push(m.length),
@@ -113,16 +113,16 @@ test('host 轮询发现成员、上抛指令、剔除离线', async () => {
       at: Date.now(),
     },
   });
-  await sleep(60);
+  await sleep(80);
 
   assert.deepEqual(directives, ['我检定侦查']);
   assert.ok(membersSeen.some((n) => n === 2), '成员列表应变为 2 人');
 
   // 指令只上抛一次；随后该成员停止心跳 → 超时剔除
-  await sleep(60);
+  await sleep(40);
   assert.deepEqual(directives, ['我检定侦查']);
 
-  await sleep(120);
+  await sleep(160);
   const finalMembers = host.currentSnapshot.members;
   assert.equal(finalMembers.length, 1, '离线成员应被剔除');
   await host.close();

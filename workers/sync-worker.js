@@ -96,8 +96,9 @@ export default {
       if (!payload || payload.length > MAX_PAYLOAD_CHARS) {
         return jsonResponse({ error: 'Payload missing or too large' }, 400);
       }
-      await env.SYNC_KV.put(`sync:${id}`, payload, { expirationTtl: ROOM_TTL_SECONDS });
-      const expiresAt = Date.now() + ROOM_TTL_SECONDS * 1000;
+      const ttl = id.includes('#d/') ? TTL_SECONDS : ROOM_TTL_SECONDS;
+      await env.SYNC_KV.put(`sync:${id}`, payload, { expirationTtl: ttl });
+      const expiresAt = Date.now() + ttl * 1000;
       return jsonResponse({ id, expiresAt }, 200);
     }
 

@@ -103,7 +103,9 @@ def ensure_data_dir():
 
 
 def ttl_for_key(key):
-    return ROOM_TTL if key and key.startswith('R') else TTL
+    if key and key.startswith('R') and '#d/' not in key:
+        return ROOM_TTL
+    return TTL
 
 
 def expire_at_path(path, key=None):
@@ -377,10 +379,11 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Store failed: %s' % exc}, 500)
             return
 
+        ttl = ttl_for_key(sync_id)
         if random.random() < 0.02:
             threading.Thread(target=cleanup_once).start()
 
-        self.send_json({'id': sync_id, 'expiresAt': int((time.time() + ROOM_TTL) * 1000)}, 200)
+        self.send_json({'id': sync_id, 'expiresAt': int((time.time() + ttl) * 1000)}, 200)
 
     def do_POST(self):
         path = strip_prefix(self.path.split('?', 1)[0].rstrip('/')) or '/'

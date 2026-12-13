@@ -25,16 +25,51 @@ function blankMissingSecrets<T extends AnyConnection>(conn: T): T {
   return next as unknown as T;
 }
 
+function normUrl(url: unknown): string {
+  return typeof url === 'string' ? url.trim().replace(/\/+$/, '').toLowerCase() : '';
+}
+
+const PLACEHOLDER_KEY_RE = /^(lm-studio|ollama|none|empty|dummy|placeholder|local)$/i;
+
+function sameProtocol(a: Record<string, unknown>, b: Record<string, unknown>): boolean {
+  const protoA = typeof a.protocol === 'string' ? a.protocol : '';
+  const protoB = typeof b.protocol === 'string' ? b.protocol : '';
+  return !protoA || !protoB || protoA === protoB;
+}
+
 function fillFromLocal<T extends AnyConnection>(next: T, local: T | undefined): T {
   if (!local) return next;
   const out = { ...next } as unknown as Record<string, unknown>;
   const source = local as unknown as Record<string, unknown>;
-  for (const field of CONNECTION_SECRETS) {
-    if (!out[field] && source[field]) out[field] = source[field];
+  const compatible = sameProtocol(out, source);
+  // 同协议才继承；若本机是 lm-studio/ollama 等占位 key，只允许同 baseUrl 继承，防止跨厂商串 key 导致 401
+  if (
+    !out.apiKey &&
+    typeof source.apiKey === 'string' &&
+    source.apiKey &&
+    compatible &&
+    (!PLACEHOLDER_KEY_RE.test(source.apiKey.trim()) || normUrl(out.baseUrl) === normUrl(source.baseUrl))
+  ) {
+    out.apiKey = source.apiKey;
+  }
+  if (!out.proxyToken && source.proxyToken && normUrl(out.proxyUrl) === normUrl(source.proxyUrl)) {
+    out.proxyToken = source.proxyToken;
+  }
+  if (!out.embeddingApiKey && source.embeddingApiKey && compatible) {
+    out.embeddingApiKey = source.embeddingApiKey;
   }
   const sidecar = out.sidecar as Record<string, unknown> | undefined;
   const localSidecar = source.sidecar as Record<string, unknown> | undefined;
-  if (sidecar && localSidecar && !sidecar.apiKey && localSidecar.apiKey) {
+  if (
+    sidecar &&
+    localSidecar &&
+    !sidecar.apiKey &&
+    typeof localSidecar.apiKey === 'string' &&
+    localSidecar.apiKey &&
+    sameProtocol(sidecar, localSidecar) &&
+    (!PLACEHOLDER_KEY_RE.test(localSidecar.apiKey.trim()) ||
+      normUrl(sidecar.baseUrl) === normUrl(localSidecar.baseUrl))
+  ) {
     out.sidecar = { ...sidecar, apiKey: localSidecar.apiKey };
   }
   return out as unknown as T;

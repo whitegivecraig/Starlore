@@ -257,12 +257,19 @@ export function mergePersistedState(
   const characters = mergeById(current.characters, incoming.characters, (a, b) =>
     (b.lastSeenAt ?? b.createdAt) >= (a.lastSeenAt ?? a.createdAt) ? b : a
   );
-  const worldbooks = mergeById(current.worldbooks, incoming.worldbooks, (_a, b) => b);
-  const personas = mergeById(current.personas, incoming.personas, (_a, b) => b);
+  const pickNewerEntity = <T extends object>(a: T, b: T): T => {
+    const recA = a as { updatedAt?: number; createdAt?: number };
+    const recB = b as { updatedAt?: number; createdAt?: number };
+    const timeA = recA.updatedAt ?? recA.createdAt ?? 0;
+    const timeB = recB.updatedAt ?? recB.createdAt ?? 0;
+    return timeB >= timeA ? b : a;
+  };
+  const worldbooks = mergeById(current.worldbooks, incoming.worldbooks, pickNewerEntity);
+  const personas = mergeById(current.personas, incoming.personas, pickNewerEntity);
   const extensions = mergeById(
     current.extensions ?? [],
     incoming.extensions ?? [],
-    (_a, b) => b
+    pickNewerEntity
   );
   const seededPresetIds = Array.from(
     new Set([...(current.seededPresetIds ?? []), ...(incoming.seededPresetIds ?? [])])
