@@ -364,7 +364,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
         className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
       >
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
-          自定义角色性格、说话风格、初始场景与开场白；开启自动优化后会按新剧情微调角色卡
+          自定义角色性格、说话风格、初始场景与开场白；开启自动优化后会按新剧情微调角色卡。角色卡字段（含人际关系与外观）对所有使用该角色的存档全局生效；若用于多条平行 / 不同年代时间线，手动或自动优化前请留意跨线影响。
         </p>
         <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
           <input

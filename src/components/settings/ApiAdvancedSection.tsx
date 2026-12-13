@@ -106,43 +106,48 @@ export const ApiAdvancedSection: React.FC<ApiAdvancedSectionProps> = ({
           checked={apiConfig.autoWorldState !== false}
           onChange={(checked) => updateApiConfig({ autoWorldState: checked })}
           label="世界账本自动演化（推荐开启）"
-          description="每轮回复后让模型或旁路小模型输出一条增量补丁，自动更新地点、时间、天气、在场人物与关键物品；关掉后只能在世界状态面板手动编辑。"
+          description="每轮回复后让模型或旁路小模型输出一条增量补丁，自动更新地点、时间、天气、在场人物与关键物品；同时自动记录「离队去向与返程约定」，到点自然把角色带回场内。关掉后只能在世界状态面板手动编辑。"
         />
 
         <Switch
           checked={apiConfig.autoRefineCards === true}
           onChange={(checked) => updateApiConfig({ autoRefineCards: checked })}
           label="自动优化角色卡（默认关闭，按需开启）"
-          description="开启后会在空闲或累积新对话时在后台调用当前文本模型，微调性格细节、口吻、场景与外观（不动姓名、头像与开场白）。注意：后台调用会额外消耗 Token 额度；按量付费用户建议保持关闭，需要时到「登场角色」手动点优化。"
+          description="开启后会在空闲或累积新对话时在后台调用当前文本模型，微调性格细节、口吻、场景与外观（不动姓名、头像与开场白）。注意：后台调用会额外消耗 Token 额度；按量付费用户建议保持关闭，需要时到「登场角色」手动点优化。注意：自动优化会直接写回全局角色卡；如果你用同一角色玩多条不同年代或平行时间线，建议保持关闭以免设定跨线串味。"
         />
 
         {apiConfig.autoRefineCards === true && (
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label={`空闲多久后优化（${apiConfig.autoRefineIdleMinutes ?? 2} 分钟）`}>
-              <Range
-                min="1"
-                max="15"
-                step="1"
-                value={apiConfig.autoRefineIdleMinutes ?? 2}
-                onChange={(e) =>
-                  updateApiConfig({ autoRefineIdleMinutes: parseInt(e.target.value, 10) || 2 })
-                }
-              />
-            </Field>
-            <Field label={`累计多少条新消息后优化（${apiConfig.autoRefineMessageThreshold ?? 16} 条）`}>
-              <Range
-                min="6"
-                max="60"
-                step="2"
-                value={apiConfig.autoRefineMessageThreshold ?? 16}
-                onChange={(e) =>
-                  updateApiConfig({
-                    autoRefineMessageThreshold: parseInt(e.target.value, 10) || 16,
-                  })
-                }
-              />
-            </Field>
-          </div>
+          <>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={`空闲多久后优化（${apiConfig.autoRefineIdleMinutes ?? 2} 分钟）`}>
+                <Range
+                  min="1"
+                  max="15"
+                  step="1"
+                  value={apiConfig.autoRefineIdleMinutes ?? 2}
+                  onChange={(e) =>
+                    updateApiConfig({ autoRefineIdleMinutes: parseInt(e.target.value, 10) || 2 })
+                  }
+                />
+              </Field>
+              <Field label={`累计多少条新消息后优化（${apiConfig.autoRefineMessageThreshold ?? 16} 条）`}>
+                <Range
+                  min="6"
+                  max="60"
+                  step="2"
+                  value={apiConfig.autoRefineMessageThreshold ?? 16}
+                  onChange={(e) =>
+                    updateApiConfig({
+                      autoRefineMessageThreshold: parseInt(e.target.value, 10) || 16,
+                    })
+                  }
+                />
+              </Field>
+            </div>
+            <p className="-mt-1 text-[11px] leading-relaxed text-fg-subtle">
+              若同一角色卡用于多条平行 / 不同年代时间线，建议保持本开关关闭，避免一条线的设定被自动写进另一条。
+            </p>
+          </>
         )}
 
         <Switch

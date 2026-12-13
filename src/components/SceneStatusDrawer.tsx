@@ -22,7 +22,18 @@ import {
   summarizeAffectionHistory,
 } from '../utils/affectionHistory.ts';
 import { copyText } from '../utils/clipboard.ts';
-import { normalizeWorldLedger } from '../utils/worldState.ts';
+import { MAX_ACTIVE_CAST, pickActiveCast } from '../utils/contextBudget.ts';
+import {
+  extractSectionBody,
+  latestSummaryOf,
+} from '../utils/sessionMemory.ts';
+import {
+  applyWorldStatePatch,
+  derivePendingTaskId,
+  MAX_PENDING_DUE_CHARS,
+  MAX_PENDING_TASK_CHARS,
+  normalizeWorldLedger,
+} from '../utils/worldState.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { SandboxFrame } from './SandboxFrame.tsx';
 import {
@@ -39,7 +50,7 @@ import {
   Switch,
 } from './ui/index.ts';
 import type { SettingsTab } from './chat/types.ts';
-import type { WorldLedger } from '../types/index.ts';
+import type { PendingWorldTask, WorldLedger } from '../types/index.ts';
 
 /** 世界账本文本字段：失焦或回车时提交，避免每敲一个字就写一次存档 */
 const LedgerTextField: React.FC<{
@@ -101,6 +112,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
     activeSessionCast,
     activeWorldbook,
     extensions = [],
+    summaries,
     updateSessionMeta,
     updateWorldState,
   } = useAppStore();
@@ -128,6 +140,48 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
     else delete next[key];
     commitLedger(next);
   };
+
+  // ── 离队待办：展示 / 一键催回 / 标记归来 / 手动登记；写回复用同一套纯逻辑，保证上限与去重一致 ──
+  const pendingTasks = worldState.pendingTasks ?? [];
+  const [pendingFormOpen, setPendingFormOpen] = useState(false);
+  const [newTaskCharacter, setNewTaskCharacter] = useState('');
+  const [newTaskTask, setNewTaskTask] = useState('');
+  const [newTaskDue, setNewTaskDue] = useState('');
+
+  const removePendingTask = (task: PendingWorldTask) => {
+    commitLedger(applyWorldStatePatch(worldState, { pendingTasksDone: [task.id] }));
+  };
+  const recallPendingTask = (task: PendingWorldTask) => {
+    onSendDirective?.(
+      `安排「${task.characterName}」完成「${task.task}」并带着进展/结果回到当前现场。`
+    );
+    // 收起抽屉，让玩家立刻看到角色回归后的下一段演出
+    onClose();
+  };
+  const addPendingTask = () => {
+    const name = newTaskCharacter.trim();
+    const task = Array.from(newTaskTask.trim())
+      .slice(0, MAX_PENDING_TASK_CHARS)
+      .join('');
+    if (!name || !task) return;
+    const known = people.find((p) => p.name === name);
+    const dueHint = Array.from(newTaskDue.trim())
+      .slice(0, MAX_PENDING_DUE_CHARS)
+      .join('');
+    const entry: PendingWorldTask = {
+      id: derivePendingTaskId(known?.id, name, task),
+      ...(known?.id ? { characterId: known.id } : {}),
+      characterName: name,
+      task,
+      ...(dueHint ? { dueHint } : {}),
+    };
+    commitLedger(applyWorldStatePatch(worldState, { pendingTasksAdd: [entry] }));
+    setNewTaskCharacter('');
+    setNewTaskTask('');
+    setNewTaskDue('');
+    setPendingFormOpen(false);
+  };
+
   const presentIds = worldState.presentCharacterIds ?? [];
   const togglePresent = (id: string) => {
     const next = new Set(presentIds);
@@ -136,6 +190,63 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
     commitLedger({ ...worldState, presentCharacterIds: Array.from(next) });
   };
   const unknownPresentIds = presentIds.filter((id) => !people.some((p) => p.id === id));
+
+  // 离队待办的角色信号：与 promptBuilder 的选角打分完全同口径（含未匹配到 id 的名字兜底）
+  const pendingTaskCharacterIds = Array.from(
+    new Set(
+      pendingTasks
+        .map((task) => (typeof task.characterId === 'string' ? task.characterId.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  const pendingTaskCharacterNames = Array.from(
+    new Set(
+      pendingTasks
+        .map((task) =>
+          typeof task.characterName === 'string' ? task.characterName.trim() : ''
+        )
+        .filter(Boolean)
+    )
+  );
+
+  /**
+   * 配角超编时复刻 promptBuilder 的选角信号，算出本轮真正注入提示词的 5 位。
+   * 返回 null 表示未触发上限（无需展示休眠徽标）。
+   */
+  const activeCastIdSet = useMemo(() => {
+    if (activeSessionCast.length <= MAX_ACTIVE_CAST) return null;
+    const latest = latestSummaryOf(summaries, activeSession.id);
+    const memoryHintParts = latest
+      ? [
+          extractSectionBody(latest.content, '未解决悬念'),
+          extractSectionBody(latest.content, '关系现状'),
+        ]
+          .map((part) => part.trim())
+          .filter(Boolean)
+      : [];
+    const picked = pickActiveCast(
+      activeSessionCast,
+      activeSession.messages ?? [],
+      { kind: 'main', id: activeCharacter.id },
+      {
+        presentCharacterIds: worldState.presentCharacterIds,
+        pendingTaskCharacterIds,
+        pendingTaskCharacterNames,
+        memoryHintText: memoryHintParts.length > 0 ? memoryHintParts.join('\n') : undefined,
+      }
+    );
+    return new Set(picked.map((c) => c.id));
+  }, [
+    activeSessionCast,
+    activeSession.messages,
+    activeSession.id,
+    activeCharacter.id,
+    worldState.presentCharacterIds,
+    pendingTaskCharacterIds,
+    pendingTaskCharacterNames,
+    summaries,
+  ]);
+
 
   const [newFlagKey, setNewFlagKey] = useState('');
   const [newFlagValue, setNewFlagValue] = useState('');
@@ -351,6 +462,122 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
             </div>
           </div>
 
+          {/* 离队去向与返程约定：可一键催回 / 标记归来，也可手动登记 */}
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <span className="text-[11px] text-fg-muted">离队去向与返程约定</span>
+              <button
+                type="button"
+                onClick={() => setPendingFormOpen((v) => !v)}
+                className="shrink-0 cursor-pointer rounded px-1 py-1 text-[11px] text-accent hover:underline"
+              >
+                {pendingFormOpen ? '收起' : '＋ 登记'}
+              </button>
+            </div>
+
+            {pendingTasks.length === 0 && !pendingFormOpen ? (
+              <p className="text-[11px] text-fg-subtle">
+                暂无离队角色。登记后，模型会在约定节点自然安排其带着进展归来。
+              </p>
+            ) : (
+              <div className="space-y-1.5">
+                {pendingTasks.map((task) => (
+                  <div
+                    key={task.id}
+                    className="rounded-lg border border-line bg-inset/60 px-2 py-1.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="truncate text-xs font-medium text-fg">
+                            {task.characterName}
+                          </span>
+                          {task.dueHint && (
+                            <Badge tone="neutral">预计 {task.dueHint}</Badge>
+                          )}
+                        </div>
+                        <p className="mt-0.5 break-words text-[11px] text-fg-muted">
+                          {task.task}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-wrap justify-end gap-1">
+                        {onSendDirective && (
+                          <Button
+                            size="xs"
+                            variant="accent-soft"
+                            onClick={() => recallPendingTask(task)}
+                          >
+                            安排现在回来
+                          </Button>
+                        )}
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          onClick={() => removePendingTask(task)}
+                        >
+                          已归来
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {pendingFormOpen && (
+              <div className="mt-1.5 space-y-1.5 rounded-lg border border-line bg-inset/40 p-2">
+                <datalist id="scene-status-pending-characters">
+                  {people.map((person) => (
+                    <option key={person.id} value={person.name} />
+                  ))}
+                </datalist>
+                <Field label="角色（可选已有角色，或自由输入名字）">
+                  <Input
+                    list="scene-status-pending-characters"
+                    value={newTaskCharacter}
+                    onChange={(e) => setNewTaskCharacter(e.target.value)}
+                    placeholder="例如：老周"
+                    aria-label="离队角色"
+                    className="h-9 min-w-0"
+                  />
+                </Field>
+                <Field label={`去做什么（必填，${MAX_PENDING_TASK_CHARS} 字内）`}>
+                  <Input
+                    value={newTaskTask}
+                    onChange={(e) => setNewTaskTask(e.target.value)}
+                    placeholder="例如：去旧港查探线索"
+                    maxLength={MAX_PENDING_TASK_CHARS}
+                    aria-label="离队角色要去做的事"
+                    className="h-9 min-w-0"
+                  />
+                </Field>
+                <Field
+                  label={`预计何时 / 何条件返回（选填，${MAX_PENDING_DUE_CHARS} 字内）`}
+                >
+                  <Input
+                    value={newTaskDue}
+                    onChange={(e) => setNewTaskDue(e.target.value)}
+                    placeholder="例如：拿到情报后 / 第2天清晨"
+                    maxLength={MAX_PENDING_DUE_CHARS}
+                    aria-label="预计返回节点"
+                    className="h-9 min-w-0"
+                  />
+                </Field>
+                <div className="flex justify-end">
+                  <Button
+                    size="xs"
+                    variant="secondary"
+                    icon={<Plus className="h-3 w-3" />}
+                    onClick={addPendingTask}
+                    disabled={!newTaskCharacter.trim() || !newTaskTask.trim()}
+                  >
+                    登记待办
+                  </Button>
+                </div>
+              </div>
+            )}
+          </div>
+
           <div>
             <div className="mb-1 text-[11px] text-fg-muted">世界标记</div>
             {flagKeys.length === 0 ? (
@@ -560,6 +787,11 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                         <Badge tone={idx === 0 ? 'info' : 'cast'}>
                           {idx === 0 ? '主角' : '配角'}
                         </Badge>
+                        {idx !== 0 && activeCastIdSet && (
+                          <Badge tone={activeCastIdSet.has(person.id) ? 'success' : 'neutral'}>
+                            {activeCastIdSet.has(person.id) ? '生效中' : '暂休眠'}
+                          </Badge>
+                        )}
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
                         <Badge tone={st.tier.tone}>{st.tier.label}</Badge>
@@ -590,6 +822,12 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
               </div>
             );
           })}
+
+          {activeSessionCast.length > MAX_ACTIVE_CAST && (
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
+              每轮最多注入 {MAX_ACTIVE_CAST} 位配角卡；点选【在场】、挂起离队待办或在对话中提及名字即可立刻唤醒。
+            </p>
+          )}
         </SectionCard>
 
         {/* ── 好感度变化记录 ─────────────────────────────── */}

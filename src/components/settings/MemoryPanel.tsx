@@ -9,8 +9,10 @@ import {
   type MemoryDbStats,
 } from '../../utils/hybridMemory.ts';
 import {
+  CHRONICLE_CHAR_LIMIT,
   foldOlderSummaries,
   inspectWorldMemory,
+  latestSummaryOf,
   pendingSummaryStats,
   resolveSummaryCharLimit,
   SUMMARY_CHAR_LIMIT_MAX,
@@ -27,6 +29,14 @@ import { Alert, Badge, Button, Field, IconButton, Input, Range, Switch, Textarea
  * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。
  * 摘要是「已经发生过的事实」，生成时被注入提示词，用来对抗长剧情的人设漂移。
  */
+
+/** 时间线快捷预设：序数 + 对应的默认时期标签 */
+const TIMELINE_PRESETS = [
+  { label: '前传 (-10)', order: -10, era: '前传' },
+  { label: '主线 (0)', order: 0, era: '主线' },
+  { label: '后日谈 (+10)', order: 10, era: '后日谈' },
+] as const;
+const PRESET_ERA_SET = new Set<string>(TIMELINE_PRESETS.map((p) => p.era));
 export const MemoryPanel: React.FC = () => {
   const {
     activeSession,
@@ -42,6 +52,7 @@ export const MemoryPanel: React.FC = () => {
     upsertWorldbook,
     updateApiConfig,
     updateSessionMeta,
+    switchSession,
   } = useAppStore();
 
   const [busy, setBusy] = useState(false);
@@ -83,6 +94,16 @@ export const MemoryPanel: React.FC = () => {
     }));
   };
 
+  /** 失焦提交后清掉本地草稿，输入框立即回显 store 里清洗/裁剪后的值 */
+  const clearTimelineDraft = () => {
+    setTimelineDraftMap((prev) => {
+      if (!(activeSession.id in prev)) return prev;
+      const next = { ...prev };
+      delete next[activeSession.id];
+      return next;
+    });
+  };
+
   const commitTimelineDraft = () => {
     const orderRaw = timelineDraft.order.trim();
     const order = orderRaw === '' ? undefined : Number(orderRaw);
@@ -94,7 +115,42 @@ export const MemoryPanel: React.FC = () => {
       timelineEra:
         eraChars.length > 30 ? eraChars.slice(0, 30).join('') : eraRaw || undefined,
     });
+    clearTimelineDraft();
   };
+
+  /** 快捷预设：直接写序数；默认标签随预设切换，玩家自定义标签则保留只改序数 */
+  const applyTimelinePreset = (order: number, fallbackEra: string) => {
+    const draftEra = timelineDraft.era.trim();
+    const era = draftEra && !PRESET_ERA_SET.has(draftEra) ? draftEra : fallbackEra;
+    updateSessionMeta(activeSession.id, { timelineOrder: order, timelineEra: era });
+    clearTimelineDraft();
+  };
+
+  const clearTimelineAnchor = () => {
+    updateSessionMeta(activeSession.id, {
+      timelineOrder: undefined,
+      timelineEra: undefined,
+    });
+    clearTimelineDraft();
+  };
+
+  const hasTimelineAnchor =
+    activeSession.timelineOrder != null ||
+    !!activeSession.timelineEra ||
+    timelineDraft.order.trim() !== '' ||
+    timelineDraft.era.trim() !== '';
+
+  /** 同世界观下其他存档已设的纪年序数（升序），用来提示时间线的相对位置 */
+  const sameWorldTimeline = activeWorldbook
+    ? sessions
+        .filter(
+          (s) =>
+            s.id !== activeSession.id &&
+            s.worldbookId === activeWorldbook.id &&
+            typeof s.timelineOrder === 'number'
+        )
+        .sort((a, b) => (a.timelineOrder ?? 0) - (b.timelineOrder ?? 0))
+    : [];
 
   const stats = pendingSummaryStats(activeSession, summaries);
   const own = summaries
@@ -105,6 +161,8 @@ export const MemoryPanel: React.FC = () => {
     .map((id) => characters.find((c) => c.id === id))
     .filter((c): c is NonNullable<typeof c> => !!c && c.id !== main?.id);
   const summaryLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
+  /** 玩家手写的共享编年史实时字数（与注入裁剪用同一套长度口径） */
+  const chronicleLen = activeWorldbook?.chronicle?.length ?? 0;
 
   const handleSummarize = async () => {
     if (busy) return;
@@ -466,7 +524,7 @@ export const MemoryPanel: React.FC = () => {
                 upsertWorldbook({ ...activeWorldbook, shareMemory: checked })
               }
               label="与其他存档互相传递剧情记忆（推荐长线系列开启）"
-              description={`开启后，绑定「${activeWorldbook.name}」的其他存档的摘要会注入本存档提示词；你标为「不允许共享」的摘要不会传出去。`}
+              description={`开启后，同世界观（${activeWorldbook.name}）其他存档的摘要（含关系现状、关键事件等）会按共同角色优先注入，并自动屏蔽更晚的未来时间线；标为「不允许共享」的摘要不会传出去。`}
             />
             <Field
               label="世界观共享记忆（始终注入所有绑定本书的存档）"
@@ -481,11 +539,14 @@ export const MemoryPanel: React.FC = () => {
                 placeholder="例如：引潮者的锚定物一旦损毁便不可复原，任何存档都不能让已写下的潮位结局被改写。"
               />
             </Field>
-            {worldMemoryInfo?.chronicleTruncated && (
-              <p className="-mt-1 text-[11px] text-warn-fg">
-                超过 2400 字注入时会自动裁剪，原文保留。
-              </p>
-            )}
+            <p
+              className={`-mt-1 text-[11px] ${
+                chronicleLen > CHRONICLE_CHAR_LIMIT ? 'text-warn-fg' : 'text-fg-subtle'
+              }`}
+            >
+              当前 {chronicleLen} / {CHRONICLE_CHAR_LIMIT} 字
+              {chronicleLen > CHRONICLE_CHAR_LIMIT && '，超出部分注入时会自动裁剪（原文保留）'}
+            </p>
             <div className="space-y-1.5">
               <div className="text-[11px] font-medium text-fg-muted">
                 本轮实际注入的跨存档背景
@@ -493,6 +554,7 @@ export const MemoryPanel: React.FC = () => {
               {worldMemoryInfo && worldMemoryInfo.injected.length > 0 ? (
                 worldMemoryInfo.injected.map((item) => {
                   const common = commonCharacterNames(item.sessionId);
+                  const latest = latestSummaryOf(summaries, item.sessionId);
                   return (
                     <details
                       key={item.sessionId}
@@ -519,6 +581,25 @@ export const MemoryPanel: React.FC = () => {
                       <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-fg-subtle">
                         {item.excerpt}
                       </pre>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        <Button size="xs" onClick={() => switchSession(item.sessionId)}>
+                          切到该存档
+                        </Button>
+                        <Button
+                          size="xs"
+                          variant="ghost"
+                          disabled={!latest || latest.shareable === false}
+                          onClick={() => {
+                            if (!latest) return;
+                            updateSummary(latest.id, { shareable: false });
+                            setNotice(
+                              `已暂停共享「${item.title}」：这条线的摘要不会再传给同世界观的其他存档`
+                            );
+                          }}
+                        >
+                          暂停共享该线
+                        </Button>
+                      </div>
                     </details>
                   );
                 })
@@ -570,6 +651,37 @@ export const MemoryPanel: React.FC = () => {
             />
           </Field>
         </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-fg-subtle">快捷预设</span>
+          {TIMELINE_PRESETS.map((preset) => (
+            <button
+              key={preset.label}
+              type="button"
+              onClick={() => applyTimelinePreset(preset.order, preset.era)}
+              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[11px] text-fg-muted hover:bg-hover cursor-pointer"
+            >
+              {preset.label}
+            </button>
+          ))}
+          {hasTimelineAnchor && (
+            <button
+              type="button"
+              onClick={clearTimelineAnchor}
+              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[11px] text-fg-muted hover:bg-hover cursor-pointer"
+            >
+              清除锚点
+            </button>
+          )}
+        </div>
+        {activeWorldbook && (
+          <p className="text-[11px] leading-relaxed text-fg-subtle">
+            {sameWorldTimeline.length > 0
+              ? `同世界观已设时间线：${sameWorldTimeline
+                  .map((s) => `${s.title}(${s.timelineOrder})`)
+                  .join('、')}（更小的数字不会读取更大数字的未来记忆）`
+              : '同世界观其他存档暂未设置纪年序数'}
+          </p>
+        )}
       </section>
 
       <section className="space-y-2.5 rounded-xl border border-line bg-raised p-3">

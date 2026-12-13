@@ -208,13 +208,36 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
       }
     : null;
 
+  // 离队返程：宽屏直出 pill，窄屏收进「更多」，点击都直达本场档案抽屉
+  const pendingTasks = Array.isArray(worldState?.pendingTasks) ? worldState.pendingTasks : [];
+  const pendingCount = pendingTasks.length;
+  const pendingTip =
+    pendingCount > 0
+      ? `离队 ${pendingCount} 人：${pendingTasks
+          .map((task) => `${task.characterName}：${task.task}`)
+          .join('；')}。点击查看本场档案`
+      : '';
+  const pendingItem: SecondaryItem | null =
+    pendingCount > 0
+      ? {
+          key: 'pending',
+          icon: <UserRound className="h-4 w-4" />,
+          label: '离队返程',
+          badge: { text: `${pendingCount} 人`, tone: 'warn' },
+          title: pendingTip,
+          onSelect: act(onOpenArchive),
+        }
+      : null;
+
   const compactItems = [sceneModeItem, castItem, ragItem, vnItem].filter(
     (x): x is SecondaryItem => x !== null
   );
-  // 宽屏时舞台/地点已在栏内直出，菜单不再重复一遍
+  // 宽屏时舞台/地点已在栏内直出，菜单不再重复一遍；离队提示同理只在窄屏入菜单
   const menuItems = isWide
     ? compactItems
-    : [...compactItems, stageItem, locationItem].filter((x): x is SecondaryItem => x !== null);
+    : [...compactItems, pendingItem, stageItem, locationItem].filter(
+        (x): x is SecondaryItem => x !== null
+      );
 
   return (
     <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/85 px-3 py-1 backdrop-blur-sm">
@@ -292,6 +315,18 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
           >
             <Eye className="h-3.5 w-3.5 shrink-0" />
             透视
+          </button>
+        )}
+
+        {isWide && pendingCount > 0 && (
+          <button
+            type="button"
+            onClick={onOpenArchive}
+            title={pendingTip}
+            className={`${PILL} border-warn-line bg-warn-soft text-warn-fg hover:bg-[color-mix(in_srgb,var(--warn)_22%,transparent)]`}
+          >
+            <UserRound className="h-3.5 w-3.5 shrink-0" />
+            离队 {pendingCount}
           </button>
         )}
 

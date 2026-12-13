@@ -9,6 +9,7 @@ import {
 } from '../../utils/worldbookCompressor.ts';
 import { compactWorldbookLosslessAsync } from '../../utils/workerBridge.ts';
 import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
+import { CHRONICLE_CHAR_LIMIT } from '../../utils/sessionMemory.ts';
 import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets.ts';
 import type { Worldbook, WorldbookEntry } from '../../types/index.ts';
 
@@ -41,6 +42,8 @@ export const WorldbooksPanel: React.FC = () => {
     () => (editing ? analyzeWorldbookSize(editing) : null),
     [editing]
   );
+
+  const chronicleChars = editing?.chronicle?.trim().length ?? 0;
 
   const handleLosslessCompact = async () => {
     if (!editing) return;
@@ -235,7 +238,7 @@ export const WorldbooksPanel: React.FC = () => {
             checked={editing.shareMemory === true}
             onChange={(checked) => setEditing({ ...editing, shareMemory: checked })}
             label="同一世界观下的存档互相传递剧情摘要"
-            description="开启后，绑定本书的其他存档的长期摘要会注入本存档提示词；可在「剧情记忆」里单独关闭某条摘要的共享。"
+            description="开启后，绑定本书的其他存档摘要会按共同角色优先注入本存档提示词（含关系现状与关键事件）；设置「纪年序数」后自动拦截未来时间线、防止剧透；可在「剧情记忆」里单独关闭某条摘要的共享。"
           />
           <Field
             label="世界观共享记忆（始终注入）"
@@ -247,6 +250,16 @@ export const WorldbooksPanel: React.FC = () => {
               onChange={(e) => setEditing({ ...editing, chronicle: e.target.value })}
               placeholder="例如：锚定物丢失或损毁会导致引潮失控，此设定不可推翻。"
             />
+            <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
+              <span className={chronicleChars > CHRONICLE_CHAR_LIMIT ? 'text-warn-fg' : 'text-fg-muted'}>
+                当前 {chronicleChars} / {CHRONICLE_CHAR_LIMIT} 字
+              </span>
+            </div>
+            {chronicleChars > CHRONICLE_CHAR_LIMIT && (
+              <p className="mt-0.5 text-[11px] text-warn-fg">
+                超过 2400 字注入提示词时会自动裁剪，原文保留。
+              </p>
+            )}
           </Field>
         </div>
 

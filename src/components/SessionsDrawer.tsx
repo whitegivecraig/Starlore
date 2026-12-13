@@ -18,9 +18,24 @@ import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/expo
 import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
 import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory.ts';
 import { filterSessionsByQuery } from '../utils/chatSearch.ts';
+import {
+  formatSessionTimelineBadge,
+  sortSessionsInGroup,
+  type SessionGroupSortMode,
+} from '../utils/sessionSort.ts';
 import { CHAT_FIND_REQUEST_EVENT } from '../utils/workbenchEvents.ts';
 import { AvatarInline } from './Avatar.tsx';
-import { Alert, Button, Drawer, EmptyState, Field, IconButton, Input, Select } from './ui/index.ts';
+import {
+  Alert,
+  Badge,
+  Button,
+  Drawer,
+  EmptyState,
+  Field,
+  IconButton,
+  Input,
+  Select,
+} from './ui/index.ts';
 import { cn } from './ui/cn.ts';
 
 interface SessionsPanelProps {
@@ -61,6 +76,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
   const [showNewChat, setShowNewChat] = useState(false);
   const [newChatWorldbookId, setNewChatWorldbookId] = useState('__inherit__');
   const [query, setQuery] = useState('');
+  const [sortMode, setSortMode] = useState<SessionGroupSortMode>('recent');
   const [parsedBundle, setParsedBundle] = useState<ParsedImport | null>(null);
   const [includeAttachedAssets, setIncludeAttachedAssets] = useState(true);
   const [storyDrafts, setStoryDrafts] = useState<StoryDraft[]>([]);
@@ -103,10 +119,21 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
       group.items.push(s);
       groups.set(key, group);
     }
-    return [...groups.values()].sort((a, b) =>
-      a.name === '未绑定世界观' ? 1 : b.name === '未绑定世界观' ? -1 : a.name.localeCompare(b.name)
-    );
-  }, [filtered, characters, worldbooks]);
+    return [...groups.values()]
+      .sort((a, b) =>
+        a.name === '未绑定世界观' ? 1 : b.name === '未绑定世界观' ? -1 : a.name.localeCompare(b.name)
+      )
+      .map((group) => ({ ...group, items: sortSessionsInGroup(group.items, sortMode) }));
+  }, [filtered, characters, worldbooks, sortMode]);
+
+  // 有任意存档设置了时间线锚点、或列表本身有多个存档时，才露出排序切换，避免旧档单一存档时被打扰
+  const hasTimelineAnchor = useMemo(
+    () =>
+      sessions.some(
+        (s) => typeof s.timelineOrder === 'number' && Number.isFinite(s.timelineOrder)
+      ),
+    [sessions]
+  );
 
   const handleExportCurrent = () => {
     const character =
@@ -550,6 +577,39 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
         </div>
       </div>
 
+      {/* 排序切换：默认「最近」；存在时间线锚点或多个存档时提供「时间线」先后视图 */}
+      {(hasTimelineAnchor || sessions.length > 1) && (
+        <div className="flex items-center justify-end px-3 pt-1.5">
+          <div
+            role="group"
+            aria-label="存档排序方式"
+            className="flex rounded-full border border-line bg-inset p-0.5 text-[11px]"
+          >
+            {(
+              [
+                { mode: 'recent', label: '最近' },
+                { mode: 'timeline', label: '时间线' },
+              ] as const
+            ).map(({ mode, label }) => (
+              <button
+                key={mode}
+                type="button"
+                aria-pressed={sortMode === mode}
+                onClick={() => setSortMode(mode)}
+                className={cn(
+                  'cursor-pointer rounded-full px-2 py-0.5 transition-colors',
+                  sortMode === mode
+                    ? 'bg-raised font-medium text-fg'
+                    : 'text-fg-subtle hover:text-fg'
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {/* 存档列表 */}
       <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-4 pt-2">
         {filtered.length === 0 && (
@@ -569,6 +629,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
               const char = characters.find((c) => c.id === s.characterId);
               const isActive = s.id === activeSession.id;
               const msgHitCount = matchCounts.get(s.id) ?? 0;
+              const timelineBadge = formatSessionTimelineBadge(s);
               return (
                 <div
                   key={s.id}
@@ -611,6 +672,11 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
                       </div>
                     </div>
                   </div>
+                  {timelineBadge && (
+                    <Badge tone="info" className="max-w-[6.5rem] truncate">
+                      {timelineBadge}
+                    </Badge>
+                  )}
                   <IconButton
                     size="icon-sm"
                     variant={confirmDeleteId === s.id ? 'danger' : 'ghost'}
