@@ -1,4 +1,0 @@
-<!doctype html><meta charset=utf-8><body>
-<button id=a onclick="const u=URL.createObjectURL(new Blob(['hello-a'],{type:'text/plain'}));const x=document.createElement('a');x.href=u;x.download='sync-revoke.txt';x.click();URL.revokeObjectURL(u);">A sync revoke</button>
-<button id=b onclick="const u=URL.createObjectURL(new Blob(['hello-b'],{type:'text/plain'}));const x=document.createElement('a');x.href=u;x.download='delayed-revoke.txt';x.click();setTimeout(()=>URL.revokeObjectURL(u),5000);">B delayed</button>
-</body>

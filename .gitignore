@@ -54,6 +54,11 @@ src-tauri/gen/android/app/src/main/jniLibs/
 .workbuddy/
 .workbuddy-ai/
 
+# 工具缓存与临时分析产物（运行期生成，不入库）
+.screenshots/
+.loomy-*/
+.tmp-audit/
+
 # Python 字节码缓存
 __pycache__/
 *.py[cod]
