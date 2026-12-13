@@ -44,6 +44,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
+    "windows": {
+      "wix": {
+        "version": "0.5.0.1"
+      }
+    },
     "android": {
       "debugApplicationIdSuffix": ".debug"
     }

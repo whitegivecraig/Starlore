@@ -17,6 +17,9 @@
 ### 变更
 - **战争迷雾协议层隔离**：`visibleToCharacterIds` 进入联机同步载荷，guest 侧按知情范围过滤，被隔离消息不再对无权限角色可见；`room:read` 成为独立扩展权限。
 
+### 修复
+- **Windows MSI 打包**：预发布版本号 `0.5.0-alpha.1` 含非数字标识，会被 WiX（MSI）拒绝；为 MSI 单独指定数字版本 `bundle.windows.wix.version = 0.5.0.1`，应用版本、产物命名与更新通道仍保持 `0.5.0-alpha.1` 语义。
+
 ### 测试
 - 新增 `tests/relationGraph.test.ts`（7 项）与 `tests/relationGraph.boundary.test.ts`（11 项）：共现归一化、权重 clamp、孤儿引用、空会话、设定原文透传、脏 id 解析、冻结入参一致性等。
 - `tests/relayHost.test.ts` / `tests/roomProtocol.test.ts` / `tests/extensionRegistry.test.ts` 扩充双上下文与权限用例。
