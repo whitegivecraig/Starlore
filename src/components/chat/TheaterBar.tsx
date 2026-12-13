@@ -51,13 +51,13 @@ export const TheaterBar: React.FC<TheaterBarProps> = ({
         <Clapperboard className="h-3.5 w-3.5 text-accent" />
         <span>AI 自主演戏</span>
         {isRunning && (
-          <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[10px] text-accent">
+          <span className="rounded-full bg-accent/20 px-2 py-0.5 text-[11px] text-accent">
             {remaining === -1 ? '持续演戏中' : `剩余 ${remaining} 轮`}
           </span>
         )}
         {autoRead && (
           <span
-            className="hidden items-center gap-1 rounded-full border border-line/70 bg-surface/70 px-2 py-0.5 text-[10px] font-normal text-fg-muted sm:inline-flex"
+            className="hidden items-center gap-1 rounded-full border border-line/70 bg-surface/70 px-2 py-0.5 text-[11px] font-normal text-fg-muted sm:inline-flex"
             title="已开启自动朗读：系统会等当前气泡 TTS 播报完成后再停顿进入下一轮"
           >
             <Volume2 className="h-2.5 w-2.5 text-accent" />

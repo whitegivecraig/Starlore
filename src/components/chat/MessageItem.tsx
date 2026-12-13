@@ -32,6 +32,10 @@ interface MessageItemProps {
   msg: ChatMessage;
   displayContent: string;
   variant: BubbleVariant;
+  /** 当前存档内检索：命中的关键词；留空不高亮 */
+  highlightQuery?: string;
+  /** 本条消息是否为检索跳转目标（命中标记加粗一档） */
+  highlightActive?: boolean;
   speakerLabel: string;
   isolated?: boolean;
   isOpening?: boolean;
@@ -97,6 +101,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   msg,
   displayContent,
   variant,
+  highlightQuery,
+  highlightActive = false,
   speakerLabel,
   isolated,
   isPending,
@@ -362,7 +368,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           </button>
         )}
         {isolated && <Badge tone="neutral">已隔离</Badge>}
-        <span className="text-[10px] text-fg-subtle tabular-nums">{formatTime(msg.timestamp)}</span>
+        <span className="text-[11px] text-fg-subtle tabular-nums">{formatTime(msg.timestamp)}</span>
       </div>
 
       {/* 气泡 */}
@@ -386,7 +392,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
               className="bg-black/25"
             />
             <div className="flex items-center justify-between gap-2">
-              <span className="hidden text-[10px] opacity-60 sm:inline">
+              <span className="hidden text-[11px] opacity-60 sm:inline">
                 Ctrl+Enter 保存 · Esc 取消
               </span>
               <div className="ml-auto flex gap-2">
@@ -425,6 +431,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 content={displayContent}
                 tone={variant === 'ai' || variant === 'cast' ? 'surface' : 'accent'}
                 streaming={streaming}
+                highlightQuery={highlightQuery}
+                highlightActive={highlightActive}
               />
             </div>
           </>
@@ -447,7 +455,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       {/* 被长度上限截断：提示保留，续写入口固定在操作条的播放按钮上 */}
       {truncated && (
         <div className="mt-1 px-1">
-          <span className="text-[10px] text-warn-fg">
+          <span className="text-[11px] text-warn-fg">
             回复被长度上限截断（点下方播放按钮继续写）
           </span>
         </div>
@@ -469,7 +477,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       {/* 这条回复里新登场的人物 */}
       {!isUser && msg.castNames && msg.castNames.length > 0 && (
         <div className="mt-1 flex flex-wrap items-center gap-1 px-1">
-          <span className="text-[10px] text-success-fg">新登场</span>
+          <span className="text-[11px] text-success-fg">新登场</span>
           {msg.castNames.map((n) => (
             <Badge key={n} tone="success">
               {n}
@@ -496,13 +504,13 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       {pickerOpen && canPick && (
         <div className="mt-1 w-full max-w-sm rounded-xl border border-line bg-raised/95 p-2 shadow-lg">
           <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[10px] text-fg-subtle">
+            <span className="text-[11px] text-fg-subtle">
               谁知道这条消息（都不勾 = 全场公开）
             </span>
             <button
               type="button"
               onClick={() => setPickerOpen(false)}
-              className="cursor-pointer text-fg-subtle transition-colors hover:text-fg"
+              className="shrink-0 cursor-pointer rounded p-1.5 text-fg-subtle transition-colors hover:text-fg"
               aria-label="关闭知情范围面板"
             >
               <X className="h-3 w-3" />

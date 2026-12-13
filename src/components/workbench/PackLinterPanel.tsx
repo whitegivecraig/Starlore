@@ -176,7 +176,7 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
             <Play className="h-3.5 w-3.5 text-accent" />
             <span>零成本 Dry-Run 试跑</span>
           </div>
-          <span className="text-[10px] text-fg-subtle">不调用模型、不花 Token</span>
+          <span className="text-[11px] text-fg-subtle">不调用模型、不花 Token</span>
         </div>
 
         <div className="flex flex-col gap-2 sm:flex-row">
@@ -221,7 +221,7 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
 
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <div className="rounded-lg border border-line bg-surface p-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] text-fg-subtle">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-fg-subtle">
                   <span>清洗前（含宏展开）</span>
                   <span>
                     {dryResult.beforeRegex.chars} 字 / ~{dryResult.beforeRegex.tokens} tok
@@ -231,7 +231,7 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
               </div>
 
               <div className="rounded-lg border border-line bg-surface p-2">
-                <div className="mb-1 flex items-center justify-between text-[10px] text-fg-subtle">
+                <div className="mb-1 flex items-center justify-between text-[11px] text-fg-subtle">
                   <span>清洗后（最终展示）</span>
                   <span>
                     {dryResult.afterRegex.chars} 字 / ~{dryResult.afterRegex.tokens} tok
@@ -242,7 +242,7 @@ export const PackLinterPanel: React.FC<PackLinterPanelProps> = ({
             </div>
 
             {dryResult.regexChanged && (
-              <div className="flex items-center gap-1.5 text-[10px] text-fg-muted">
+              <div className="flex items-center gap-1.5 text-[11px] text-fg-muted">
                 <AlertTriangle className="h-3 w-3 text-accent" />
                 <span>
                   正则规则已生效，字符变化 {dryResult.charsSaved >= 0 ? `-${dryResult.charsSaved}` : `+${-dryResult.charsSaved}`} 字（约 {dryResult.tokensSaved >= 0 ? `-${dryResult.tokensSaved}` : `+${-dryResult.tokensSaved}`} tok）。

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react';
+﻿import React, { useEffect, useId, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from './cn.ts';
@@ -37,6 +37,56 @@ const useEscape = (open: boolean, onClose: () => void, enabled = true) => {
   }, [open, onClose, enabled]);
 };
 
+/**
+ * 弹窗栈：设置里再开同步/模组包这类嵌套弹窗时，底下那层必须整层隐藏。
+ * 手机 WebView 上两个带 transform/contain/backdrop-blur 的全屏层叠在一起，
+ * 绘制顺序会错乱（上层弹窗的页头被下层的搜索栏盖住、遮罩不显示），
+ * 所以不靠 z-index 赌运气：被盖住的弹窗直接 visibility:hidden，同时只有最上层响应 Esc。
+ */
+interface StackEntry {
+  id: string;
+  z: number;
+}
+let modalStack: StackEntry[] = [];
+const stackListeners = new Set<() => void>();
+const emitStack = () => stackListeners.forEach((l) => l());
+const subscribeStack = (l: () => void) => {
+  stackListeners.add(l);
+  return () => {
+    stackListeners.delete(l);
+  };
+};
+
+function useModalStack(open: boolean, z: number): { covered: boolean; isTop: boolean } {
+  const id = useId();
+  useEffect(() => {
+    if (!open) return;
+    modalStack = [...modalStack, { id, z }];
+    emitStack();
+    return () => {
+      modalStack = modalStack.filter((e) => e.id !== id);
+      emitStack();
+    };
+  }, [open, id, z]);
+  const covered = useSyncExternalStore(
+    subscribeStack,
+    () => {
+      const at = modalStack.findIndex((e) => e.id === id);
+      return at >= 0 && modalStack.slice(at + 1).some((e) => e.z >= z);
+    },
+    () => false
+  );
+  const isTop = useSyncExternalStore(
+    subscribeStack,
+    () => {
+      const at = modalStack.findIndex((e) => e.id === id);
+      return at < 0 || at === modalStack.length - 1;
+    },
+    () => true
+  );
+  return { covered, isTop };
+}
+
 interface ModalProps {
   open: boolean;
   onClose: () => void;
@@ -73,15 +123,18 @@ export const Modal: React.FC<ModalProps> = ({
   bodyClassName,
   children,
 }) => {
-  useEscape(open, onClose, closable);
+  const { covered, isTop } = useModalStack(open, z);
+  useEscape(open, onClose, closable && isTop);
   if (!open) return null;
 
   return mountOverlay(
     <div
       className="fixed inset-x-0 top-0 flex items-end justify-center sm:items-center"
+      aria-hidden={covered || undefined}
       // 按可视视口定位：软键盘弹出时整体抬到键盘之上，桌面端变量等于窗口高度
       style={{
         zIndex: z,
+        visibility: covered ? 'hidden' : 'visible',
         top: 'var(--app-vv-top, 0px)',
         height: 'var(--app-vv-h, 100dvh)',
       }}

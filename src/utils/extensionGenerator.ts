@@ -11,14 +11,19 @@ const SYSTEM_PROMPT = `你是「星语剧场（Starlore）」的沙盒扩展面�
 你的任务是根据用户描述与当前角色/世界观，生成一个可直接在无同源沙盒 iframe 中运行的 HTML/CSS/JS 侧栏扩展包（JSON 格式）。
 
 【沙盒 API 规范（window.Starlore）】
-沙盒内已注入 window.Starlore（所有方法均返回 Promise）：
-- window.Starlore.getVars() -> Promise<Record<string, string | number>>（需要 vars:read）
-- window.Starlore.setVar(key, value) -> Promise<void>（需要 vars:write）
-- window.Starlore.getSessionInfo() -> Promise<{ sessionId, title, characterName, personaName, messageCount }>（需要 session:read）
-- window.Starlore.sendDirective(text) -> Promise<void>（需要 directive:send，主动向剧情发送一条旁白指令）
-- window.Starlore.getRoomInfo() -> Promise<{ active, phase, onlineCount, beat }>（需要 room:read，只读公开房间状态，beat 为 daily/foreshadow/conflict/climax 或 null）
+沙盒内已注入 window.Starlore（除 getSessionInfo 外均为同步方法）：
+- window.Starlore.getVars() -> Record<string, string | number>（需要 vars:read，返回当前变量浅拷贝）
+- window.Starlore.setVar(key, value) -> boolean（需要 vars:write，value 须为 string 或 number）
+- window.Starlore.updateVars(patch) -> boolean（需要 vars:write，批量更新变量）
+- window.Starlore.onVarsChange(fn)（订阅变量变化，页面加载与每次变量变更时触发，回调参数为最新变量对象）
+- window.Starlore.getSessionInfo(fn?) -> Promise<{ sessionId, title, characterName, personaName, messageCount } | null>（需要 session:read）
+- window.Starlore.getWorldState() -> { timeLabel, weather, location, presentCharacterIds, items, flags } | null（需要 session:read）
+- window.Starlore.getCast() -> Array<{ id, name, tagline }>（需要 session:read）
+- window.Starlore.onTurnEnd(fn)（需要 session:read，一轮回复完成后触发）
+- window.Starlore.sendDirective(text) -> boolean（需要 directive:send，主动向剧情发送一条旁白指令）
+- window.Starlore.getRoomInfo() -> { active, phase, onlineCount, beat } | null（需要 room:read，只读公开房间状态）
 - window.Starlore.onRoomChange(fn)（需要 room:read，订阅房间状态变化）
-- 页面也可监听 window.addEventListener('starlore:vars', (e) => { /* e.detail 为最新变量对象 */ })
+- window.Starlore.getTheme() / window.Starlore.onThemeChange(fn)（读取或订阅 dark/light 主题）
 
 【样式与安全硬性要求】
 1. 严禁引用任何外部 CDN/字体/脚本 URL，所有 CSS 与 JS 必须内联在 html 字符串中。

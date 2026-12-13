@@ -1,4 +1,4 @@
-import type { PromptBlock } from '../utils/promptPreset.ts';
+﻿import type { PromptBlock } from '../utils/promptPreset.ts';
 
 /** 由角色卡推断出的声音画像：决定「用什么音色、多快、什么情绪」 */
 export interface VoiceProfile {
@@ -110,6 +110,8 @@ export interface CardRefineMeta {
   manualEditAt?: number;
   /** 上次是谁发起的优化 */
   source?: 'manual' | 'auto-idle' | 'auto-story';
+  /** 用户手写/手动保存时的字段快照：自动优化只受它保护，模型自己追加的内容不受保护 */
+  manualBase?: Partial<Record<'tagline' | 'personality' | 'speakingStyle' | 'scenario' | 'appearance' | 'relationships', string>>;
 }
 
 export interface WorldbookEntry {

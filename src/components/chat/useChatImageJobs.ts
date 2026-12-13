@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   ApiConfig,
   Character,
@@ -50,6 +50,16 @@ export function useChatImageJobs(params: {
   const [imageJobs, setImageJobs] = useState<ImageJob[]>([]);
   const imageAborts = useRef<Map<string, AbortController>>(new Map());
 
+  useEffect(
+    () => () => {
+      for (const controller of imageAborts.current.values()) {
+        controller.abort();
+      }
+      imageAborts.current.clear();
+    },
+    []
+  );
+
   const runImageJob = useCallback(
     (job: ImageJob) => {
       const controller = new AbortController();
@@ -96,7 +106,15 @@ export function useChatImageJobs(params: {
         size,
         status: 'running',
       };
-      setImageJobs((prev) => [...prev.slice(-2), job]);
+      setImageJobs((prev) => {
+        if (prev.length >= 3) {
+          for (const dropped of prev.slice(0, prev.length - 2)) {
+            imageAborts.current.get(dropped.id)?.abort();
+            imageAborts.current.delete(dropped.id);
+          }
+        }
+        return [...prev.slice(-2), job];
+      });
       setImageTarget(null);
       runImageJob(job);
     },

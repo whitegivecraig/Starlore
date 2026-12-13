@@ -14,7 +14,8 @@ const CORS_HEADERS = {
 };
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const TTL_SECONDS = 7 * 24 * 60 * 60; // 7 天有效期
+const TTL_SECONDS = 7 * 24 * 60 * 60; // 普通同步码 7 天有效期
+const ROOM_TTL_SECONDS = 12 * 60 * 60; // 联机房间通道 12 小时自动过期
 const MAX_PAYLOAD_CHARS = 12 * 1024 * 1024; // 单包最大约 12MB
 // 房间命名空间：以 R 开头的通道键（房间快照 / 成员上行槽位），与普通同步码隔离
 const ROOM_KEY_RE = /^R[A-Za-z0-9_#./@-]{1,80}$/;
@@ -95,8 +96,8 @@ export default {
       if (!payload || payload.length > MAX_PAYLOAD_CHARS) {
         return jsonResponse({ error: 'Payload missing or too large' }, 400);
       }
-      await env.SYNC_KV.put(`sync:${id}`, payload, { expirationTtl: TTL_SECONDS });
-      const expiresAt = Date.now() + TTL_SECONDS * 1000;
+      await env.SYNC_KV.put(`sync:${id}`, payload, { expirationTtl: ROOM_TTL_SECONDS });
+      const expiresAt = Date.now() + ROOM_TTL_SECONDS * 1000;
       return jsonResponse({ id, expiresAt }, 200);
     }
 

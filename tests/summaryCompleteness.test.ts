@@ -68,8 +68,9 @@ test('fitSummarySections: never drops a section, no matter which one is long', (
 });
 
 test('fitSummarySections: under-limit content is returned untouched', () => {
-  const short = FIVE.map((p) => p.slice(0, 40)).join('\n\n');
-  assert.equal(fitSummarySections([short]), short);
+  // 输入是标准的「一段一部件」，未超预算时逐字节直传，不做任何裁剪
+  const parts = ['【角色与人设锚点】\n林雾冷静克制。', '【关键事件】\n星港交换了钥匙。'];
+  assert.equal(fitSummarySections(parts, 3000), parts.join('\n\n'));
 });
 
 test('fitSummarySections: honors a custom char limit set by the user', () => {

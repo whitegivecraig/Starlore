@@ -173,7 +173,7 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
                 </div>
                 <div
                   className={cn(
-                    'mt-1.5 flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:mt-2 sm:text-[11px]',
+                    'mt-1.5 flex max-w-full items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] sm:mt-2 sm:text-[11px]',
                     isActive
                       ? 'border-art-line bg-art-soft font-medium text-art-fg'
                       : 'border-line/60 bg-overlay/70 text-fg-muted'

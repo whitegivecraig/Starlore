@@ -266,7 +266,7 @@ export const EmotionSpritesSection: React.FC<EmotionSpritesSectionProps> = ({
                   />
                   <label
                     htmlFor={inputId}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-line bg-raised px-2 py-1 text-[10px] font-medium text-fg hover:bg-hover cursor-pointer"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-line bg-raised px-2 py-1 text-[11px] font-medium text-fg hover:bg-hover cursor-pointer"
                   >
                     <ImagePlus className="h-3 w-3" />
                     {val ? '更换图片' : '导入图片'}
@@ -275,7 +275,7 @@ export const EmotionSpritesSection: React.FC<EmotionSpritesSectionProps> = ({
                     type="button"
                     disabled={!!spriteBusyKey}
                     onClick={() => void handleGenerateOneSprite(slot)}
-                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-accent-line/60 bg-accent-soft/60 px-2 py-1 text-[10px] font-medium text-fg hover:bg-accent-soft disabled:opacity-50 cursor-pointer"
+                    className="inline-flex w-full items-center justify-center gap-1 rounded-md border border-accent-line/60 bg-accent-soft/60 px-2 py-1 text-[11px] font-medium text-fg hover:bg-accent-soft disabled:opacity-50 cursor-pointer"
                   >
                     {spriteBusyKey === slot.key ? (
                       <Loader2 className="h-3 w-3 animate-spin" />
@@ -292,7 +292,7 @@ export const EmotionSpritesSection: React.FC<EmotionSpritesSectionProps> = ({
                 value={val.startsWith('data:') ? '' : val}
                 onChange={(e) => setEmotionAvatar(slot.key, e.target.value)}
                 placeholder={val.startsWith('data:') ? '已导入本地图片' : '或粘贴图片 URL'}
-                className="py-1 text-[10px]"
+                className="py-1 text-[11px]"
               />
             </div>
           );

@@ -79,7 +79,7 @@ export const ImageJobDock: React.FC<ImageJobDockProps> = ({
                       ? '配图已完成'
                       : '配图失败'}
                 </p>
-                <p className="mt-0.5 max-h-8 overflow-hidden text-[10px] leading-relaxed text-fg-subtle">
+                <p className="mt-0.5 max-h-8 overflow-hidden text-[11px] leading-relaxed text-fg-subtle">
                   {job.status === 'error' ? job.error : job.sessionTitle}
                 </p>
               </div>

@@ -2,7 +2,7 @@ import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, use
 import { createPortal } from 'react-dom';
 import { ScrollText, X } from 'lucide-react';
 import { useAppStore } from '../store/useAppStore.ts';
-import { matchWorldbookEntries } from '../utils/promptBuilder.ts';
+import { matchWorldbookEntries, replacePlaceholders } from '../utils/promptBuilder.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
@@ -66,6 +66,8 @@ import type { BubbleVariant } from './chat/MessageItem.tsx';
 import { Composer } from './chat/Composer.tsx';
 import { LocationCard } from './chat/LocationCard.tsx';
 import { MessageList } from './chat/MessageList.tsx';
+import { ChatFindBar } from './chat/ChatFindBar.tsx';
+import { useChatFind } from './chat/useChatFind.ts';
 import { useChatGeneration } from './chat/useChatGeneration.ts';
 import { useChatImageJobs } from './chat/useChatImageJobs.ts';
 import { useChatScroll } from './chat/useChatScroll.ts';
@@ -82,7 +84,12 @@ import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import { RECENT_MESSAGE_LIMIT } from '../utils/chatHistoryView.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
-import { ROOM_DIRECTIVE_EVENT, TOGGLE_VIEW_EVENT, type RoomDirectiveDetail } from '../utils/workbenchEvents.ts';
+import {
+  CHAT_FIND_REQUEST_EVENT,
+  ROOM_DIRECTIVE_EVENT,
+  TOGGLE_VIEW_EVENT,
+  type RoomDirectiveDetail,
+} from '../utils/workbenchEvents.ts';
 import { composeVisibleTo } from '../utils/worldState.ts';
 import {
   BACKDROP_CHANGE_EVENT,
@@ -272,6 +279,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [directiveMode, setDirectiveMode] = useState(false);
   /** 大图预览 */
   const [lightbox, setLightbox] = useState<MessageImage | null>(null);
+  /** 当前存档内的聊天记录检索：展开状态与查询词 */
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
   const {
     imageTarget,
     setImageTarget,
@@ -345,7 +355,11 @@ export const ChatView: React.FC<ChatViewProps> = ({
     const onDirective = (e: Event) => {
       const detail = (e as CustomEvent<RoomDirectiveDetail>).detail;
       if (!detail?.text) return;
-      const text = detail.authorName ? `${detail.authorName}：${detail.text}` : detail.text;
+      const text = detail.characterName
+        ? `[${detail.characterName}] ${detail.text}`
+        : detail.authorName
+          ? `${detail.authorName}：${detail.text}`
+          : detail.text;
       const current = inputRef.current;
       const joiner = !current || /[\s\n]$/.test(current) ? '' : '\n';
       const next = `${current}${joiner}${text}`;
@@ -355,9 +369,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
     return () => window.removeEventListener(ROOM_DIRECTIVE_EVENT, onDirective);
   }, [activeSession.id]);
 
+  const theater = useTheaterAutoPlay({
+    sessionId: activeSession.id,
+    isStreaming: gen.isStreaming,
+    speakingId,
+    speechLoadingId,
+    stepTheaterTurn: gen.stepTheaterTurn,
+  });
+
   // 自动优化角色卡：空闲后 / 剧情累积较长时，按新对话微调当前角色与登场人物
   const autoPaused =
-    paused || !!editingMsgId || !!imageTarget || !!lightbox || voiceInput.recording;
+    paused ||
+    !!editingMsgId ||
+    !!imageTarget ||
+    !!lightbox ||
+    voiceInput.recording ||
+    theater.remaining !== 0;
   const autoCard = useAutoCardRefine({
     isStreaming: gen.isStreaming,
     paused: autoPaused,
@@ -431,14 +458,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     stopSpeech();
   }, [activeSession.id, stopSpeech]);
-
-  const theater = useTheaterAutoPlay({
-    sessionId: activeSession.id,
-    isStreaming: gen.isStreaming,
-    speakingId,
-    speechLoadingId,
-    stepTheaterTurn: gen.stepTheaterTurn,
-  });
 
   // AI 管家在 App 层发起视图开关，这里接住并落到本地状态上
   useEffect(() => {
@@ -649,6 +668,28 @@ export const ChatView: React.FC<ChatViewProps> = ({
     textRules,
   });
 
+  // 当前存档内的聊天记录检索：输入即搜，命中消息高亮，逐条跳转
+  const find = useChatFind({
+    open: findOpen,
+    query: findQuery,
+    messages: activeSession.messages,
+    displayOf,
+    jumpToMessage,
+    releaseFollow,
+  });
+
+  // 存档面板点击「消息正文命中」的会话时，带着查询词过来直接开搜
+  useEffect(() => {
+    const onRequest = (e: Event) => {
+      const q = (e as CustomEvent<string>).detail;
+      if (typeof q !== 'string' || !q.trim()) return;
+      setFindQuery(q.trim());
+      setFindOpen(true);
+    };
+    window.addEventListener(CHAT_FIND_REQUEST_EVENT, onRequest);
+    return () => window.removeEventListener(CHAT_FIND_REQUEST_EVENT, onRequest);
+  }, []);
+
   const pendingChecks = useMemo(() => {
     if (gen.isStreaming) return [];
     const preset = activeSession.plot?.enabled ? activeSession.plot.trpgPreset : 'none';
@@ -681,6 +722,42 @@ export const ChatView: React.FC<ChatViewProps> = ({
         : []),
     ],
     [activeSession.plot]
+  );
+
+  /**
+   * 可切换的开场白：默认开场白 + 酒馆卡里的备用开场白（alternate_greetings）。
+   * 以前备用开场白只能在角色编辑器里媡一道替换 firstMessage，聊天界面没有入口，导入了等于没用。
+   */
+  const openingGreetings = useMemo(() => {
+    const list = [activeCharacter.firstMessage, ...(activeCharacter.alternateGreetings ?? [])]
+      .map((text) => (text ?? '').trim())
+      .filter(Boolean);
+    return Array.from(new Set(list));
+  }, [activeCharacter.firstMessage, activeCharacter.alternateGreetings]);
+
+  const handlePickOpening = useCallback(
+    (text: string) => {
+      const opening = activeSession.messages[0];
+      if (!opening || opening.role !== 'assistant') return;
+      // 只在还没聊过时允许换，避免把已经开始的剧情换掉；rawContent 保留 {{user}} 占位符，切面具时还能重渲染
+      if (activeSession.messages.length !== 1) return;
+      const raw = text.trim();
+      if (!raw || raw === (opening.rawContent ?? opening.content)) return;
+      updateMessageContent(
+        activeSession.id,
+        opening.id,
+        replacePlaceholders(raw, activeCharacter.name, activePersona.name),
+        false,
+        { rawContent: raw }
+      );
+    },
+    [
+      activeSession.id,
+      activeSession.messages,
+      activeCharacter.name,
+      activePersona.name,
+      updateMessageContent,
+    ]
   );
 
   return (
@@ -738,9 +815,22 @@ export const ChatView: React.FC<ChatViewProps> = ({
         theaterActive={theater.remaining !== 0}
         onToggleTheater={() => theater.setOpen((v) => !v)}
         onOpenWorkbench={onOpenWorkbench}
+        onOpenChatFind={() => setFindOpen((v) => !v)}
         showMenuButton={showMenuButton}
         leadingExtra={leadingExtra}
       />
+
+      {findOpen && (
+        <ChatFindBar
+          query={findQuery}
+          onQueryChange={setFindQuery}
+          activeIndex={find.activeIndex}
+          hitCount={find.outcome.hits.length}
+          occurrences={find.outcome.occurrences}
+          onStep={find.step}
+          onClose={() => setFindOpen(false)}
+        />
+      )}
 
       <SceneStatusBar
         characterName={activeCharacter.name}
@@ -839,6 +929,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           onLoadEarlier={handleLoadEarlier}
           onCollapse={resetHistoryView}
           displayOf={displayOf}
+          highlightQuery={findOpen && findQuery.trim() ? findQuery : undefined}
+          highlightMessageId={findOpen && findQuery.trim() ? (find.activeHit?.message.id ?? null) : null}
           variantOf={variantOf}
           isIsolated={isIsolated}
           characterName={activeCharacter.name}
@@ -870,6 +962,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
           icebreakers={icebreakers}
           onPickIcebreaker={setInput}
           showIcebreakers={activeSession.messages.length === 1}
+          openingGreetings={openingGreetings}
+          onPickOpening={handlePickOpening}
           fullWidth={contentFullWidth}
         />
       </div>

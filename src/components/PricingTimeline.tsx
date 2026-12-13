@@ -58,7 +58,7 @@ export const PricingTimeline: React.FC<PricingTimelineProps> = ({
           />
         )}
       </div>
-      <div className="mt-1 flex justify-between text-[10px] tabular-nums text-fg-subtle">
+      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-fg-subtle">
         {AXIS_LABELS.map((t) => (
           <span key={t}>{t}</span>
         ))}

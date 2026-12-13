@@ -43,7 +43,7 @@ export const ReplySuggestBar: React.FC<ReplySuggestBarProps> = ({
         <div className="mb-1.5 flex items-center gap-1.5 px-0.5">
           <Sparkles className="h-3 w-3 text-accent" />
           <span className="text-[11px] font-medium text-fg">接话选项</span>
-          <span className="hidden text-[10px] text-fg-subtle sm:inline">
+          <span className="hidden text-[11px] text-fg-subtle sm:inline">
             点一条填入输入框，可改完再发
           </span>
           <div className="ml-auto flex items-center gap-0.5">
@@ -73,7 +73,7 @@ export const ReplySuggestBar: React.FC<ReplySuggestBarProps> = ({
         )}
 
         {!loading && !error && demoFallback && (
-          <p className="px-0.5 pb-1 text-[10px] text-fg-subtle">
+          <p className="px-0.5 pb-1 text-[11px] text-fg-subtle">
             离线演示：先用示例候选顶着，配置 API 后会按剧情生成
           </p>
         )}

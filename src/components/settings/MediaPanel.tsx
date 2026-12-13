@@ -284,7 +284,7 @@ export const MediaPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setVoices(listBrowserVoices())}
-                  className="flex shrink-0 items-center gap-1 text-[10px] text-accent hover:underline cursor-pointer"
+                  className="flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline cursor-pointer"
                 >
                   <RefreshCw className="h-3 w-3" /> 刷新
                 </button>
@@ -369,7 +369,7 @@ export const MediaPanel: React.FC = () => {
               )}
             </Field>
 
-            <p className="text-[10px] leading-relaxed text-fg-subtle">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
               角色卡里的「音色」优先于这里的默认音色；换厂商时会自动把 OpenAI 的音色名翻成该厂商的
               音色（智谱用 tongtong 这类中文音色）。演绎提示只有 gpt-4o-mini-tts
               这类支持 Instructions 的模型会照做。
@@ -591,7 +591,7 @@ export const MediaPanel: React.FC = () => {
                       className="h-full w-full object-cover"
                     />
                   ) : (
-                    <div className="flex h-full items-center justify-center px-1 text-center text-[10px] text-fg-subtle">
+                    <div className="flex h-full items-center justify-center px-1 text-center text-[11px] text-fg-subtle">
                       9:20 竖屏
                     </div>
                   )}

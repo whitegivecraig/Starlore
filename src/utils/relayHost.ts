@@ -17,6 +17,7 @@ import {
   buildWorldPatch,
   createRoomSnapshot,
   deriveMemberKeyStr,
+  normalizeDirectiveMode,
   normalizeGuestUplink,
   parseRoomChannelKey,
   refreshRoomSnapshot,
@@ -28,8 +29,12 @@ import {
   type GuestUplink,
   type RoomBeatEvent,
   type RoomCharacterSummary,
+  type RoomPhase,
+  type RoomPlayableRole,
+  type RoomWorldIntro,
   type RoomWorldPatchEvent,
   type RoomDirectiveEvent,
+  type RoomRollEvent,
   type RoomControlPayload,
   type RoomFogPayload,
   type RoomMember,
@@ -77,6 +82,8 @@ export interface RelayHostOptions {
   onSnapshot?: (snapshot: RoomSnapshot) => void;
   onMembersChange?: (members: RoomMember[]) => void;
   onDirective?: (directive: RoomDirectiveEvent, from: GuestUplink) => void;
+  /** 掷骰结果上抛（host 侧可用于提示/记录；事件本身已进公开快照） */
+  onRoll?: (roll: RoomRollEvent, from: GuestUplink) => void;
   /**
    * 战争迷雾：私密 turnEnd 的全量副本（房主本地视角，DM 自己全都能看），
    * 每次投递分发后回调；不进公共 events。
@@ -87,6 +94,8 @@ export interface RelayHostOptions {
 
 /** 已消费指令 id 的留存上限，超出丢旧防内存膨胀 */
 const CONSUMED_DIRECTIVE_LIMIT = 200;
+/** 已消费掷骰 id 的留存上限 */
+const CONSUMED_ROLL_LIMIT = 200;
 
 export class RelayHost {
   private readonly opts: RelayHostOptions;
@@ -95,6 +104,7 @@ export class RelayHost {
   private readonly uplinks = new Map<string, GuestUplink>();
   private readonly firstSeen = new Map<string, number>();
   private readonly consumedDirectives = new Set<string>();
+  private readonly consumedRolls = new Set<string>();
   private timer: ReturnType<typeof setInterval> | null = null;
   private publishChain: Promise<void> = Promise.resolve();
   private dirty = false;
@@ -104,6 +114,12 @@ export class RelayHost {
   private hostJoinedAt = 0;
   /** 房主对玩家角色的指派（覆盖 guest 自己声明的 characterId） */
   private readonly characterAssignments = new Map<string, string>();
+  /** 指派来源：'claim' = 玩家在大厅认领；'assign' = 房主改派。超时/踢人时清理 */
+  private readonly roleSources = new Map<string, 'claim' | 'assign'>();
+  /** 被踢出的 peerId 黑名单：再次出现的上行直接忽略，不能靠清槽位阻止其回来 */
+  private readonly kickedPeers = new Set<string>();
+  /** 被踢成员声明的派生秘密：同一浏览器重连（换 peerId 但复用 sessionStorage）也拒绝 */
+  private readonly kickedSecrets = new Set<string>();
   /** 上一次 syncWorldState 的世界账本，用于生成增量事件 */
   private prevWorldForPatch: WorldLedger | null = null;
   /** 各成员 #f/ 槽位的待写批次（peerId → 该成员可见的私密事件） */
@@ -113,6 +129,10 @@ export class RelayHost {
   /** 房主本地全量私密事件（含全部接收者），供 DM 面板渲染与补发 */
   private readonly hostFogEvents: RoomTurnEndEvent[] = [];
   private fogDirty = false;
+  /** 以 host 本机时钟记录每个 peerId 最近一次收到新心跳的时间，避免跨端时钟偏差导致误踢 */
+  private readonly lastSeenAt = new Map<string, number>();
+  /** 已超时移除的成员最后一次上行的 at，防止中转残留旧文件在下一轮被重新复活 */
+  private readonly expiredUplinkAt = new Map<string, number>();
 
   constructor(options: RelayHostOptions) {
     this.opts = options;
@@ -132,8 +152,23 @@ export class RelayHost {
       // 续播时把已有指令标记为已消费，避免恢复瞬间重复上抛
       for (const event of resumed.events) {
         if (event.kind === 'directive') this.consumedDirectives.add(event.directiveId);
+        if (event.kind === 'roll') this.consumedRolls.add(event.rollId);
       }
       this.pruneConsumed();
+      this.pruneConsumedRolls();
+      // 续播 / 房主移交接管时恢复已有角色占用与指派，避免首次 applyRoleState 清空现有绑定
+      for (const role of resumed.playableRoles) {
+        if (role.claimedByPeerId && role.claimedByPeerId !== options.hostPeerId) {
+          this.characterAssignments.set(role.claimedByPeerId, role.id);
+          this.roleSources.set(role.claimedByPeerId, 'claim');
+        }
+      }
+      for (const m of resumed.members) {
+        if (m.peerId !== options.hostPeerId && m.characterId && !this.characterAssignments.has(m.peerId)) {
+          this.characterAssignments.set(m.peerId, m.characterId);
+          this.roleSources.set(m.peerId, 'assign');
+        }
+      }
     }
   }
 
@@ -405,27 +440,112 @@ export class RelayHost {
     void this.publishSoon();
   }
 
-  /** 房主指派 / 改派某个玩家的角色（覆盖 guest 自己声明的绑定） */
-  assignMemberCharacter(peerId: string, characterId: string | undefined): void {
-    if (characterId) this.characterAssignments.set(peerId, characterId);
-    else this.characterAssignments.delete(peerId);
-    // 改派会改变私密事件的可见性：按新角色重建该成员的投递批次
+  /** 大厅 / 跑团阶段切换（lobby → playing） */
+  setRoomPhase(phase: RoomPhase): void {
+    const next = refreshRoomSnapshot(this.snapshot, { roomPhase: phase, now: this.now() });
+    if (next !== this.snapshot) {
+      this.snapshot = next;
+      this.dirty = true;
+    }
+    void this.publishSoon();
+  }
+
+  /**
+   * 房主自己（DM）发出的指令：直接进事件流，guest 端可见；
+   * 不进 consumedDirectives（那是 guest 上行去重用），也不回调 onDirective。
+   */
+  appendDirective(directive: RoomDirectiveEvent): void {
+    const at = this.now();
+    this.snapshot = appendRoomEvent(this.snapshot, { ...directive, at }, at);
+    this.dirty = true;
+    void this.publishSoon();
+  }
+
+  /** 房主下发世界观简介（标题 / 摘要 / 规则模式）；传 undefined 清除 */
+  setWorldIntro(intro: RoomWorldIntro | undefined): void {
+    const next = refreshRoomSnapshot(this.snapshot, { worldIntro: intro, now: this.now() });
+    if (next !== this.snapshot) {
+      this.snapshot = next;
+      this.dirty = true;
+    }
+    void this.publishSoon();
+  }
+
+  /**
+   * 房主设置开放认领的角色槽位。已有占用关系按角色 id 保留；
+   * 被移除的角色，其占用与指派一并清理。
+   */
+  setPlayableRoles(roles: Array<{ id: string; name: string; title?: string }>): void {
+    const keptIds = new Set(roles.map((r) => r.id));
+    for (const [peerId, charId] of [...this.characterAssignments.entries()]) {
+      if (!keptIds.has(charId)) {
+        this.characterAssignments.delete(peerId);
+        this.roleSources.delete(peerId);
+      }
+    }
+    this.applyRoleState(roles.map((r) => ({ ...r })));
+  }
+
+  /** 某角色当前被哪个成员占用（房主改派与玩家认领共用一张表） */
+  private findClaimant(roleId: string): string | undefined {
+    for (const [peerId, charId] of this.characterAssignments) {
+      if (charId === roleId) return peerId;
+    }
+    return undefined;
+  }
+
+  /**
+   * 处理玩家上行里的 requestedRoleId。
+   * - playing 阶段只允许房主改派，忽略玩家请求；
+   * - null / ''：放弃自己认领的角色（仅动 'claim' 来源，不碰房主指派）；
+   * - 认领先到先得；改选时先释放自己原有的认领。
+   */
+  private handleRoleRequest(peerId: string, roleId: string | null): void {
+    if (peerId === this.opts.hostPeerId) return;
+    const requested = typeof roleId === 'string' ? roleId : '';
+    // 跑团中冻结认领：只能由房主 assignMemberRole 调整
+    if (this.snapshot.roomPhase !== 'lobby') return;
+
+    const source = this.roleSources.get(peerId);
+    const current = this.characterAssignments.get(peerId);
+
+    if (!requested) {
+      // 放弃认领：只释放玩家自己认领的角色
+      if (source !== 'claim' || !current) return;
+      this.characterAssignments.delete(peerId);
+      this.roleSources.delete(peerId);
+      this.rebuildFogBatch(peerId);
+      this.applyRoleState();
+      return;
+    }
+    if (current === requested) return;
+    if (!this.snapshot.playableRoles.some((r) => r.id === requested)) return;
+    const claimant = this.findClaimant(requested);
+    if (claimant && claimant !== peerId) return;
+    // 改选：先释放自己原来认领的角色
+    if (source === 'claim' && current) {
+      this.characterAssignments.delete(peerId);
+      this.rebuildFogBatch(peerId);
+    }
+    this.characterAssignments.set(peerId, requested);
+    this.roleSources.set(peerId, 'claim');
     this.rebuildFogBatch(peerId);
-    this.rebuildMembers();
+    this.applyRoleState();
   }
 
-  /** 房主把玩家移出房间：立刻从成员表剔除，guest 下次拉到快照发现不在名单即自行退出 */
-  kickMember(peerId: string): void {
-    if (!this.uplinks.has(peerId)) return;
-    this.clearFogFor(peerId);
-    this.uplinks.delete(peerId);
-    this.firstSeen.delete(peerId);
-    this.characterAssignments.delete(peerId);
-    this.rebuildMembers();
-  }
-
-  private rebuildMembers(): void {
+  /** 重算 playableRoles 的占用标记与成员表绑定，一次性广播 */
+  private applyRoleState(overrideRoles?: RoomPlayableRole[]): void {
+    const base =
+      overrideRoles ??
+      this.snapshot.playableRoles.map((role) => ({ ...role, claimedByPeerId: undefined }));
+    const nextRoles = base.map((role) => {
+      const claimedByPeerId = this.findClaimant(role.id);
+      return claimedByPeerId
+        ? { ...role, claimedByPeerId }
+        : { ...role, claimedByPeerId: undefined };
+    });
     const next = refreshRoomSnapshot(this.snapshot, {
+      playableRoles: nextRoles,
       members: this.buildMembers(this.now()),
       now: this.now(),
     });
@@ -437,6 +557,51 @@ export class RelayHost {
     void this.publishSoon();
   }
 
+  /** 房主指派 / 改派某个玩家的角色（覆盖 guest 自己声明的绑定） */
+  assignMemberCharacter(peerId: string, characterId: string | undefined): void {
+    if (characterId) {
+      // 互斥：同一角色只能被一个成员占用，改派先释放原占用者
+      const previous = this.findClaimant(characterId);
+      if (previous && previous !== peerId) {
+        this.characterAssignments.delete(previous);
+        this.roleSources.delete(previous);
+        this.rebuildFogBatch(previous);
+      }
+      this.characterAssignments.set(peerId, characterId);
+      this.roleSources.set(peerId, 'assign');
+    } else {
+      this.characterAssignments.delete(peerId);
+      this.roleSources.delete(peerId);
+    }
+    // 改派会改变私密事件的可见性：按新角色重建该成员的投递批次
+    this.rebuildFogBatch(peerId);
+    this.applyRoleState();
+  }
+
+  /** 语义别名：协议层把「指派角色」叫作 assignMemberRole，二者行为一致 */
+  assignMemberRole(peerId: string, characterId?: string): void {
+    this.assignMemberCharacter(peerId, characterId);
+  }
+
+  /** 房主把玩家移出房间：加入黑名单并立刻从成员表剔除，之后其上行不再被接纳 */
+  kickMember(peerId: string): void {
+    this.kickedPeers.add(peerId);
+    // 同一浏览器（复用 sessionStorage 的 memberSecret）换新 peerId 重连也一并拦下；
+    // 全新会话没有历史凭证，仍可能换昵称重新加入——UI 已如实提示房主
+    const secret = this.uplinks.get(peerId)?.secret;
+    if (secret) this.kickedSecrets.add(secret);
+    if (!this.uplinks.has(peerId)) return;
+    this.clearFogFor(peerId);
+    this.uplinks.delete(peerId);
+    this.firstSeen.delete(peerId);
+    this.lastSeenAt.delete(peerId);
+    this.expiredUplinkAt.delete(peerId);
+    this.memberSecrets.delete(peerId);
+    this.characterAssignments.delete(peerId);
+    this.roleSources.delete(peerId);
+    this.applyRoleState();
+  }
+
   // ── 内部 ─────────────────────────────────────────────────────────────────
 
   private async tick(): Promise<void> {
@@ -445,6 +610,7 @@ export class RelayHost {
       const now = this.now();
       const prefix = `${roomChannelKey(this.opts.roomId)}${ROOM_UPLINK_PREFIX}`;
       const keys = await this.opts.transport.listKeys(prefix);
+      const timeout = this.opts.memberTimeoutMs ?? 15000;
       let membersChanged = false;
       for (const key of keys) {
         const parsed = parseRoomChannelKey(key);
@@ -458,11 +624,25 @@ export class RelayHost {
           continue; // 不是本房间的包 / 已损坏，跳过即可
         }
         if (!uplink || uplink.peerId !== parsed.peerId) continue;
-        if (!this.uplinks.has(uplink.peerId)) {
+        // 黑名单：被房主踢出的 peerId / 同浏览器秘密直接拒绝进入成员列表（其旧槽位也已清空）
+        if (this.kickedPeers.has(uplink.peerId) || (uplink.secret && this.kickedSecrets.has(uplink.secret))) {
+          continue;
+        }
+        // 同一份已超时的残留上行不再复活，直到对方写出新的心跳时间戳
+        if (this.expiredUplinkAt.get(uplink.peerId) === uplink.at) continue;
+        const prevUplink = this.uplinks.get(uplink.peerId);
+        if (!prevUplink) {
           this.firstSeen.set(uplink.peerId, now);
+          this.lastSeenAt.set(uplink.peerId, now);
+          this.expiredUplinkAt.delete(uplink.peerId);
           membersChanged = true;
+        } else if (prevUplink.at !== uplink.at) {
+          this.lastSeenAt.set(uplink.peerId, now);
+          this.expiredUplinkAt.delete(uplink.peerId);
         }
         this.uplinks.set(uplink.peerId, uplink);
+        // 玩家角色请求：认领 / 改选 / 放弃统一走这里（playing 阶段会被忽略）
+        this.handleRoleRequest(uplink.peerId, uplink.requestedRoleId ?? null);
         // 学到（或轮换）成员秘密：用最新上行重建其私密批次并补发历史可见事件
         // （自己遗留的槽位不算成员，跳过以免产生无意义批次）
         if (
@@ -481,23 +661,50 @@ export class RelayHost {
           // 指令同时进入事件流：所有端都能看到，guest 据此清除本地待发
           this.snapshot = appendRoomEvent(this.snapshot, { ...directive }, now);
           this.dirty = true;
+          // 只有 IC 进 DM 收集箱；OOC 只进房间动态，不惊动 DM
+          if (normalizeDirectiveMode(directive.mode) !== 'ooc') {
+            try {
+              this.opts.onDirective?.(directive, uplink);
+            } catch (e) {
+              this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
+            }
+          }
+        }
+
+        const roll = uplink.pendingRoll;
+        if (roll && !this.consumedRolls.has(roll.rollId)) {
+          this.consumedRolls.add(roll.rollId);
+          this.pruneConsumedRolls();
+          this.snapshot = appendRoomEvent(this.snapshot, { ...roll }, now);
+          this.dirty = true;
           try {
-            this.opts.onDirective?.(directive, uplink);
+            this.opts.onRoll?.(roll, uplink);
           } catch (e) {
             this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
           }
         }
       }
 
-      const timeout = this.opts.memberTimeoutMs ?? 15000;
+      let releasedRole = false;
       for (const [peerId, uplink] of [...this.uplinks.entries()]) {
-        if (now - uplink.at > timeout) {
+        const seenAt = this.lastSeenAt.get(peerId) ?? now;
+        if (now - seenAt > timeout) {
           this.clearFogFor(peerId);
           this.uplinks.delete(peerId);
           this.firstSeen.delete(peerId);
+          this.lastSeenAt.delete(peerId);
+          this.expiredUplinkAt.set(peerId, uplink.at);
+          this.memberSecrets.delete(peerId);
+          // 超时离线释放其角色占用与认领来源，避免旧角色被卡死
+          if (this.characterAssignments.delete(peerId)) {
+            this.roleSources.delete(peerId);
+            releasedRole = true;
+          }
           membersChanged = true;
         }
       }
+      // 角色占用变化要重算 playableRoles.claimedByPeerId（members 重建在下方统一进行）
+      if (releasedRole) this.applyRoleState();
       // 成员变化（加入/剔除）或在线状态翻转（online↔away）都要重算并广播，
       // 否则「暂离」标记永远不会刷新
       const nextMembers = this.buildMembers(now);
@@ -545,7 +752,8 @@ export class RelayHost {
       // 接管后自己遗留的上行槽位不再算成员，否则房主会重复出现两次
       if (peerId === this.opts.hostPeerId) continue;
       const timeout = this.opts.memberTimeoutMs ?? 15000;
-      const stale = now - uplink.at > timeout * 0.5;
+      const seenAt = this.lastSeenAt.get(peerId) ?? now;
+      const stale = now - seenAt > timeout * 0.5;
       members.push({
         peerId,
         name: uplink.name || '无名',
@@ -566,6 +774,16 @@ export class RelayHost {
       const oldest = iterator.next();
       if (oldest.done) break;
       this.consumedDirectives.delete(oldest.value);
+    }
+  }
+
+  private pruneConsumedRolls(): void {
+    if (this.consumedRolls.size <= CONSUMED_ROLL_LIMIT) return;
+    const iterator = this.consumedRolls.values();
+    while (this.consumedRolls.size > CONSUMED_ROLL_LIMIT) {
+      const oldest = iterator.next();
+      if (oldest.done) break;
+      this.consumedRolls.delete(oldest.value);
     }
   }
 

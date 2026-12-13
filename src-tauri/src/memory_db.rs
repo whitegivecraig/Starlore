@@ -252,7 +252,11 @@ fn index_session_conn(
     .unwrap_or(0);
 
   let tx = conn.transaction().map_err(|e| e.to_string())?;
-  let start_idx = if messages.len() < prev_count {
+  let min_idx = messages.iter().map(|m| m.msg_index).min().unwrap_or(0);
+  let max_idx = messages.iter().map(|m| m.msg_index).max().unwrap_or(0);
+  let is_delta_append = !messages.is_empty() && min_idx >= prev_count;
+  let should_reset = messages.is_empty() || (!is_delta_append && messages.len() < prev_count);
+  let start_idx = if should_reset {
     tx.execute(
       "DELETE FROM memory_docs WHERE session_id = ?1 AND doc_type = ?2",
       params![session_id, DOC_TYPE_MESSAGE],
@@ -306,13 +310,20 @@ fn index_session_conn(
     }
   }
 
+  let next_count = if messages.is_empty() {
+    0
+  } else if is_delta_append {
+    max_idx + 1
+  } else {
+    messages.len().max(max_idx + 1)
+  };
   tx.execute(
     "INSERT OR REPLACE INTO memory_meta (session_id, indexed_count) VALUES (?1, ?2)",
-    params![session_id, messages.len() as i64],
+    params![session_id, next_count as i64],
   )
   .map_err(|e| e.to_string())?;
   tx.commit().map_err(|e| e.to_string())?;
-  Ok(messages.len())
+  Ok(next_count)
 }
 
 #[tauri::command]
@@ -545,7 +556,7 @@ pub async fn memory_get_embeddings(
         "
         SELECT msg_index, msg_id, role, content, embedding
         FROM memory_docs
-        WHERE session_id = ?1 AND msg_index < ?2 AND embedding IS NOT NULL
+        WHERE session_id = ?1 AND doc_type = 'message' AND msg_index >= 0 AND msg_index < ?2 AND embedding IS NOT NULL
         ORDER BY msg_index DESC
         LIMIT ?3
         ",

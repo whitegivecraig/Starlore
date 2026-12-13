@@ -35,7 +35,7 @@ export interface MemoryDbStats {
   dbSizeBytes: number;
 }
 
-const indexedLenCache = new Map<string, number>();
+const indexedSessionCache = new Map<string, { len: number; anchorId: string; lastId: string; lastLen: number }>();
 const webEmbeddingCache = new Map<string, number[]>();
 /** 摘要索引签名：内容或条数变化才重新写索引，避免每轮清表 */
 const summaryIndexCache = new Map<string, string>();
@@ -158,9 +158,23 @@ export async function retrieveHybridHistory(params: {
 
   if (invoke && sessionId) {
     try {
-      const prevLen = indexedLenCache.get(sessionId) ?? -1;
-      if (prevLen !== allMessages.length) {
-        const start = prevLen > 0 && allMessages.length > prevLen ? prevLen : 0;
+      const prev = indexedSessionCache.get(sessionId);
+      const lastMsg = allMessages[allMessages.length - 1];
+      const currLastId = lastMsg?.id ?? '';
+      const currLastLen = lastMsg?.content.length ?? 0;
+      const canAppendDelta =
+        !!prev &&
+        prev.len > 0 &&
+        allMessages.length > prev.len &&
+        allMessages[prev.len - 1]?.id === prev.anchorId &&
+        allMessages[prev.len - 1]?.content.length === prev.lastLen;
+      const unchanged =
+        !!prev &&
+        prev.len === allMessages.length &&
+        prev.anchorId === currLastId &&
+        prev.lastLen === currLastLen;
+      if (!unchanged) {
+        const start = canAppendDelta ? prev.len : 0;
         const delta = allMessages.slice(start).map((m, idx) => ({
           msgIndex: start + idx,
           msgId: m.id,
@@ -171,26 +185,29 @@ export async function retrieveHybridHistory(params: {
           sessionId,
           messages: delta,
         });
-        indexedLenCache.set(sessionId, allMessages.length);
+        indexedSessionCache.set(sessionId, {
+          len: allMessages.length,
+          anchorId: currLastId,
+          lastId: currLastId,
+          lastLen: currLastLen,
+        });
       }
 
       // 摘要索引：按「摘要集合签名」判断是否需要重写，避免每轮都清表重建
       const scoped = (params.summaries ?? [])
         .filter((s) => s.sessionId === sessionId)
         .slice(-20);
-      if (scoped.length > 0) {
-        const signature = scoped.map((s) => `${s.id}:${s.content.length}`).join('|');
-        if (summaryIndexCache.get(sessionId) !== signature) {
-          await invoke<number>('memory_index_summaries', {
-            sessionId,
-            summaries: scoped.map((s) => ({
-              summaryId: s.id,
-              content: s.content,
-              createdAt: s.createdAt,
-            })),
-          });
-          summaryIndexCache.set(sessionId, signature);
-        }
+      const signature = scoped.map((s) => `${s.id}:${s.content.length}`).join('|');
+      if (summaryIndexCache.get(sessionId) !== signature && (scoped.length > 0 || summaryIndexCache.has(sessionId))) {
+        await invoke<number>('memory_index_summaries', {
+          sessionId,
+          summaries: scoped.map((s) => ({
+            summaryId: s.id,
+            content: s.content,
+            createdAt: s.createdAt,
+          })),
+        });
+        summaryIndexCache.set(sessionId, signature);
       }
 
       const hits = await invoke<MemorySearchHit[]>('memory_search_fts', {

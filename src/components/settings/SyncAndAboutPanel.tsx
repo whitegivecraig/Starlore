@@ -364,7 +364,7 @@ export const SyncAndAboutPanel: React.FC = () => {
                 存档会同步写入系统应用数据目录，脱离 WebView 缓存；清理缓存后重启 App 会自动恢复。
               </p>
               {vaultInfo?.path && (
-                <p className="truncate font-mono text-[10px] text-fg-subtle" title={vaultInfo.path}>
+                <p className="truncate font-mono text-[11px] text-fg-subtle" title={vaultInfo.path}>
                   {vaultInfo.path}
                 </p>
               )}
@@ -398,7 +398,7 @@ export const SyncAndAboutPanel: React.FC = () => {
                       onClick={() =>
                         void requestBrowserPersistence().then((next) => setPersistStatus(next))
                       }
-                      className="text-[11px] text-accent hover:underline cursor-pointer"
+                      className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
                     >
                       申请锁定
                     </button>

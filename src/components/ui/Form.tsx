@@ -68,11 +68,11 @@ export const Field: React.FC<FieldProps> = ({ label, aside, hint, action, classN
   <label className={cn('block', className)}>
     <span className="mb-1 flex items-center justify-between gap-2 text-[11px] text-fg-muted">
       <span className="truncate">{label}</span>
-      {aside && <span className="shrink-0 text-[10px] text-fg-subtle">{aside}</span>}
+      {aside && <span className="shrink-0 text-[11px] text-fg-subtle">{aside}</span>}
       {action}
     </span>
     {children}
-    {hint && <span className="mt-1 block text-[10px] leading-relaxed text-fg-subtle">{hint}</span>}
+    {hint && <span className="mt-1 block text-[11px] leading-relaxed text-fg-subtle">{hint}</span>}
   </label>
 );
 

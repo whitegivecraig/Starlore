@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG } from '../src/data/presets.ts';
 import {
-  getActiveAutoTask,
   releaseAutoTask,
   tryAcquireAutoTask,
 } from '../src/utils/autoTaskLock.ts';
@@ -127,17 +126,17 @@ test('speakerMarker & continuation: parses speaker tags and dedupes overlap', ()
 
 test('autoTaskLock: enforces global mutual exclusion across different task keys', () => {
   assert.equal(tryAcquireAutoTask('card-refine'), true);
-  assert.equal(getActiveAutoTask(), 'card-refine');
   // 另一个不同 key 的自动任务也必须被阻塞
   assert.equal(tryAcquireAutoTask('session-summary'), false);
-  // 非持有者不能释放锁
+  // 非持有者不能释放锁：锁仍被 card-refine 占着
   releaseAutoTask('session-summary');
-  assert.equal(getActiveAutoTask(), 'card-refine');
+  assert.equal(tryAcquireAutoTask('session-summary'), false);
   // 持有者释放后才可重新获取
   releaseAutoTask('card-refine');
-  assert.equal(getActiveAutoTask(), null);
   assert.equal(tryAcquireAutoTask('session-summary'), true);
   releaseAutoTask('session-summary');
+  assert.equal(tryAcquireAutoTask('card-refine'), true);
+  releaseAutoTask('card-refine');
 });
 
 test('worldbookMatch: supports keyword, regex, scanDepth, and 2-layer recursion', () => {

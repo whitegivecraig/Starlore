@@ -95,6 +95,15 @@ function normalizeCardRefine(value: unknown): CardRefineMeta | undefined {
     messageCount: Math.max(0, num(raw.messageCount, 0)),
     lastMessageId: typeof raw.lastMessageId === 'string' ? raw.lastMessageId : undefined,
     manualEditAt: num(raw.manualEditAt, 0) || undefined,
+    manualBase: asRecord(raw.manualBase)
+      ? (Object.fromEntries(
+          Object.entries(asRecord(raw.manualBase) as Record<string, unknown>).filter(
+            ([k, v]) =>
+              ['tagline', 'personality', 'speakingStyle', 'scenario', 'appearance', 'relationships'].includes(k) &&
+              typeof v === 'string'
+          )
+        ) as CardRefineMeta['manualBase'])
+      : undefined,
     source:
       raw.source === 'manual' ||
       raw.source === 'auto-idle' ||

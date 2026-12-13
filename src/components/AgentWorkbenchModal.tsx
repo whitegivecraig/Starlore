@@ -338,7 +338,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         const has = t.selected.includes(index);
         return {
           ...t,
-          selected: has ? t.selected.filter((i) => i !== index) : [...t.selected, index].sort(),
+          selected: has ? t.selected.filter((i) => i !== index) : [...t.selected, index].sort((a, b) => a - b),
         };
       })
     );
@@ -547,7 +547,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           <div key={turn.id} className="space-y-2">
             {turn.role === 'user' ? (
               <div className="flex justify-end">
-                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent px-3 py-2 text-xs leading-relaxed text-accent-fg">
+                <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-accent-solid px-3 py-2 text-xs leading-relaxed text-accent-fg">
                   {turn.text}
                 </div>
               </div>
@@ -621,7 +621,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
 
                     {turn.id === pending?.id && preview && preview.changes.length > 0 && (
                       <div className="mt-2 space-y-1 rounded-lg border border-line bg-surface px-2 py-1.5">
-                        <span className="block text-[10px] text-fg-subtle">原值 → 新值</span>
+                        <span className="block text-[11px] text-fg-subtle">原值 → 新值</span>
                         {preview.changes.map((c) => (
                           <div
                             key={c.path}
@@ -654,7 +654,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
                 {/* 已应用的结果 */}
                 {turn.applied && turn.changes && turn.changes.length > 0 && (
                   <div className="rounded-xl border border-success-line bg-success-soft/40 px-2.5 py-2">
-                    <span className="block text-[10px] text-fg-subtle">已生效</span>
+                    <span className="block text-[11px] text-fg-subtle">已生效</span>
                     {turn.changes.map((c) => (
                       <div key={c.path} className="text-[11px] leading-relaxed text-fg">
                         {c.label}：{formatValue(c.from)} → {formatValue(c.to)}
@@ -685,7 +685,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
                 {/* 手册引用来源 */}
                 {turn.manual.length > 0 && (
                   <div className="space-y-1.5">
-                    <span className="flex items-center gap-1 text-[10px] text-fg-subtle">
+                    <span className="flex items-center gap-1 text-[11px] text-fg-subtle">
                       <BookOpen className="h-3 w-3" />
                       手册依据
                     </span>
@@ -734,7 +734,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
       {/* 实时模糊联想：输入 ≥2 字即时给出手册直达 */}
       {liveManualHits.length > 0 && (
         <div className="mb-2 flex shrink-0 flex-wrap items-center gap-1.5">
-          <span className="text-[10px] text-fg-subtle">猜你想找：</span>
+          <span className="text-[11px] text-fg-subtle">猜你想找：</span>
           {liveManualHits.map((hit) => (
             <button
               key={hit.id}

@@ -177,25 +177,25 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
       {/* 总览 */}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
         <div className="rounded-xl border border-line bg-raised px-2.5 py-2">
-          <span className="block text-[10px] text-fg-subtle">总字符</span>
+          <span className="block text-[11px] text-fg-subtle">总字符</span>
           <span className="text-sm font-semibold tabular-nums text-fg">
             {breakdown.total.chars}
           </span>
         </div>
         <div className="rounded-xl border border-line bg-raised px-2.5 py-2">
-          <span className="block text-[10px] text-fg-subtle">总 Token</span>
+          <span className="block text-[11px] text-fg-subtle">总 Token</span>
           <span className="text-sm font-semibold tabular-nums text-fg">
             {breakdown.total.tokens}
           </span>
         </div>
         <div className="rounded-xl border border-line bg-raised px-2.5 py-2">
-          <span className="block text-[10px] text-fg-subtle">预算模式</span>
+          <span className="block text-[11px] text-fg-subtle">预算模式</span>
           <span className="text-sm font-semibold text-fg">
             {budgetMode === 'tokens' ? 'Token' : '字符'}
           </span>
         </div>
         <div className="rounded-xl border border-line bg-raised px-2.5 py-2">
-          <span className="block text-[10px] text-fg-subtle">历史裁掉</span>
+          <span className="block text-[11px] text-fg-subtle">历史裁掉</span>
           <span className="text-sm font-semibold tabular-nums text-fg">
             {breakdown.history.omitted}
           </span>
@@ -232,7 +232,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-fg-muted">
                 <span
                   className={cn(
-                    'inline-flex items-center rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+                    'inline-flex items-center rounded-full px-1.5 py-0.5 text-[11px] font-medium',
                     phaseNow.phase === 'offpeak'
                       ? 'bg-success-soft text-success-fg'
                       : 'bg-hover text-fg-subtle'
@@ -263,7 +263,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
                 peakWindows={pricing.peakWindows ?? []}
                 nowMinute={localMinuteOfDay(nowMs)}
               />
-              <p className="text-[10px] leading-relaxed text-fg-subtle">
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
                 按本地时间 {formatMinuteOfDay(localMinuteOfDay(nowMs))}（本机时区）判峰谷
                 {windowsText ? `，高峰 ${windowsText}，其余时间谷时半价` : ''} · 价目更新于 {pricing.updatedAt}
               </p>
@@ -502,7 +502,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
                       className="mt-0.5 accent-accent"
                     />
                     <span className="min-w-0 flex-1">
-                      <span className="block text-[10px] text-fg-subtle">
+                      <span className="block text-[11px] text-fg-subtle">
                         {m.kind === 'directive'
                           ? '导演指令'
                           : m.role === 'user'
@@ -549,7 +549,7 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
             >
               设为全场公开
             </Button>
-            <span className="text-[10px] text-fg-subtle">已选 {fogPicked.length} 条</span>
+            <span className="text-[11px] text-fg-subtle">已选 {fogPicked.length} 条</span>
           </div>
         </div>
       </SectionCard>

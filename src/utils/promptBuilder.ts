@@ -518,7 +518,7 @@ export function buildPromptMessages(params: {
     ragHitCount = ragHits.length;
     if (ragHits.length > 0) {
       sections.memory.push(
-        `【相关历史记忆检索（RAG）】\n` +
+        `【相关历史记忆检索（RAG）｜以下均为此前已发生过的早期剧情，仅作前情参考，切勿重复再演一遍】\n` +
           ragHits
             .map((h) => `- [${h.role === 'user' ? userName : charName}] ${h.content}`)
             .join('\n')

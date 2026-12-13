@@ -26,16 +26,13 @@
 
 导入时支持 **全量覆盖** 与 **智能合并**（同存档冲突时保留较新一份、另一份存为同步副本；并可勾选保留本机 API 与生图/语音设置）。
 
-### 自托管同步中转服务
+### 自托管同步与联机房间中转服务
 
-除 `workers/sync-worker.js`（Cloudflare Workers + KV）外，仓库内还提供零第三方依赖的 Python 版 `server/sync-relay.py`：
+完整部署教程（Cloudflare Workers + KV、Docker Compose、Python + systemd + Nginx、局域网零配置）请直接查看：[docs/deploy-relay.md](deploy-relay.md)。
 
-```bash
-scp server/sync-relay.py root@<your-host>:/opt/starlore-sync/relay.py
-# systemd: Environment=SYNC_DATA_DIR=/var/lib/starlore-sync，监听 127.0.0.1:8099
-# 使用 /llm-proxy 时必须设置 PROXY_AUTH_TOKEN；公开部署还建议设置 SYNC_ALLOWED_ORIGIN 为前端域名
-# nginx:   location ^~ /sync-relay/ { proxy_pass http://127.0.0.1:8099/; }
-```
+仓库内已提供开箱即用的部署模板：
+- `workers/sync-worker.js` + `workers/wrangler.toml.example`（Cloudflare Workers + KV）
+- `server/sync-relay.py` + `server/Dockerfile` + `server/docker-compose.yml` + `server/starlore-sync.service` + `server/nginx-sync-relay.conf`
 
 自托管 LLM 代理默认采用失败关闭策略：未配置 `PROXY_AUTH_TOKEN` 时，`/llm-proxy` 返回 503，而同步中转接口不受影响。配置令牌后，请在应用「设置 → 模型与数据 → CORS 跨域代理」中填写同一令牌；客户端仅通过 `X-Proxy-Token` 请求头发送，不会把它拼进 URL。代理同时限制目标地址与请求体大小，并拒绝跟随重定向。
 

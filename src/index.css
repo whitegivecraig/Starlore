@@ -24,14 +24,17 @@
 
   --fg: #e9ebf4;
   --fg-muted: #a3abbf;
-  --fg-subtle: #6e7689;
+  --fg-subtle: #7d8599;
 
   /* 品牌强调色：星夜紫 */
-  --accent: #7b6cf6;
-  --accent-hover: #9285ff;
+  --accent: #8577f8;
+  --accent-hover: #9b8eff;
   --accent-fg: #ffffff;
-  --accent-soft: rgba(123, 108, 246, 0.16);
-  --accent-line: rgba(123, 108, 246, 0.42);
+  /* 白字填充专用：比 --accent 深一档，保证白字 ≥4.5:1 */
+  --accent-solid: #6a59ee;
+  --accent-solid-hover: #5b4ae0;
+  --accent-soft: rgba(133, 119, 248, 0.16);
+  --accent-line: rgba(133, 119, 248, 0.42);
 
   /* 语义色：每套给 基色 / 底 / 描边 / 文字 四档 */
   --success: #34d399;
@@ -67,7 +70,7 @@
   --art-fg: #f5d0fe;
 
   /* 气泡 */
-  --bubble-user: linear-gradient(135deg, #6f5ef0 0%, #8a5cf0 100%);
+  --bubble-user: linear-gradient(135deg, #6f5ef0 0%, #7a5cf0 100%);
   --bubble-user-fg: #ffffff;
   --bubble-other: rgba(82, 92, 118, 0.62);
   --bubble-other-fg: #eef0f7;
@@ -108,11 +111,13 @@
 
   --fg: #1c2030;
   --fg-muted: #565e73;
-  --fg-subtle: #878ea1;
+  --fg-subtle: #6b7284;
 
   --accent: #5a49d8;
   --accent-hover: #4a3ac6;
   --accent-fg: #ffffff;
+  --accent-solid: #5a49d8;
+  --accent-solid-hover: #4a3ac6;
   --accent-soft: rgba(90, 73, 216, 0.1);
   --accent-line: rgba(90, 73, 216, 0.34);
 
@@ -181,14 +186,16 @@
 
   --fg: #f4ead8;
   --fg-muted: #c8b89f;
-  --fg-subtle: #8b7b65;
+  --fg-subtle: #96866f;
 
   --accent: #d99b43;
   --accent-hover: #eab05a;
+  --accent-solid: #8a5a14;
+  --accent-solid-hover: #6f4810;
   --accent-soft: rgba(217, 155, 67, 0.16);
   --accent-line: rgba(217, 155, 67, 0.42);
 
-  --bubble-user: linear-gradient(135deg, #b87b2d 0%, #9c5b24 100%);
+  --bubble-user: linear-gradient(135deg, #a3691f 0%, #9c5b24 100%);
   --bubble-ai: #231c15;
   --bubble-ai-fg: #f2e8d5;
   --bubble-ai-line: rgba(235, 206, 162, 0.12);
@@ -207,14 +214,16 @@
 
   --fg: #2a2118;
   --fg-muted: #665542;
-  --fg-subtle: #96836e;
+  --fg-subtle: #786752;
 
-  --accent: #a86418;
+  --accent: #965710;
   --accent-hover: #8f5310;
-  --accent-soft: rgba(168, 100, 24, 0.11);
-  --accent-line: rgba(168, 100, 24, 0.34);
+  --accent-solid: #965710;
+  --accent-solid-hover: #7d480d;
+  --accent-soft: rgba(150, 87, 16, 0.11);
+  --accent-line: rgba(150, 87, 16, 0.34);
 
-  --bubble-user: linear-gradient(135deg, #a86418 0%, #874b14 100%);
+  --bubble-user: linear-gradient(135deg, #965710 0%, #874b14 100%);
   --bubble-ai: #fdfaf2;
   --bubble-ai-fg: #2c2219;
   --bubble-ai-line: rgba(74, 54, 32, 0.14);
@@ -234,14 +243,16 @@
 
   --fg: #f7ecf3;
   --fg-muted: #c9afc0;
-  --fg-subtle: #8b7183;
+  --fg-subtle: #977d8f;
 
   --accent: #ec6fa7;
   --accent-hover: #f688b9;
+  --accent-solid: #b83c78;
+  --accent-solid-hover: #9c2f66;
   --accent-soft: rgba(236, 111, 167, 0.16);
   --accent-line: rgba(236, 111, 167, 0.42);
 
-  --bubble-user: linear-gradient(135deg, #db5491 0%, #a855f7 100%);
+  --bubble-user: linear-gradient(135deg, #c0427f 0%, #7a5cf0 100%);
   --bubble-ai: #22182b;
   --bubble-ai-fg: #f5e9f1;
   --bubble-ai-line: rgba(244, 180, 212, 0.12);
@@ -260,14 +271,16 @@
 
   --fg: #2d1f2b;
   --fg-muted: #6c5367;
-  --fg-subtle: #9d8297;
+  --fg-subtle: #846a80;
 
-  --accent: #db3e85;
+  --accent: #c93074;
   --accent-hover: #c12b70;
-  --accent-soft: rgba(219, 62, 133, 0.1);
-  --accent-line: rgba(219, 62, 133, 0.34);
+  --accent-solid: #c42d73;
+  --accent-solid-hover: #c12b70;
+  --accent-soft: rgba(201, 48, 116, 0.1);
+  --accent-line: rgba(201, 48, 116, 0.34);
 
-  --bubble-user: linear-gradient(135deg, #db3e85 0%, #9b4dca 100%);
+  --bubble-user: linear-gradient(135deg, #c42d73 0%, #9b4dca 100%);
   --bubble-ai: #ffffff;
   --bubble-ai-fg: #2f202d;
   --bubble-ai-line: rgba(157, 78, 120, 0.13);
@@ -294,6 +307,8 @@
   --color-accent: var(--accent);
   --color-accent-hover: var(--accent-hover);
   --color-accent-fg: var(--accent-fg);
+  --color-accent-solid: var(--accent-solid);
+  --color-accent-solid-hover: var(--accent-solid-hover);
   --color-accent-soft: var(--accent-soft);
   --color-accent-line: var(--accent-line);
 

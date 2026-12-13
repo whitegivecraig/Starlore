@@ -143,25 +143,36 @@ export function parseCloudSyncCode(raw: string): { id: string; keyStr: string } 
 export async function pingRelay(
   relayUrl: string
 ): Promise<{ ok: boolean; detail: string }> {
-  const base = normalizeRelayUrl(relayUrl) || getRelayCandidates()[0];
-  if (!base) return { ok: false, detail: '还没填地址' };
-  try {
-    const res = await fetch(`${base}/sync`, {
-      method: 'GET',
-      signal:
-        typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
-          ? AbortSignal.timeout(4000)
-          : undefined,
-    });
-    if (!res.ok) return { ok: false, detail: `HTTP ${res.status}` };
-    const data = (await res.json().catch(() => null)) as { service?: string; ttl?: number } | null;
-    if (!data) return { ok: false, detail: '返回的不是 JSON，地址可能填错了' };
-    const days = data.ttl ? `，保留 ${Math.round(data.ttl / 86400)} 天` : '';
-    return { ok: true, detail: `${data.service || '服务正常'}${days}` };
-  } catch (err) {
-    // 跨域被拦、地址写错、服务没起来都会走到这里
-    return { ok: false, detail: err instanceof Error ? err.message : '网络不可达' };
+  const explicit = normalizeRelayUrl(relayUrl);
+  const candidates = explicit ? [explicit] : getRelayCandidates();
+  if (candidates.length === 0) return { ok: false, detail: '还没填地址' };
+
+  let lastResult: { ok: boolean; detail: string } = { ok: false, detail: '网络不可达' };
+  for (const base of candidates) {
+    try {
+      const res = await fetch(`${base}/sync`, {
+        method: 'GET',
+        signal:
+          typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
+            ? AbortSignal.timeout(4000)
+            : undefined,
+      });
+      if (!res.ok) {
+        lastResult = { ok: false, detail: `HTTP ${res.status}` };
+        continue;
+      }
+      const data = (await res.json().catch(() => null)) as { service?: string; ttl?: number } | null;
+      if (!data) {
+        lastResult = { ok: false, detail: '返回的不是 JSON，地址可能填错了' };
+        continue;
+      }
+      const days = data.ttl ? `，保留 ${Math.round(data.ttl / 86400)} 天` : '';
+      return { ok: true, detail: `${data.service || '服务正常'}${days}` };
+    } catch (err) {
+      lastResult = { ok: false, detail: err instanceof Error ? err.message : '网络不可达' };
+    }
   }
+  return lastResult;
 }
 
 export interface PrepareSyncPayloadOptions {
@@ -223,9 +234,9 @@ export async function uploadSyncPayload(
   relayUrl: string
 ): Promise<CloudSyncUploadResult> {
   const explicitBase = normalizeRelayUrl(relayUrl);
-  const base = explicitBase || getRelayCandidates()[0];
+  const candidates = explicitBase ? [explicitBase] : getRelayCandidates();
   const usedLanRelay = !explicitBase;
-  if (!base) {
+  if (candidates.length === 0) {
     throw new Error('请先填写同步中转服务地址（Cloudflare Worker 等），或改用「离线压缩码」');
   }
 
@@ -233,18 +244,26 @@ export async function uploadSyncPayload(
   const keyStr = packed.keyStr;
   const bodyStr = JSON.stringify({ payload: packed.payload });
 
-  const res = await fetch(`${base}/sync`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: bodyStr,
-  });
+  let res: Response | null = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const base = candidates[i];
+    const attempt = await fetch(`${base}/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: bodyStr,
+    });
+    res = attempt;
+    if (attempt.ok) break;
+    if (!explicitBase && attempt.status === 404 && i < candidates.length - 1) continue;
+    break;
+  }
 
-  if (!res.ok) {
-    if (!explicitBase && res.status === 404) {
+  if (!res || !res.ok) {
+    if (!explicitBase && res?.status === 404) {
       throw new Error('未填写同步中转地址，且当前站点未启用内置局域网中转；请填写中转地址或改用「离线压缩码」');
     }
-    const detail = await res.text().catch(() => '');
-    throw new Error(`上传同步包失败 (${res.status}): ${detail || res.statusText}`);
+    const detail = res ? await res.text().catch(() => '') : '';
+    throw new Error(`上传同步包失败 (${res?.status ?? 0}): ${detail || res?.statusText || '网络不可达'}`);
   }
 
   const data = await readRelayJson<{ id?: string; expiresAt?: number }>(res, '上传同步包');
@@ -300,13 +319,21 @@ export async function resolveSyncInput(
   }
 
   const explicitBase = normalizeRelayUrl(relayUrl);
-  const base = explicitBase || getRelayCandidates()[0];
-  if (!base) {
+  const candidates = explicitBase ? [explicitBase] : getRelayCandidates();
+  if (candidates.length === 0) {
     throw new Error('导入云端同步码需要先填写「同步中转服务地址」');
   }
 
-  const res = await fetch(`${base}/sync/${encodeURIComponent(cloud.id)}`);
-  if (res.status === 404) {
+  let res: Response | null = null;
+  for (let i = 0; i < candidates.length; i += 1) {
+    const base = candidates[i];
+    const attempt = await fetch(`${base}/sync/${encodeURIComponent(cloud.id)}`);
+    res = attempt;
+    if (attempt.ok) break;
+    if (!explicitBase && attempt.status === 404 && i < candidates.length - 1) continue;
+    break;
+  }
+  if (!res || res.status === 404) {
     throw new Error(
       !explicitBase
         ? '同步码不存在、已过期，或当前未连接局域网同步中转'

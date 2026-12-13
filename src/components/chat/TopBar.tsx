@@ -9,6 +9,7 @@ import {
   Moon,
   Music,
   Route,
+  Search,
   Settings,
   Sparkles,
   Sun,
@@ -65,6 +66,8 @@ interface TopBarProps {
   onToggleTheater?: () => void;
   /** 打开 AI 管家 / 内置手册工作台（Ctrl/Cmd + K） */
   onOpenWorkbench?: () => void;
+  /** 打开当前存档的聊天记录检索 */
+  onOpenChatFind?: () => void;
   /** 宽屏常驻侧栏时不需要汉堡按钮 */
   showMenuButton?: boolean;
   /** 左侧插槽：宽屏多列布局时放拖拽排序把手 */
@@ -116,6 +119,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   theaterActive = false,
   onToggleTheater,
   onOpenWorkbench,
+  onOpenChatFind,
   showMenuButton = true,
   leadingExtra,
 }) => {
@@ -177,6 +181,17 @@ export const TopBar: React.FC<TopBarProps> = ({
       badge: plotActive ? { text: '已启用', tone: 'on' } : { text: '未启用', tone: 'off' },
       onSelect: runItem(() => onOpenSettings('plot')),
     },
+    ...(onOpenChatFind
+      ? [
+          {
+            key: 'chat-find',
+            icon: <Search className="h-4 w-4" />,
+            label: '搜索聊天记录',
+            badge: { text: '查找', tone: 'off' as const },
+            onSelect: runItem(onOpenChatFind),
+          },
+        ]
+      : []),
     ...(onOpenStoryGraph
       ? [
           {
@@ -377,6 +392,12 @@ export const TopBar: React.FC<TopBarProps> = ({
             </button>
           )}
 
+          {onOpenChatFind && (
+            <IconButton label="搜索聊天记录" onClick={onOpenChatFind}>
+              <Search className="h-4 w-4" />
+            </IconButton>
+          )}
+
           {settingsButton}
 
           <div className="relative">
@@ -402,7 +423,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   aria-label="更多操作"
                   className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
                 >
-                  <div className="px-2 py-1 text-[10px] text-fg-subtle">更多功能</div>
+                  <div className="px-2 py-1 text-[11px] text-fg-subtle">更多功能</div>
                   {moreItems.map((item) => (
                     <button
                       key={item.key}
@@ -416,7 +437,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                       {item.badge && (
                         <span
                           className={cn(
-                            'shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] leading-none',
+                            'shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-none',
                             BADGE_TONE[item.badge.tone],
                             'max-w-[6.5rem] truncate'
                           )}
@@ -484,7 +505,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 />
               )}
               {!roomStatus.linkDown && roomStatus.unreadDirectives > 0 && (
-                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[9px] font-semibold text-white">
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-warn px-1 text-[10px] font-semibold text-white">
                   {roomStatus.unreadDirectives}
                 </span>
               )}
@@ -506,6 +527,11 @@ export const TopBar: React.FC<TopBarProps> = ({
               variant={bgmOn ? 'info' : 'ghost'}
             >
               <Music className="h-4 w-4" />
+            </IconButton>
+          )}
+          {onOpenChatFind && (
+            <IconButton label="搜索聊天记录" onClick={onOpenChatFind}>
+              <Search className="h-4 w-4" />
             </IconButton>
           )}
           <IconButton

@@ -292,7 +292,9 @@ export function resolveVariablesBeforeMessage(
   msgId: string,
   sessionVariables?: VariableMap
 ): VariableMap | undefined {
-  const earlier = [...messages].reverse().find((m) => m.id !== msgId && m.variables)?.variables;
+  const idx = messages.findIndex((m) => m.id === msgId);
+  const prior = idx >= 0 ? messages.slice(0, idx) : messages;
+  const earlier = [...prior].reverse().find((m) => m.id !== msgId && m.variables)?.variables;
   if (earlier) return { ...earlier };
   if (!sessionVariables) return undefined;
   // 目标消息自己的旧快照被同步进了存档：这份值不能当基线，否则增量会重复叠加
@@ -350,9 +352,23 @@ export function deleteMessageInState(
         }
       : null;
 
+  const nextSummaries =
+    index >= 0
+      ? prev.summaries
+          .map((sum) => {
+            if (sum.sessionId !== sessionId || sum.toIndex <= index) return sum;
+            const nextFrom = sum.fromIndex > index ? sum.fromIndex - 1 : sum.fromIndex;
+            const nextTo = sum.toIndex - 1;
+            const nextCount = Math.max(nextTo, (sum.messageCount ?? sum.toIndex) - 1);
+            return { ...sum, fromIndex: nextFrom, toIndex: nextTo, messageCount: nextCount };
+          })
+          .filter((sum) => sum.sessionId !== sessionId || sum.toIndex > sum.fromIndex)
+      : prev.summaries;
+
   return {
     state: {
       ...prev,
+      summaries: nextSummaries,
       sessions: prev.sessions.map((s) => {
         if (s.id !== sessionId) return s;
         const remaining = s.messages.filter((m) => m.id !== messageId);

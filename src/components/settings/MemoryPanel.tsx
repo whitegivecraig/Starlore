@@ -18,6 +18,7 @@ import {
   SUMMARY_CHAR_LIMIT_MIN,
   summarizeSession,
 } from '../../utils/sessionMemory.ts';
+import { releaseAutoTask, tryAcquireAutoTask } from '../../utils/autoTaskLock.ts';
 import { Alert, Badge, Button, Field, IconButton, Input, Range, Switch, Textarea } from '../ui/index.ts';
 
 /**
@@ -87,6 +88,11 @@ export const MemoryPanel: React.FC = () => {
       setError('这段剧情还没有可总结的对话');
       return;
     }
+    // 和自动总结共用同一把锁：并发跑两轮会生成两份区间重叠的重复摘要
+    if (!tryAcquireAutoTask('session-summary')) {
+      setNotice('自动总结正在进行，等它结束后可以再手动补一轮');
+      return;
+    }
     setBusy(true);
     setNotice(null);
     setError(null);
@@ -124,6 +130,7 @@ export const MemoryPanel: React.FC = () => {
       setError(err instanceof Error ? err.message : '总结失败');
     } finally {
       setBusy(false);
+      releaseAutoTask('session-summary');
     }
   };
 
@@ -183,8 +190,8 @@ export const MemoryPanel: React.FC = () => {
               对话超出上下文窗口时，自动从被裁剪的早期消息里按关键词与双字词频捞回最相关片段（零外部依赖）。
             </p>
           </div>
-          <div className="flex items-center gap-3">
-            <label className="flex items-center gap-1.5 text-[11px] text-fg-muted">
+          <div className="flex shrink-0 items-center gap-3">
+            <label className="flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] text-fg-muted">
               条数
               <select
                 value={apiConfig.ragTopK ?? 3}

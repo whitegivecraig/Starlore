@@ -327,12 +327,19 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
           data.type === 'starlore-vars-patch' &&
           canWriteVars &&
           data.patch &&
-          typeof data.patch === 'object'
+          typeof data.patch === 'object' &&
+          !Array.isArray(data.patch)
         ) {
-          updateSessionVariables(
-            activeSession.id,
-            data.patch as Record<string, string | number>
-          );
+          const cleanPatch: Record<string, string | number> = {};
+          for (const [k, v] of Object.entries(data.patch as Record<string, unknown>)) {
+            if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+            if (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v))) {
+              cleanPatch[k] = v;
+            }
+          }
+          if (Object.keys(cleanPatch).length > 0) {
+            updateSessionVariables(activeSession.id, cleanPatch);
+          }
           return;
         }
 
@@ -413,7 +420,7 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
     setVariable: function(key, value) { return api.setVar(key, value); },
     updateVars: function(patch) {
       if (!perms.varsWrite) { warnPerm('vars:write', 'updateVars'); return false; }
-      if (!patch || typeof patch !== 'object') return false;
+      if (!patch || typeof patch !== 'object' || Array.isArray(patch)) return false;
       Object.assign(cachedVars, patch);
       window.parent.postMessage({ type: 'starlore-vars-patch', id: id, patch: patch }, '*');
       return true;

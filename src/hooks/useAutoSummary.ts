@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore.ts';
-import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
+import { releaseAutoTask, setSummaryDue, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
 import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory.ts';
 
 interface AutoSummaryOptions {
@@ -43,7 +43,6 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
   }, [
     store.activeSession.id,
     store.activeSession.messages.length,
-    store.activeSession.updatedAt,
     isStreaming,
     paused,
     input,
@@ -80,17 +79,18 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       ) {
         return;
       }
-      const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
-      if (quietMs < QUIET_MS) return;
-
       const session = s.activeSession;
-      const failed = failure.current;
-      if (failed && failed.sessionId === session.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS) {
-        return;
-      }
       const stats = pendingSummaryStats(session, s.summaries);
       // 导入长剧情或从深层历史派生分支且尚无摘要时，提前到 12 条即生成初始前情提要
       const effectiveThreshold = !stats.latest ? Math.min(threshold, 12) : threshold;
+      // 到期就通知角色卡优化让路（失败冷却期内不占优先级，免得两边都不跑）
+      const failed = failure.current;
+      const cooling =
+        !!failed && failed.sessionId === session.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS;
+      setSummaryDue(stats.count >= effectiveThreshold && !cooling);
+      const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
+      if (quietMs < QUIET_MS) return;
+      if (cooling) return;
       if (stats.count < effectiveThreshold) return;
       if (!tryAcquireAutoTask('session-summary')) return;
 
@@ -136,8 +136,13 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           failure.current = { sessionId: session.id, at: Date.now() };
+          // 失败要看得见：之前静默重试，用户两天没摘要都不知道
+          const reason = err instanceof Error ? err.message.slice(0, 80) : '未知错误';
+          setNoticeState({
+            sessionId: session.id,
+            text: `自动总结失败（${reason}），1 分钟后重试；可在「设置 → 记忆」手动总结`,
+          });
         }
-        // 自动总结失败不打断聊天：冷却 60 秒后再试
       } finally {
         busy.current = false;
         releaseAutoTask('session-summary');
@@ -146,7 +151,10 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       }
     };
     const timer = window.setInterval(() => void check(), 5000);
-    return () => window.clearInterval(timer);
+    return () => {
+      window.clearInterval(timer);
+      setSummaryDue(false);
+    };
   }, [enabled, threshold]);
 
   return {

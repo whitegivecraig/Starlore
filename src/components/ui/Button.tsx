@@ -17,7 +17,7 @@ export type ButtonVariant =
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'icon' | 'icon-sm';
 
 const VARIANTS: Record<ButtonVariant, string> = {
-  primary: 'bg-accent hover:bg-accent-hover text-accent-fg border border-transparent shadow-soft',
+  primary: 'bg-accent-solid hover:bg-accent-solid-hover text-accent-fg border border-transparent shadow-soft',
   'accent-soft': 'bg-accent-soft hover:bg-[color-mix(in_srgb,var(--accent)_26%,transparent)] text-fg border border-accent-line',
   secondary: 'bg-hover hover:bg-[color-mix(in_srgb,var(--fg)_12%,transparent)] text-fg border border-line',
   ghost: 'bg-transparent hover:bg-hover text-fg-muted hover:text-fg border border-transparent',
@@ -53,7 +53,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       type={type}
       disabled={disabled || loading}
       className={cn(
-        'inline-flex items-center justify-center font-medium transition-colors select-none',
+        'inline-flex shrink-0 items-center justify-center whitespace-nowrap font-medium transition-colors select-none',
         'disabled:opacity-45 disabled:pointer-events-none cursor-pointer',
         VARIANTS[variant],
         SIZES[size],

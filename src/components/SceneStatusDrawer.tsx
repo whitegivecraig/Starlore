@@ -283,7 +283,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
         <SectionCard
           title="世界账本"
           icon={<BookOpen className="h-3.5 w-3.5 text-accent" />}
-          aside={<span className="text-[10px] text-fg-subtle">随剧情自动维护，可手动校正</span>}
+          aside={<span className="text-[11px] text-fg-subtle">随剧情自动维护，可手动校正</span>}
           bodyClassName="space-y-3"
         >
           <div className="grid grid-cols-2 gap-2">
@@ -449,7 +449,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                         draggingEntry === holderId && 'opacity-50'
                       )}
                     >
-                      <div className="mb-1 flex items-center gap-1 text-[10px] text-fg-subtle">
+                      <div className="mb-1 flex items-center gap-1 text-[11px] text-fg-subtle">
                         <GripVertical
                           className="h-3 w-3 shrink-0 cursor-grab active:cursor-grabbing"
                           aria-hidden="true"
@@ -465,7 +465,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                               {...entryDragSource(itemId)}
                               {...entryDropTarget(itemId, 'item:', moveInventoryItem)}
                               className={cn(
-                                'inline-flex max-w-full cursor-grab items-center gap-1 rounded-full border bg-raised px-1.5 py-px text-[10px] break-words text-fg-muted active:cursor-grabbing',
+                                'inline-flex max-w-full cursor-grab items-center gap-1 rounded-full border bg-raised px-1.5 py-px text-[11px] break-words text-fg-muted active:cursor-grabbing',
                                 dropEntry === itemId && draggingEntry !== itemId
                                   ? 'border-accent bg-accent-soft/40'
                                   : 'border-line',
@@ -535,7 +535,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                 onClose();
                 onOpenSettings('characters');
               }}
-              className="text-[11px] text-accent hover:underline cursor-pointer"
+              className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
             >
               编辑角色卡
             </button>
@@ -561,7 +561,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                           {idx === 0 ? '主角' : '配角'}
                         </Badge>
                       </div>
-                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-fg-muted">
+                      <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-fg-muted">
                         <Badge tone={st.tier.tone}>{st.tier.label}</Badge>
                         <span>心情：{st.mood}</span>
                       </div>
@@ -675,7 +675,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                             {entry.delta}
                           </Badge>
                         </div>
-                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-fg-muted tabular-nums">
+                        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-fg-muted tabular-nums">
                           <span>
                             {entry.from} → {entry.to}
                           </span>
@@ -707,7 +707,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                 <button
                   type="button"
                   onClick={() => setHistoryExpanded((prev) => !prev)}
-                  className="text-[11px] text-accent hover:underline cursor-pointer"
+                  className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
                 >
                   {historyExpanded ? '收起' : `展开全部 ${recentFirst.length} 条`}
                 </button>
@@ -728,7 +728,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                 key={item.key}
                 className="rounded-xl border border-line bg-inset/60 px-2.5 py-2"
               >
-                <div className="truncate text-[10px] text-fg-muted">{item.key}</div>
+                <div className="truncate text-[11px] text-fg-muted">{item.key}</div>
                 <div className="mt-0.5 truncate text-xs font-semibold text-fg tabular-nums">
                   {String(item.value)}
                 </div>
@@ -748,7 +748,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                 onClose();
                 onOpenSettings('worldbooks');
               }}
-              className="text-[11px] text-accent hover:underline cursor-pointer"
+              className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
             >
               管理世界书
             </button>
@@ -824,7 +824,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
                   onClose();
                   onOpenSettings('extensions');
                 }}
-                className="text-[11px] text-accent hover:underline cursor-pointer"
+                className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
               >
                 管理扩展
               </button>

@@ -469,8 +469,9 @@ export default defineConfig({
   preview: { host: exposeLan ? true : '127.0.0.1' },
   plugins: [react(), tailwindcss(), localLlmProxyPlugin()],
   build: {
-    // 主入口长期被「单个 500kB+ chunk」警告盯着；拆 vendor 后按真实首屏体积设阈值
-    chunkSizeWarningLimit: 400,
+    // 主入口长期被「单个 500kB+ chunk」警告盯着；拆 vendor 后按真实首屏体积设阈值。
+    // 当前主块 ~403kB（已含 appUpdater/反馈等必然静态引用的模块），留出迭代余量
+    chunkSizeWarningLimit: 448,
     rollupOptions: {
       output: {
         /**

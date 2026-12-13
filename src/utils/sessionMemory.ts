@@ -54,7 +54,8 @@ export function summaryTokenBudget(
 ): number {
   const limit = resolveSummaryCharLimit(charLimit);
   const prevChars = previousSummary?.length ?? 0;
-  const needed = Math.ceil(limit * 0.9) + Math.ceil(prevChars * 0.25);
+  // 中文在不同分词器下约 1~1.7 字/token，按 1 字 ≈ 1 token 留足，避免写到一半被掐断
+  const needed = Math.ceil(limit * 1.1) + Math.ceil(prevChars * 0.25);
   return Math.min(SUMMARY_MAX_TOKENS, Math.max(SUMMARY_MIN_TOKENS, needed));
 }
 
@@ -147,7 +148,13 @@ export function fitSummarySections(parts: string[], charLimit = SUMMARY_CHAR_LIM
     (p): p is string => !!p
   );
   const extras = parts.filter((p) => !(SECTIONS as readonly string[]).includes(partTitle(p)));
-  const all = [...ordered, ...extras];
+  // 先做段内去重：重复句会白占预算，还把「没去重的原文」从短摘要的早退分支里漏过去
+  const all = [...ordered, ...extras]
+    .map((p) => {
+      const body = dedupeSectionLines(partBody(p));
+      return body ? `【${partTitle(p)}】\n${body}` : '';
+    })
+    .filter((p): p is string => !!p);
   if (all.length === 0) return '';
   const joined = all.join('\n\n');
   if (joined.length <= limit) return joined;
@@ -293,6 +300,8 @@ function oneLine(text: string): string {
  * 会永久丢失。现在只推进到喂进去的位置，剩下的留给下一轮增量继续。
  */
 function formatMessages(messages: ChatMessage[]): { text: string; consumed: number } {
+  // 大量积压待总结时适当放宽输入预算，加快追赶速度，减少连续轮询次数
+  const budget = messages.length >= 60 ? 15000 : DIALOGUE_CHAR_BUDGET;
   const lines: string[] = [];
   let used = 0;
   let consumed = 0;
@@ -313,7 +322,7 @@ function formatMessages(messages: ChatMessage[]): { text: string; consumed: numb
           ? `用户·${msg.personaName || '我'}`
           : `剧情·${msg.speakerName || '角色'}`;
     const line = `[${who}] ${clean.slice(0, MESSAGE_CHAR_LIMIT)}`;
-    if (lines.length > 0 && used + line.length > DIALOGUE_CHAR_BUDGET) break;
+    if (lines.length > 0 && used + line.length > budget) break;
     lines.push(line);
     used += line.length + 1;
     consumed = i + 1;
@@ -501,8 +510,10 @@ function buildSummarySystemPrompt(charLimit: number): string {
 - 关键事件：只保留会改变后续剧情走向的事实，按时间顺序概括，不写流水账、不逐句复述台词。
 - 未解决悬念：仍未揭开的谜团、尚未兑现的约定、正在进行的行动。
 - 世界变化：世界、势力、地点的状态变化。没有变化就写「无重要变化」。
-- 旧摘要里的信息必须保留，除非新剧情明确推翻；新剧情里的新事实要补进去。
-- 全文控制在 ${target} 字以内（五段合计），每段 3–6 条短句：宁可精炼，也不要写到一半被长度上限截断。
+- 旧摘要里的信息必须保留，除非新剧情明确推翻；但**不要逐字照抄旧摘要**——仍成立的事实用更紧凑的话合并，已被新剧情推进过的旧细节只留结论，把字数优先留给本轮真正的新变化。
+- 全文控制在 ${target} 字以内（五段合计）。各段字数配额：角色与人设锚点约 ${Math.round(target * 0.2)} 字、关系现状约 ${Math.round(target * 0.2)} 字、关键事件约 ${Math.round(target * 0.32)} 字、未解决悬念约 ${Math.round(target * 0.18)} 字、世界变化约 ${Math.round(target * 0.1)} 字；任何一段都不能超配额去挤占别的段，五段必须全部写到。
+- 人设锚点只保留稳定特征，旧摘要里已有的不必展开，不要把某次具体经过写进人设；具体经过放进【关键事件】。
+- 宁可精炼，也不要写到一半被长度上限截断。
 - 不要写「后来」「之后」这类旁白，不要写你正在做什么。`;
 }
 
@@ -613,7 +624,13 @@ export async function summarizeSession({
         finishReason = reason;
       },
     });
-    truncated = finishReason === 'length';
+    // 部分中转不回传 finish_reason：没有结束原因时，用「末尾没收住」判断是否被掐断
+    truncated =
+      finishReason === 'length' ||
+      (!finishReason &&
+        raw.trim().length > 0 &&
+        !/[。！？…”』」）)]$/.test(raw.trim()) &&
+        missingSections(parseSummaryParts(raw, false)).length > 0);
     if (!truncated || signal?.aborted) break;
     budget = Math.min(SUMMARY_MAX_TOKENS, budget + 1200);
   }
@@ -654,6 +671,16 @@ export async function summarizeSession({
     );
   }
 
+  // 补写后仍缺的段：沿用旧摘要里的同名段，宁可略旧也不让记忆缺段（缺段会让悬念/世界状态凭空消失）
+  const stillMissing = missingSections(parts);
+  if (stillMissing.length > 0 && previousSummary?.content) {
+    const oldParts = parseTextSections(previousSummary.content, 0).filter((p) =>
+      stillMissing.includes(partTitle(p) as SummarySection)
+    );
+    parts = mergeSummaryParts(parts, oldParts);
+    missing = missingSections(parts);
+  }
+
   return {
     content: fitSummarySections(parts, charLimit),
     // 只有补写后仍缺段才算「不完整」；缺段已补齐时对调用方就是完整摘要
@@ -672,6 +699,91 @@ function extractSectionBody(content: string, title: string): string {
 
 function normalizeFactLine(line: string): string {
   return line.replace(/[\s，。；：、！？「」『』（）()【】[\]-]+/g, '').toLowerCase();
+}
+
+/** 把摘要正文拆成可比较的短句：先按行、再按句末标点，太短的噪声不参与比对 */
+function summarySentences(content: string): string[] {
+  const out: string[] = [];
+  for (const line of content.split(/\r?\n/)) {
+    const parts = line.match(/[^。！？；]+[。！？；]?/g) ?? [];
+    for (const part of parts) {
+      const norm = normalizeFactLine(part);
+      if (norm.length >= 6) out.push(norm);
+    }
+  }
+  return out;
+}
+
+/** 字符二元组 Dice 相似度：模型换词改写后仍能认出「同一件事」 */
+export function sentenceSimilarity(rawA: string, rawB: string): number {
+  const a = rawA.trim();
+  const b = rawB.trim();
+  if (!a || !b) return 0;
+  if (a === b) return 1;
+  if (a.length < 2 || b.length < 2) return 0;
+  const grams = (s: string) => {
+    const set = new Set<string>();
+    for (let i = 0; i + 1 < s.length; i += 1) set.add(s.slice(i, i + 2));
+    return set;
+  };
+  const ga = grams(a);
+  const gb = grams(b);
+  let hit = 0;
+  for (const g of ga) if (gb.has(g)) hit += 1;
+  return (2 * hit) / (ga.size + gb.size);
+}
+
+/**
+ * 旧摘要被新摘要「覆盖」的比例：旧摘要里有多少句能在新摘要里找到同义句。
+ * 用来判断新摘要是不是只是把旧摘要又抄了一遍。
+ */
+export function summaryContainment(previous: string, next: string): number {
+  const prevSents = summarySentences(previous);
+  if (prevSents.length === 0) return 0;
+  const nextSents = summarySentences(next);
+  let matched = 0;
+  for (const p of prevSents) {
+    if (nextSents.some((n) => sentenceSimilarity(p, n) >= 0.8)) matched += 1;
+  }
+  return matched / prevSents.length;
+}
+
+/** 段内去重：模型偶尔把同一个意思换词写两遍，保留先出现的那句 */
+function dedupeSectionLines(body: string): string {
+  const kept: string[] = [];
+  const keptNorm: string[] = [];
+  for (const rawLine of body.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    const norm = normalizeFactLine(line);
+    if (norm && keptNorm.some((k) => sentenceSimilarity(k, norm) >= 0.85)) continue;
+    kept.push(line);
+    if (norm) keptNorm.push(norm);
+  }
+  return kept.join('\n');
+}
+
+/**
+ * 相邻两份快照高度重复时，把旧的那份「吸收」进新的：
+ * 新摘要本就要求完整保留旧信息，只要旧摘要的句子基本都能在新摘要里找到，
+ * 旧卡片就是纯重复——删掉它、把新旧区间并起来，记忆一行不少。
+ */
+export function absorbDuplicateSummary(
+  previous: SessionSummary,
+  next: SessionSummary
+): SessionSummary | null {
+  if (previous.sessionId !== next.sessionId || previous.id === next.id) return null;
+  // 水位不许回退：新摘要覆盖到的位置必须不早于旧摘要
+  if (next.toIndex < previous.toIndex) return null;
+  if (summaryContainment(previous.content, next.content) < 0.7) return null;
+  return {
+    ...next,
+    fromIndex: Math.min(previous.fromIndex, next.fromIndex),
+    toIndex: Math.max(previous.toIndex, next.toIndex),
+    messageCount: Math.max(previous.messageCount, next.messageCount),
+    // 旧摘要若不允许共享，合并后也不能擅自共享出去
+    shareable: previous.shareable && next.shareable,
+  };
 }
 
 /**
@@ -708,6 +820,7 @@ export function buildArcHistoryDigest(
       .map((l) => l.replace(/^\s*[-*•\d.]+\s*/, '').trim())
       .filter((l) => l.length >= 6);
 
+    const maxPerSnap = Math.min(12, Math.max(3, Math.ceil((snap.toIndex - snap.fromIndex) / 40)));
     const uniqueForSnap: string[] = [];
     for (const fact of rawFacts) {
       const norm = normalizeFactLine(fact);
@@ -715,12 +828,15 @@ export function buildArcHistoryDigest(
       if (latestNorm.includes(norm) || seen.has(norm)) continue;
       seen.add(norm);
       uniqueForSnap.push(fact);
-      if (uniqueForSnap.length >= 3) break;
+      if (uniqueForSnap.length >= maxPerSnap) break;
     }
 
     if (uniqueForSnap.length === 0) continue;
     const entry = `· 第 ${snap.fromIndex}–${snap.toIndex} 条：${uniqueForSnap.join('；')}`;
-    if (used + entry.length > maxChars) break;
+    if (used + entry.length > maxChars) {
+      if (used === 0) lines.push(clipSentence(entry, maxChars));
+      break;
+    }
     lines.push(entry);
     used += entry.length + 1;
   }

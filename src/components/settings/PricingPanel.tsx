@@ -37,7 +37,7 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
           {phase && (
             <span
               className={cn(
-                'rounded-full px-1.5 py-0.5 text-[10px] font-medium',
+                'rounded-full px-1.5 py-0.5 text-[11px] font-medium',
                 phase.phase === 'offpeak'
                   ? 'bg-success-soft text-success-fg'
                   : 'bg-hover text-fg-subtle'
@@ -72,7 +72,7 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
             </div>
 
             <div className="overflow-hidden rounded-lg border border-line">
-              <div className="grid grid-cols-3 gap-1 bg-inset px-2.5 py-1.5 text-[10px] text-fg-subtle">
+              <div className="grid grid-cols-3 gap-1 bg-inset px-2.5 py-1.5 text-[11px] text-fg-subtle">
                 <span>单价 / 百万 token</span>
                 <span className="text-right">峰时</span>
                 <span className="text-right">谷时</span>
@@ -95,7 +95,7 @@ export const PricingPanel: React.FC<PricingPanelProps> = ({ apiConfig }) => {
 
             <PricingTimeline peakWindows={windows} nowMinute={localMinuteOfDay(now)} />
 
-            <p className="text-[10px] leading-relaxed text-fg-subtle">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
               当前本地时间 {formatMinuteOfDay(localMinuteOfDay(now))}（按本机时区判峰谷）· 时段跟随设备时区
               {windows.length > 0
                 ? `，高峰 ${windows.map(formatWindowRange).join('、')}，其余时间（含周末及法定节假日）谷时半价`

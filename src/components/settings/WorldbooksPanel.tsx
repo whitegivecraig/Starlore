@@ -370,7 +370,7 @@ export const WorldbooksPanel: React.FC = () => {
                     onClick={() => setEntryFilter(item.id)}
                     className={`rounded-lg px-2 py-0.5 text-[11px] font-medium transition cursor-pointer ${
                       entryFilter === item.id
-                        ? 'bg-accent text-white'
+                        ? 'bg-accent-solid text-white'
                         : 'bg-raised text-fg-muted hover:text-fg'
                     }`}
                   >

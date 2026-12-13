@@ -27,12 +27,35 @@ export function cardBaseline(session?: ChatSession): Pick<
 }
 
 /** 手动保存角色卡也重置水位线：别在用户刚改完之后又立刻自动改写 */
-export function markManualEdit(session?: ChatSession): CardRefineMeta {
+export function manualBaseOf(character: Character): NonNullable<CardRefineMeta['manualBase']> {
+  const base: NonNullable<CardRefineMeta['manualBase']> = {};
+  for (const key of ['tagline', 'personality', 'speakingStyle', 'scenario', 'appearance', 'relationships'] as const) {
+    const v = (character[key] || '').trim();
+    if (v) base[key] = v;
+  }
+  return base;
+}
+
+/**
+ * 手动保存：把当前字段记为「用户原设」快照。
+ * keepExistingBase=true 用于「手动点优化」——结果是模型写的，不能升格成用户原设。
+ */
+export function markManualEdit(
+  session?: ChatSession,
+  character?: Character,
+  keepExistingBase = false
+): CardRefineMeta {
+  const manualBase = character
+    ? keepExistingBase
+      ? (character.cardRefine?.manualBase ?? manualBaseOf(character))
+      : manualBaseOf(character)
+    : undefined;
   return {
     ...cardBaseline(session),
     lastRefinedAt: Date.now(),
     manualEditAt: Date.now(),
     source: 'manual',
+    ...(manualBase ? { manualBase } : {}),
   };
 }
 
@@ -51,12 +74,11 @@ export interface RefineStats {
  * 优先用消息 id 定位水位（分支/删消息后比条数可靠）；跨存档则按时间筛，
  * 没有优化记录的旧存档把开场白当作已知内容，不把开场白重复喂给模型。
  */
-export function pendingRefineStats(
-  character: Character,
+export function pendingMetaStats(
+  meta: CardRefineMeta | undefined,
   session: ChatSession | undefined
 ): RefineStats {
   const messages = session?.messages ?? [];
-  const meta = character.cardRefine;
   let fresh: ChatMessage[];
 
   if (!session) {
@@ -80,6 +102,13 @@ export function pendingRefineStats(
   const newChars = newMessages.reduce((sum, m) => sum + m.content.length, 0);
   const hasDialogue = newMessages.some((m) => m.role === 'user' || m.role === 'assistant');
   return { newMessages, newChars, hasDialogue };
+}
+
+export function pendingRefineStats(
+  character: Character,
+  session: ChatSession | undefined
+): RefineStats {
+  return pendingMetaStats(character.cardRefine, session);
 }
 
 /** 配角只有真的在场/被提到时才跟着优化，避免为一句路人台词白跑一次模型 */

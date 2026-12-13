@@ -29,6 +29,10 @@ interface MessageListProps {
   displayOf: (msg: ChatMessage) => string;
   variantOf: (msg: ChatMessage) => BubbleVariant;
   isIsolated: (msg: ChatMessage) => boolean;
+  /** 当前存档内检索：命中的关键词；留空不高亮 */
+  highlightQuery?: string;
+  /** 检索跳转目标消息 id：该条的命中标记用更重的颜色 */
+  highlightMessageId?: string | null;
   characterName: string;
   personaName: string;
   stream: MessageStreamState;
@@ -54,6 +58,9 @@ interface MessageListProps {
   icebreakers: string[];
   onPickIcebreaker: (text: string) => void;
   showIcebreakers: boolean;
+  /** 可切换的开场白（默认开场白 + 酒馆卡的备用开场白）；只在还没聊过时给入口 */
+  openingGreetings?: string[];
+  onPickOpening?: (text: string) => void;
   /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
   fullWidth?: boolean;
 }
@@ -71,6 +78,8 @@ export const MessageList: React.FC<MessageListProps> = ({
   displayOf,
   variantOf,
   isIsolated,
+  highlightQuery = '',
+  highlightMessageId = null,
   characterName,
   personaName,
   stream,
@@ -88,17 +97,22 @@ export const MessageList: React.FC<MessageListProps> = ({
   icebreakers,
   onPickIcebreaker,
   showIcebreakers,
+  openingGreetings = [],
+  onPickOpening,
   /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
   fullWidth = false,
 }) => {
   const total = messages.length;
+  // 开场白备选：只在本场还没开聊时显示，避免聊到一半的剧情被换掉
+  const showOpeningPicker =
+    !!onPickOpening && openingGreetings.length > 1 && total === 1 && messages[0]?.role === 'assistant';
   return (
     <>
       <main
         ref={scrollRef}
         onScroll={onScroll}
         aria-label="对话消息"
-        className="flex-1 overflow-y-auto overscroll-y-contain px-3 py-4 sm:px-5"
+        className="flex-1 overflow-y-auto overscroll-y-contain px-3 pt-4 pb-14 sm:px-5"
         style={{ contain: 'layout paint', willChange: 'scroll-position' }}
       >
         <div
@@ -142,6 +156,8 @@ export const MessageList: React.FC<MessageListProps> = ({
                 msg={msg}
                 displayContent={displayOf(msg)}
                 variant={variantOf(msg)}
+                highlightQuery={highlightQuery}
+                highlightActive={highlightMessageId === msg.id}
                 speakerLabel={
                   msg.kind === 'directive'
                     ? '剧情推进'
@@ -205,6 +221,23 @@ export const MessageList: React.FC<MessageListProps> = ({
                 ))}
               </div>
             )}
+
+          {showOpeningPicker && (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1 pl-1 text-[11px] text-fg-muted">
+              <span className="text-fg-subtle">换开场白：</span>
+              {openingGreetings.map((greeting, index) => (
+                <button
+                  key={`${index}-${greeting.slice(0, 12)}`}
+                  type="button"
+                  onClick={() => onPickOpening?.(greeting)}
+                  title={greeting.replace(/\s+/g, ' ').slice(0, 120)}
+                  className="rounded-full border border-line bg-surface/80 px-2.5 py-1 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-fg cursor-pointer"
+                >
+                  {index === 0 ? '默认开场' : `备用 ${index}`}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </main>
 
@@ -213,7 +246,7 @@ export const MessageList: React.FC<MessageListProps> = ({
         <Button
           onClick={onReturnToLatest}
           title="回到最新消息"
-          className="absolute bottom-3 right-4 z-20 rounded-full shadow-pop backdrop-blur"
+          className="absolute bottom-3 right-4 z-20 rounded-full border-line-strong bg-raised shadow-pop"
         >
           <ArrowDown className="h-3.5 w-3.5" />
           {historyMode === 'anchor' ? '回到最新消息' : '回到底部'}

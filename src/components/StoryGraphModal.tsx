@@ -66,10 +66,10 @@ function layoutRelationGraph(graph: RelationGraph): LayoutedNode[] {
   const edges = graph.edges.filter((e) => index.has(e.source) && index.has(e.target));
 
   const ITERATIONS = 240;
-  const REPULSION = 5200;
-  const SPRING_LENGTH = 130;
-  const SPRING_K = 0.04;
-  const CENTER_K = 0.012;
+  const REPULSION = 9000;
+  const SPRING_LENGTH = 150;
+  const SPRING_K = 0.06;
+  const CENTER_K = 0.018;
 
   for (let step = 0; step < ITERATIONS; step += 1) {
     const cooling = 1 - step / ITERATIONS;
@@ -82,12 +82,14 @@ function layoutRelationGraph(graph: RelationGraph): LayoutedNode[] {
         const b = nodes[j];
         const dx = a.x - b.x;
         const dy = a.y - b.y;
-        const distSq = Math.max(dx * dx + dy * dy, 40);
+        const distSq = Math.max(dx * dx + dy * dy, 64);
+        const dist = Math.sqrt(distSq);
         const force = REPULSION / distSq;
-        fx += (dx / Math.sqrt(distSq)) * force;
-        fy += (dy / Math.sqrt(distSq)) * force;
+        fx += (dx / dist) * force;
+        fy += (dy / dist) * force;
       }
       for (const e of edges) {
+        if (e.source !== nodes[i].id && e.target !== nodes[i].id) continue;
         const j = index.get(e.source === nodes[i].id ? e.target : e.source);
         if (j === undefined || j === i) continue;
         const other = nodes[j];
@@ -95,15 +97,15 @@ function layoutRelationGraph(graph: RelationGraph): LayoutedNode[] {
         const dy = other.y - nodes[i].y;
         const dist = Math.max(Math.sqrt(dx * dx + dy * dy), 1);
         const pull = (dist - SPRING_LENGTH) * SPRING_K;
-        fx += dx * pull;
-        fy += dy * pull;
+        fx += (dx / dist) * pull;
+        fy += (dy / dist) * pull;
       }
       fx += (RELATION_VIEWBOX_WIDTH / 2 - nodes[i].x) * CENTER_K;
       fy += (RELATION_VIEWBOX_HEIGHT / 2 - nodes[i].y) * CENTER_K;
-      const nextX = nodes[i].x + fx * cooling * 0.2;
-      const nextY = nodes[i].y + fy * cooling * 0.2;
-      nodes[i].x = Math.min(RELATION_VIEWBOX_WIDTH - 24, Math.max(24, nextX));
-      nodes[i].y = Math.min(RELATION_VIEWBOX_HEIGHT - 24, Math.max(24, nextY));
+      const nextX = nodes[i].x + fx * cooling * 0.25;
+      const nextY = nodes[i].y + fy * cooling * 0.25;
+      nodes[i].x = Math.min(RELATION_VIEWBOX_WIDTH - 48, Math.max(48, nextX));
+      nodes[i].y = Math.min(RELATION_VIEWBOX_HEIGHT - 36, Math.max(36, nextY));
     }
   }
   return nodes;
@@ -147,7 +149,7 @@ interface RelationGraphViewProps {
 
 /** 节点徽标底色：玩家在中心用主色，角色用中性底 */
 function nodeBadgeClass(node: RelationNode): string {
-  if (node.kind === 'player') return 'bg-accent text-white';
+  if (node.kind === 'player') return 'bg-accent-solid text-white';
   return node.present ? 'bg-success/15 text-success' : 'bg-raised text-fg-muted border border-line';
 }
 
@@ -186,7 +188,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
     return (
       <div key={`${edge.kind}-${otherId}`} className="space-y-1">
         <div className="flex items-center gap-1.5">
-          <span className={cn('text-[10px] font-medium', meta.className)}>{meta.label}</span>
+          <span className={cn('text-[11px] font-medium', meta.className)}>{meta.label}</span>
           <button
             type="button"
             onClick={() => onSelectNode(otherId)}
@@ -194,7 +196,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
           >
             {nodeName(otherId)}
           </button>
-          <span className="ml-auto shrink-0 font-mono text-[10px] text-fg-subtle">
+          <span className="ml-auto shrink-0 font-mono text-[11px] text-fg-subtle">
             {edge.weight > 0 ? '+' : ''}
             {edge.weight.toFixed(2)}
           </span>
@@ -222,7 +224,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
                 key={msgId}
                 type="button"
                 onClick={() => handleEvidenceJump(msgId)}
-                className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
+                className="rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-muted hover:bg-hover hover:text-fg cursor-pointer"
                 title={`跳到证据消息 ${idx + 1}`}
               >
                 定位{evidence.length > 1 ? ` ${idx + 1}` : ''}
@@ -254,14 +256,14 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <div className="truncate text-xs font-semibold text-fg">{selectedNode.name}</div>
-              <div className="mt-0.5 text-[10px] text-fg-subtle">
+              <div className="mt-0.5 text-[11px] text-fg-subtle">
                 {selectedNode.kind === 'player' ? '玩家' : selectedNode.present ? '在场' : '暂离'}
               </div>
             </div>
             <button
               type="button"
               onClick={() => onSelectNode('')}
-              className="rounded border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover cursor-pointer"
+              className="rounded border border-line px-1.5 py-0.5 text-[11px] text-fg-muted hover:bg-hover cursor-pointer"
             >
               清除选择
             </button>
@@ -326,7 +328,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
           ))}
         </Select>
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-[10px] text-fg-muted">
+      <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
         <span className="flex items-center gap-1">
           <span className="inline-block h-0.5 w-4 bg-accent" /> 共现（互相知情实线 / 单方虚线）
         </span>
@@ -341,7 +343,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
         </span>
       </div>
       {(graph.skippedCount > 0 || graph.unlinkedSettingCount > 0) && (
-        <span className="text-[10px] text-fg-subtle">
+        <span className="text-[11px] text-fg-subtle">
           跳过孤儿引用 {graph.skippedCount} · 未匹配设定 {graph.unlinkedSettingCount}
         </span>
       )}
@@ -377,14 +379,14 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
               >
                 <span
                   className={cn(
-                    'rounded px-1.5 py-0.5 text-[10px] font-medium',
+                    'rounded px-1.5 py-0.5 text-[11px] font-medium',
                     nodeBadgeClass(node)
                   )}
                 >
                   {node.kind === 'player' ? '我' : node.present ? '在场' : '角色'}
                 </span>
                 <span className="truncate text-xs font-semibold text-fg">{node.name}</span>
-                <span className="ml-auto text-[10px] text-fg-subtle">{relations.length} 条</span>
+                <span className="ml-auto text-[11px] text-fg-subtle">{relations.length} 条</span>
               </button>
               {relations.length === 0 ? (
                 <p className="text-[11px] text-fg-subtle">暂无关系。</p>
@@ -433,6 +435,8 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
                     y1={a.y}
                     x2={b.x}
                     y2={b.y}
+                    stroke="currentColor"
+                    strokeOpacity={0.75}
                     className={cn('cursor-pointer', stroke.className)}
                     strokeWidth={stroke.strokeWidth}
                     strokeDasharray={stroke.dashArray}
@@ -608,7 +612,7 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
                   setCompareAId(s.id);
                   setTab('diff');
                 }}
-                className="rounded px-1.5 py-0.5 text-[10px] border border-line hover:bg-hover cursor-pointer"
+                className="rounded px-1.5 py-0.5 text-[11px] border border-line hover:bg-hover cursor-pointer"
                 title="设为对比基准 A"
               >
                 对比

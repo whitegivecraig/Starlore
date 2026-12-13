@@ -1,0 +1,26 @@
+services:
+  starlore-relay:
+    build: .
+    container_name: starlore-sync-relay
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8099:8099"
+    volumes:
+      - starlore_relay_data:/data
+    environment:
+      SYNC_HOST: "0.0.0.0"
+      SYNC_PORT: "8099"
+      SYNC_DATA_DIR: "/data"
+      # 若挂在域名子路径 /sync-relay/ 下，保持为空并由 Nginx 剥离前缀；
+      # 若直连且客户端请求带 /sync-relay 前缀，可改为 /sync-relay
+      SYNC_PREFIX: ""
+      # 普通同步码（SL-）保留 7 天；联机房间通道（R*）默认保留 12 小时
+      SYNC_TTL: "604800"
+      SYNC_ROOM_TTL: "43200"
+      # 公开部署建议限制为你的前端域名，例如 https://example.com
+      SYNC_ALLOWED_ORIGIN: "*"
+      # 如需顺带开启 /llm-proxy，请取消注释并设置长随机令牌
+      # PROXY_AUTH_TOKEN: "replace-with-a-long-random-token"
+
+volumes:
+  starlore_relay_data:

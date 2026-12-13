@@ -326,7 +326,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
           />
           {pingState && (
             <span
-              className={`mt-1 block text-[10px] ${
+              className={`mt-1 block text-[11px] ${
                 pingState.ok ? 'text-success-fg' : 'text-danger-fg'
               }`}
             >
@@ -404,7 +404,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       <Badge tone="neutral">全量同步</Badge>
                     )}
                     {exportedKind === 'delta' && (
-                      <span className="text-[10px] text-fg-muted">
+                      <span className="text-[11px] text-fg-muted">
                         接收端会按会话 updatedAt 合并，未改动的存档与 API 设置不受影响
                       </span>
                     )}
@@ -508,7 +508,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   </div>
                 </div>
 
-                <p className="text-[10px] leading-relaxed text-fg-muted">
+                <p className="text-[11px] leading-relaxed text-fg-muted">
                   增量包按会话 <code>updatedAt</code>{' '}
                   合并：本地未改动的存档、本机 API 与生图/语音设置保持原样；删除项只在对端确实删除且本地未再修改时生效。
                 </p>
@@ -580,7 +580,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       }`}
                     >
                       <div className="font-medium">全量覆盖（新设备引继）</div>
-                      <div className="mt-0.5 text-[10px] opacity-80">
+                      <div className="mt-0.5 text-[11px] opacity-80">
                         用同步包完整替换本机设置与剧情
                       </div>
                     </button>
@@ -594,7 +594,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                       }`}
                     >
                       <div className="font-medium">智能合并（双端同步）</div>
-                      <div className="mt-0.5 text-[10px] opacity-80">
+                      <div className="mt-0.5 text-[11px] opacity-80">
                         按 ID 合并，有分歧的存档自动保留副本
                       </div>
                     </button>

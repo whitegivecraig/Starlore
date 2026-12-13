@@ -15,7 +15,7 @@ export function upsertCharacterInState(
   let next = char;
   if (opts?.markManualEdit) {
     const session = prev.sessions.find((s) => s.id === prev.activeSessionId);
-    next = { ...next, cardRefine: markManualEdit(session) };
+    next = { ...next, cardRefine: markManualEdit(session, char) };
   } else if (opts?.refineMeta) {
     next = { ...next, cardRefine: opts.refineMeta };
   }
@@ -143,7 +143,7 @@ export function importCharactersInState(
       newBooks.push(created);
       worldbookId = created.id;
     }
-    const { attachWorldbook: _attached, ...rest } = char;
+    const { attachWorldbook: _attached, importedTextRules: _rules, ...rest } = char;
     return { ...rest, id: uid('char'), name: picked.name, worldbookId };
   });
 

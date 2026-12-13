@@ -4,7 +4,7 @@ import { useAppStore } from '../../store/useAppStore.ts';
 import { uid } from '../../utils/id.ts';
 import { generateCharacterFromDescription } from '../../utils/characterGenerator.ts';
 import { refineCharacterCard } from '../../utils/cardRefiner.ts';
-import { isRealDialogue, pendingRefineStats } from '../../utils/cardRefineState.ts';
+import { isRealDialogue, markManualEdit, pendingRefineStats } from '../../utils/cardRefineState.ts';
 import { parseImportFile } from '../../utils/importAssets.ts';
 import { exportTavernCardJson, exportTavernCardPng } from '../../utils/cardExport.ts';
 import { buildStarlorePack } from '../../utils/starlorePack.ts';
@@ -114,7 +114,10 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
         setNotice('这张角色卡已是最新，没有需要改的地方');
         return;
       }
-      upsertCharacter({ ...c, ...patch, lastSeenAt: Date.now() }, { markManualEdit: true });
+      upsertCharacter(
+        { ...c, ...patch, lastSeenAt: Date.now() },
+        { refineMeta: markManualEdit(session, c, true) }
+      );
       setNotice(`已按角色卡与最近剧情优化「${c.name}」`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '优化角色卡失败');
@@ -274,7 +277,6 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     setVoiceBusy(true);
     setError(null);
     setNotice(null);
-    setImporting(true);
     try {
       const profile = await inferVoiceProfile(editing, apiConfig);
       setEditing({ ...editing, voice: profile.voice, voiceProfile: profile });

@@ -20,6 +20,10 @@ export interface RoomSessionRecord {
   peerId: string;
   name: string;
   characterId?: string;
+  /** guest 想认领 / 已认领的角色 id；刷新重连后随上行恢复，host 端继续按先到先得处理 */
+  requestedRoleId?: string | null;
+  /** 大厅准备状态 */
+  ready?: boolean;
   /**
    * guest 侧私密投递秘密：刷新重连必须复用，否则 host 派生的槽位密钥会变，
    * 自己此前的迷雾剧情块将解不开。host 不需要（它持有主密钥）。

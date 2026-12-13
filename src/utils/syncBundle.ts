@@ -163,7 +163,7 @@ export function parseSyncPayload(rawText: string): SyncPayloadParseResult {
   }
 
   const rec = (parsed ?? {}) as Record<string, unknown>;
-  if (rec.schemaVersion === 2 && rec.state && typeof rec.state === 'object') {
+  if ((rec.schemaVersion === 2 || 'version' in rec) && rec.state && typeof rec.state === 'object') {
     const state = normalizePersistedState(rec.state as Partial<PersistedState>);
     if (!state) {
       return { ok: false, error: '同步包格式不完整，缺少角色或存档数据' };

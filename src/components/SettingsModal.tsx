@@ -235,7 +235,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
 
           {subItems.length > 0 && (
-            <div className="no-scrollbar flex shrink-0 flex-nowrap gap-1.5 overflow-x-auto border-b border-line bg-surface/60 px-3 py-1.5 sm:flex-wrap sm:px-4 sm:py-2">
+            <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line bg-surface/60 px-3 py-1.5 sm:px-4 sm:py-2">
               {subItems.map((item) => {
                 const active = item.id === activeTab;
                 return (
@@ -246,7 +246,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className={cn(
                       'shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer',
                       active
-                        ? 'bg-accent text-white shadow-sm'
+                        ? 'bg-accent-solid text-white shadow-sm'
                         : 'text-fg-muted hover:bg-hover hover:text-fg'
                     )}
                   >

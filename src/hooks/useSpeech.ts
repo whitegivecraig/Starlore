@@ -207,26 +207,41 @@ export function useSpeech(mediaConfig: MediaConfig, apiConfig: ApiConfig) {
 
         // 流水线预合成：播放第 i 句的同时提前合成第 i+1 句，消除句间卡顿停顿
         let nextPromise: Promise<string> | null = synth(chunks[0]);
+        const releaseDanglingPromise = (p: Promise<string> | null) => {
+          if (!p) return;
+          void p.then(
+            (u) => {
+              if (!run.urls.includes(u)) URL.revokeObjectURL(u);
+            },
+            () => {}
+          );
+        };
 
-        for (let i = 0; i < chunks.length; i += 1) {
-          if (run.cancelled || controller.signal.aborted || !nextPromise) return;
-          const url = await nextPromise;
-          if (run.cancelled || controller.signal.aborted) {
-            URL.revokeObjectURL(url);
-            return;
+        try {
+          for (let i = 0; i < chunks.length; i += 1) {
+            if (run.cancelled || controller.signal.aborted || !nextPromise) return;
+            const currentPromise = nextPromise;
+            nextPromise = null;
+            const url = await currentPromise;
+            if (run.cancelled || controller.signal.aborted) {
+              URL.revokeObjectURL(url);
+              return;
+            }
+            run.urls.push(url);
+
+            // 当前句开始播放前，立即预拉取下一句（若后续失败，会在下一轮 await 时捕获）
+            nextPromise = i + 1 < chunks.length ? synth(chunks[i + 1]) : null;
+            // 防止未被下一轮 await 前出现 unhandledRejection
+            nextPromise?.catch(() => {});
+
+            if (i === 0) {
+              setLoadingId(null);
+              setSpeakingId(id);
+            }
+            await playUrl(url, run);
           }
-          run.urls.push(url);
-
-          // 当前句开始播放前，立即预拉取下一句（若后续失败，会在下一轮 await 时捕获）
-          nextPromise = i + 1 < chunks.length ? synth(chunks[i + 1]) : null;
-          // 防止未被下一轮 await 前出现 unhandledRejection
-          nextPromise?.catch(() => {});
-
-          if (i === 0) {
-            setLoadingId(null);
-            setSpeakingId(id);
-          }
-          await playUrl(url, run);
+        } finally {
+          releaseDanglingPromise(nextPromise);
         }
       } catch (err) {
         if (run.cancelled || controller.signal.aborted) return;

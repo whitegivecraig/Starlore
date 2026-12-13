@@ -9,11 +9,17 @@ import { Button, IconButton, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './utils/lazyRetry.ts';
-// 更新检查在启动 2 秒后才跑，实现按需加载（只留类型在主包）
-import type { UpdateInfo } from './utils/appUpdater.ts';
+// 更新检查在启动 2 秒后才跑；appUpdater 已被 feedback/UpdateModal 静态引用，必然在主包内
+import {
+  checkForAppUpdate,
+  isUpdateSnoozed,
+  markUpdateSeen,
+  shouldAutoShowUpdate,
+  type UpdateInfo,
+} from './utils/appUpdater.ts';
 import type { SettingsTab } from './components/chat/types.ts';
 import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
-import { extractSyncCodeFromUrl } from './utils/syncUrl.ts';
+import { extractRoomInviteFromUrl, extractSyncCodeFromUrl } from './utils/syncUrl.ts';
 import { useViewportInsets } from './hooks/useViewportInsets.ts';
 import { useMediaQuery } from './hooks/useMediaQuery.ts';
 
@@ -142,11 +148,26 @@ export function App() {
   const [urlSyncCode, setUrlSyncCode] = useState<string | null>(() => {
     return extractSyncCodeFromUrl(window.location.href);
   });
+  const [urlRoomInvite, setUrlRoomInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
+    extractRoomInviteFromUrl(window.location.href)
+  );
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
-  const [roomOpen, setRoomOpen] = useState(false);
+  const [roomOpen, setRoomOpen] = useState(() =>
+    Boolean(extractRoomInviteFromUrl(window.location.href))
+  );
+
+  useEffect(() => {
+    if (!urlRoomInvite) return;
+    try {
+      const clean = `${window.location.pathname}${window.location.search}`;
+      window.history.replaceState(null, '', clean);
+    } catch {
+      /* ignore */
+    }
+  }, [urlRoomInvite]);
   // 本场档案：宽屏右侧常驻停靠；开关与宽度都记忆。窄屏仍走左侧抽屉。
   const sceneDockWide = useMediaQuery('(min-width: 1366px)');
   const [sceneDockOpen, setSceneDockOpen] = useState<boolean>(readSceneDockOpen);
@@ -305,9 +326,6 @@ export function App() {
     let alive = true;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const { checkForAppUpdate, isUpdateSnoozed, shouldAutoShowUpdate } = await import(
-          './utils/appUpdater.ts'
-        );
         const info = await checkForAppUpdate();
         if (!alive || !info || info.level === 'none') return;
         // 静默版：不主动推送，只在「设置 → 关于」手动检查时才出现
@@ -365,8 +383,8 @@ export function App() {
       setUpdateBanner(info);
       return;
     }
-    // 动态引入，避免把 appUpdater 拉进首屏包；模块此前已加载，这里命中缓存
-    void import('./utils/appUpdater.ts').then((m) => m.markUpdateSeen(info.latestVersion));
+    // appUpdater 已被 feedback/UpdateModal 静态引用，必然在主包内；直接调用即可（命中缓存）
+    markUpdateSeen(info.latestVersion);
   };
 
   return (
@@ -525,7 +543,12 @@ export function App() {
             )}
             {/* 始终挂载：面板收起（roomOpen=false）时房间仍保持在线，只有显式「关闭/离开房间」才结束 */}
             <Suspense fallback={null}>
-              <RoomModal open={roomOpen} onClose={() => setRoomOpen(false)} />
+              <RoomModal
+                open={roomOpen}
+                onClose={() => setRoomOpen(false)}
+                initialInvite={urlRoomInvite}
+                onConsumeInitialInvite={() => setUrlRoomInvite(null)}
+              />
             </Suspense>
             <UndoToast />
             {/* 余额轮询：进场即查一次，之后每 5 分钟自动刷新顶栏余额 */}

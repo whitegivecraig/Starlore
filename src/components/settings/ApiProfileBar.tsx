@@ -56,7 +56,7 @@ export const ApiProfileBar: React.FC<ApiProfileBarProps> = ({
           <span className="text-fg-subtle">· {profiles.length} 套</span>
         </span>
         {mode === 'idle' && (
-          <span className="text-[10px] text-fg-subtle">切换时自动保存当前修改</span>
+          <span className="text-[11px] text-fg-subtle">切换时自动保存当前修改</span>
         )}
       </div>
 
@@ -91,7 +91,7 @@ export const ApiProfileBar: React.FC<ApiProfileBarProps> = ({
               删除
             </Button>
           </div>
-          <p className="mt-1.5 text-[10px] leading-relaxed text-fg-subtle">
+          <p className="mt-1.5 text-[11px] leading-relaxed text-fg-subtle">
             可为多个 DeepSeek / OpenAI 中转各存一档，含各自的 Key、模型与参数；全部只存在本机。
           </p>
         </>

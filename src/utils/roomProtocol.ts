@@ -40,6 +40,34 @@ const SCHEME_ROOM = 3;
 
 export type RoomRole = 'dm' | 'player';
 
+/**
+ * 房间阶段：lobby 大厅准备（选角 / 指派 / 等待开场）→ playing 跑团进行中。
+ * 老快照没有该字段时一律按 lobby 处理（防御性默认，不让旧房直接开跑）。
+ */
+export type RoomPhase = 'lobby' | 'playing';
+
+/** 房主公开的规则模式：自由叙事 / CoC(d100) / DND(d20) */
+export type RoomRuleset = 'free' | 'coc' | 'dnd';
+
+/** 房主下发与世界观简介：标题 + 摘要 + 规则标签，guest 在大厅与场景中展示 */
+export interface RoomWorldIntro {
+  title: string;
+  summary: string;
+  ruleset: RoomRuleset;
+}
+
+/**
+ * 房主开放给玩家认领的角色槽位。claimedByPeerId 由 host 维护：
+ * 先到先得，房主可覆盖改派；两个玩家同时申请同一角色时只有一个能占用。
+ */
+export interface RoomPlayableRole {
+  id: string;
+  name: string;
+  /** 一句话身份 / 特征 */
+  title?: string;
+  claimedByPeerId?: string;
+}
+
 export interface RoomMember {
   peerId: string;
   name: string;
@@ -98,13 +126,39 @@ export interface RoomBeatEvent {
   at?: number;
 }
 
-/** 玩家发言（DM 认领后按自己节奏执行） */
+/**
+ * 玩家发言（DM 认领后按自己节奏执行）。
+ * mode 分流：ic = 角色扮演行动，进 DM 待处理队列；ooc = 场外聊天，只进房间动态流。
+ * 老上行缺 mode 时按 ic 处理（normalize 兜底），保持向后兼容。
+ */
 export interface RoomDirectiveEvent {
   kind: 'directive';
   directiveId: string;
   authorPeerId: string;
   authorName: string;
   text: string;
+  /** ic = 进 DM 收集箱；ooc = 只进房间动态。缺省视为 ic */
+  mode?: 'ic' | 'ooc';
+  /** 发言角色 id / 名字（来自 host 成员表绑定，guest 本地解析） */
+  characterId?: string;
+  characterName?: string;
+  /** 附带的检定结果摘要（如掷骰 summaryText），可空 */
+  rollSummary?: string;
+  at: number;
+}
+
+/** 联机掷骰事件：公开骰进房间动态流；secretToDm 只有房主与掷骰人可见 */
+export interface RoomRollEvent {
+  kind: 'roll';
+  rollId: string;
+  peerId: string;
+  authorName: string;
+  characterName?: string;
+  expression: string;
+  total: number;
+  summaryText: string;
+  /** 暗骰：仅房主与掷骰本人可见（公开快照里携带，但知情过滤会拦下他人） */
+  secretToDm?: boolean;
   at: number;
 }
 
@@ -112,7 +166,8 @@ export type RoomEvent =
   | RoomTurnEndEvent
   | RoomWorldPatchEvent
   | RoomBeatEvent
-  | RoomDirectiveEvent;
+  | RoomDirectiveEvent
+  | RoomRollEvent;
 
 export interface RoomSnapshot {
   schemaVersion: typeof ROOM_SCHEMA_VERSION;
@@ -123,8 +178,14 @@ export interface RoomSnapshot {
   hostPeerId: string;
   activeSessionId: string;
   members: RoomMember[];
-  /** host 权威下发的公开角色列表（guest 选角与成员绑定都以它为准） */
+  /** host 权威下发的公开角色列表（成员徽标与名字都以它为准） */
   characters: RoomCharacterSummary[];
+  /** 大厅 / 跑团阶段；老快照缺省按 lobby */
+  roomPhase: RoomPhase;
+  /** 房主公开的世界观简介（标题 / 摘要 / 规则模式），可空 */
+  worldIntro?: RoomWorldIntro;
+  /** 房主开放认领的角色槽位（含占用者），guest 只能从这里认领 */
+  playableRoles: RoomPlayableRole[];
   worldState: WorldLedger | null;
   turn: number;
   events: RoomEvent[];
@@ -144,7 +205,20 @@ export interface GuestUplink {
   lastSeq: number;
   /** 最近一次上行时间，host 据此判断成员是否离线 */
   at: number;
+  /**
+   * 待处理指令（ic 进 DM 收集箱，ooc 只进动态流）。
+   * 单槽位 last-write-wins：host 从快照事件里看到回执后本地清空。
+   */
   pendingDirective: RoomDirectiveEvent | null;
+  /** 待处理的掷骰结果（玩家本地算好后随心跳带给 host，单槽位） */
+  pendingRoll?: RoomRollEvent | null;
+  /**
+   * 进房后申请认领 / 切换的角色 id（来自 host 下发的 playableRoles）；
+   * null / undefined 表示没有申请。host 按先到先得处理，房主可覆盖。
+   */
+  requestedRoleId?: string | null;
+  /** 玩家是否已准备就绪（大厅阶段展示用） */
+  ready?: boolean;
   /**
    * 成员私密投递密钥的随机秘密（guest 本地生成）。host 用它派生该成员的专属
    * 密封密钥；经主密钥加密的槽位传输，仅持邀请码的外人无法还原。
@@ -266,27 +340,84 @@ export function createMemberSecret(): string {
 }
 
 /**
+ * 纯 JS SHA-256（FIPS 180-4），用于在非 HTTPS 的 http:// 内网/IP 站点
+ * （浏览器禁用 crypto.subtle）下与 HTTPS/桌面端派生完全一致的成员密钥。
+ */
+function sha256Fallback(data: Uint8Array): Uint8Array {
+  const K = new Uint32Array([
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2,
+  ]);
+  const rotr = (x: number, n: number) => (x >>> n) | (x << (32 - n));
+  const bitLen = data.length * 8;
+  const paddedLen = Math.ceil((data.length + 9) / 64) * 64;
+  const padded = new Uint8Array(paddedLen);
+  padded.set(data);
+  padded[data.length] = 0x80;
+  const view = new DataView(padded.buffer);
+  view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+  view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+  const H = new Uint32Array([
+    0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+    0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
+  ]);
+  const W = new Uint32Array(64);
+  for (let offset = 0; offset < paddedLen; offset += 64) {
+    for (let i = 0; i < 16; i++) W[i] = view.getUint32(offset + i * 4, false);
+    for (let i = 16; i < 64; i++) {
+      const s0 = rotr(W[i - 15], 7) ^ rotr(W[i - 15], 18) ^ (W[i - 15] >>> 3);
+      const s1 = rotr(W[i - 2], 17) ^ rotr(W[i - 2], 19) ^ (W[i - 2] >>> 10);
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const temp1 = (h + S1 + ch + K[i] + W[i]) >>> 0;
+      const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+      const maj = (a & b) ^ (a & c) ^ (b & c);
+      const temp2 = (S0 + maj) >>> 0;
+      h = g; g = f; f = e; e = (d + temp1) >>> 0;
+      d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+    }
+    H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+    H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+    H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+    H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+  }
+  const out = new Uint8Array(32);
+  const outView = new DataView(out.buffer);
+  for (let i = 0; i < 8; i++) outView.setUint32(i * 4, H[i], false);
+  return out;
+}
+
+/**
  * 由主密钥 + 成员秘密派生该成员的专属密封密钥（SHA-256 → 32 字节 base64url）。
  * 主密钥永不直接用于私密块；同一 guest 换设备 / 重进房间会得到不同密钥，
- * 旧槽位自然失效。WebCrypto 不可用时抛错，由调用方降级（不投递）。
+ * 旧槽位自然失效。非 HTTPS 环境无 crypto.subtle 时自动回退到纯 JS SHA-256。
  */
 export async function deriveMemberKeyStr(
   masterKeyStr: string,
   memberSecret: string
 ): Promise<string> {
-  if (
-    typeof crypto === 'undefined' ||
-    !crypto.subtle ||
-    typeof memberSecret !== 'string' ||
-    !memberSecret
-  ) {
-    throw new Error('当前环境不支持 WebCrypto，无法派生成员私密密钥');
+  if (typeof memberSecret !== 'string' || !memberSecret) {
+    throw new Error('缺少成员私密凭证，无法派生私密密钥');
   }
   const material = new TextEncoder().encode(
     `starlore-room-member:${masterKeyStr}:${memberSecret}`
   );
-  const digest = await crypto.subtle.digest('SHA-256', material);
-  return bytesToBase64Url(new Uint8Array(digest));
+  if (typeof crypto !== 'undefined' && crypto.subtle) {
+    const digest = await crypto.subtle.digest('SHA-256', material);
+    return bytesToBase64Url(new Uint8Array(digest));
+  }
+  return bytesToBase64Url(sha256Fallback(material));
 }
 
 // ── 快照纯函数（host 状态机与单测共用） ──────────────────────────────────────
@@ -306,6 +437,8 @@ export function createRoomSnapshot(input: {
     activeSessionId: input.activeSessionId,
     members: [],
     characters: [],
+    roomPhase: 'lobby',
+    playableRoles: [],
     worldState: null,
     turn: 0,
     events: [],
@@ -332,6 +465,9 @@ export function refreshRoomSnapshot(
   patch: {
     members?: RoomMember[];
     characters?: RoomCharacterSummary[];
+    roomPhase?: RoomPhase;
+    worldIntro?: RoomWorldIntro;
+    playableRoles?: RoomPlayableRole[];
     worldState?: WorldLedger | null;
     turn?: number;
     activeSessionId?: string;
@@ -340,12 +476,19 @@ export function refreshRoomSnapshot(
 ): RoomSnapshot {
   const members = patch.members ?? snapshot.members;
   const characters = patch.characters ?? snapshot.characters;
+  const roomPhase = patch.roomPhase ?? snapshot.roomPhase;
+  const worldIntro =
+    'worldIntro' in patch ? patch.worldIntro : snapshot.worldIntro;
+  const playableRoles = patch.playableRoles ?? snapshot.playableRoles;
   const worldState = 'worldState' in patch ? (patch.worldState ?? null) : snapshot.worldState;
   const turn = patch.turn ?? snapshot.turn;
   const activeSessionId = patch.activeSessionId ?? snapshot.activeSessionId;
   const changed =
     members !== snapshot.members ||
     characters !== snapshot.characters ||
+    roomPhase !== snapshot.roomPhase ||
+    worldIntro !== snapshot.worldIntro ||
+    playableRoles !== snapshot.playableRoles ||
     worldState !== snapshot.worldState ||
     turn !== snapshot.turn ||
     activeSessionId !== snapshot.activeSessionId;
@@ -354,6 +497,9 @@ export function refreshRoomSnapshot(
     ...snapshot,
     members,
     characters,
+    roomPhase,
+    worldIntro,
+    playableRoles,
     worldState,
     turn,
     activeSessionId,
@@ -367,12 +513,20 @@ export function refreshRoomSnapshot(
 /**
  * 迷雾消息：guest 只有作为名单内角色（或全场公开）才可见。
  * 未绑定角色的玩家只保留全场公开事件——私密事件一律不可见。
+ *
+ * 掷骰另有一层：secretToDm 暗骰只有房主与掷骰本人可见；
+ * viewerPeerId 传自己的 peerId（guest 调用时），host 不过滤由调用方保证。
  */
 export function isEventVisibleTo(
   event: RoomEvent,
   characterId: string | undefined,
-  allCharacterIds: readonly string[]
+  allCharacterIds: readonly string[],
+  viewerPeerId?: string
 ): boolean {
+  if (event.kind === 'roll') {
+    if (!event.secretToDm) return true;
+    return !!viewerPeerId && event.peerId === viewerPeerId;
+  }
   if (event.kind !== 'turnEnd') return true;
   const visible = event.visibleToCharacterIds;
   if (!visible || visible.length === 0) return true;
@@ -534,6 +688,109 @@ function normalizeCharacterSummaries(value: unknown): RoomCharacterSummary[] {
   return out;
 }
 
+/** 阶段：只认 playing，其余（含缺失 / 脏值）一律 lobby */
+function normalizeRoomPhase(value: unknown): RoomPhase {
+  return value === 'playing' ? 'playing' : 'lobby';
+}
+
+function normalizeRuleset(value: unknown): RoomRuleset {
+  return value === 'coc' || value === 'dnd' ? value : 'free';
+}
+
+/** 世界观简介：标题与摘要都空时视为未提供；规则模式非法退回 free */
+function normalizeWorldIntro(value: unknown): RoomWorldIntro | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const rec = value as Record<string, unknown>;
+  const title = typeof rec.title === 'string' ? rec.title : '';
+  const summary = typeof rec.summary === 'string' ? rec.summary : '';
+  if (!title.trim() && !summary.trim()) return undefined;
+  return { title, summary, ruleset: normalizeRuleset(rec.ruleset) };
+}
+
+/**
+ * 开放认领角色表：按 id 去重；占用者必须是字符串 peerId 才保留。
+ * 老快照没有该字段时补空数组，前端大厅不会崩。
+ */
+function normalizePlayableRoles(value: unknown): RoomPlayableRole[] {
+  if (!Array.isArray(value)) return [];
+  const out: RoomPlayableRole[] = [];
+  const seen = new Set<string>();
+  for (const raw of value) {
+    if (!raw || typeof raw !== 'object') continue;
+    const rec = raw as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const name = typeof rec.name === 'string' && rec.name ? rec.name : '未知角色';
+    const title = typeof rec.title === 'string' ? rec.title : undefined;
+    const claimedByPeerId =
+      typeof rec.claimedByPeerId === 'string' && rec.claimedByPeerId
+        ? rec.claimedByPeerId
+        : undefined;
+    out.push({ id, name, title, claimedByPeerId });
+  }
+  return out;
+}
+
+/** 指令分流模式：只有显式 'ooc' 才算场外，其余（含老数据缺省）一律按 ic */
+export function normalizeDirectiveMode(value: unknown): 'ic' | 'ooc' {
+  return value === 'ooc' ? 'ooc' : 'ic';
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === 'string' && value ? value : undefined;
+}
+
+/** 指令防御性归一：补默认 mode、清洗可空字段；结构完整则原样返回 */
+function sanitizeDirective(event: RoomDirectiveEvent): RoomDirectiveEvent {
+  const mode = normalizeDirectiveMode(event.mode);
+  const characterId = optionalString(event.characterId);
+  const characterName = optionalString(event.characterName);
+  const rollSummary = optionalString(event.rollSummary);
+  if (
+    mode === event.mode &&
+    characterId === event.characterId &&
+    characterName === event.characterName &&
+    rollSummary === event.rollSummary
+  ) {
+    return event;
+  }
+  return { ...event, mode, characterId, characterName, rollSummary };
+}
+
+/** 掷骰事件归一：缺关键字段视为脏数据丢弃（返回 null） */
+function sanitizeRoll(event: Record<string, unknown>): RoomRollEvent | null {
+  if (typeof event.rollId !== 'string' || !event.rollId) return null;
+  if (typeof event.peerId !== 'string' || !event.peerId) return null;
+  if (typeof event.expression !== 'string' || !event.expression) return null;
+  if (typeof event.total !== 'number' || !Number.isFinite(event.total)) return null;
+  return {
+    kind: 'roll',
+    rollId: event.rollId,
+    peerId: event.peerId,
+    authorName: typeof event.authorName === 'string' && event.authorName ? event.authorName : '未知成员',
+    characterName: optionalString(event.characterName),
+    expression: event.expression,
+    total: event.total,
+    summaryText: typeof event.summaryText === 'string' ? event.summaryText : '',
+    secretToDm: event.secretToDm === true,
+    at: typeof event.at === 'number' && Number.isFinite(event.at) ? event.at : 0,
+  };
+}
+
+/**
+ * DM 一键汇总：把收集箱里的 IC 行动按提交顺序格式化为「[角色名] 行动内容」。
+ * 纯函数放协议层，便于单测覆盖。
+ */
+export function formatDirectiveBatch(directives: readonly RoomDirectiveEvent[]): string {
+  return directives
+    .map((d) => {
+      const who = d.characterName?.trim() || d.authorName?.trim() || '玩家';
+      return `[${who}] ${d.text}`;
+    })
+    .join('\n');
+}
+
 function sanitizeTurnEnd(event: RoomTurnEndEvent): RoomTurnEndEvent {
   const speakerId = typeof event.speakerId === 'string' && event.speakerId ? event.speakerId : undefined;
   const at = typeof event.at === 'number' && Number.isFinite(event.at) ? event.at : undefined;
@@ -561,7 +818,15 @@ export function normalizeRoomSnapshot(raw: unknown): RoomSnapshot | null {
           (e): e is RoomEvent =>
             !!e && typeof e === 'object' && typeof (e as { kind?: unknown }).kind === 'string'
         )
-        .map((e) => (e.kind === 'turnEnd' ? sanitizeTurnEnd(e) : e))
+        .flatMap((e): RoomEvent[] => {
+          if (e.kind === 'turnEnd') return [sanitizeTurnEnd(e)];
+          if (e.kind === 'directive') return [sanitizeDirective(e)];
+          if (e.kind === 'roll') {
+            const roll = sanitizeRoll(e as unknown as Record<string, unknown>);
+            return roll ? [roll] : [];
+          }
+          return [e];
+        })
     : [];
   return {
     schemaVersion: ROOM_SCHEMA_VERSION,
@@ -572,6 +837,9 @@ export function normalizeRoomSnapshot(raw: unknown): RoomSnapshot | null {
     activeSessionId: typeof rec.activeSessionId === 'string' ? rec.activeSessionId : '',
     members: normalizeMembers(rec.members),
     characters: normalizeCharacterSummaries(rec.characters),
+    roomPhase: normalizeRoomPhase(rec.roomPhase),
+    worldIntro: normalizeWorldIntro(rec.worldIntro),
+    playableRoles: normalizePlayableRoles(rec.playableRoles),
     worldState,
     turn: typeof rec.turn === 'number' ? rec.turn : 0,
     events,
@@ -600,18 +868,32 @@ export function normalizeGuestUplink(raw: unknown): GuestUplink | null {
     lastSeq: typeof rec.lastSeq === 'number' ? rec.lastSeq : 0,
     at: typeof rec.at === 'number' ? rec.at : 0,
     secret: typeof rec.secret === 'string' && rec.secret ? rec.secret : undefined,
+    requestedRoleId:
+      typeof rec.requestedRoleId === 'string' && rec.requestedRoleId
+        ? rec.requestedRoleId
+        : null,
+    ready: rec.ready === true,
     pendingDirective:
       pending && typeof pending.text === 'string' && typeof pending.directiveId === 'string'
-        ? {
+        ? sanitizeDirective({
             kind: 'directive',
             directiveId: pending.directiveId,
             authorPeerId:
               typeof pending.authorPeerId === 'string' ? pending.authorPeerId : rec.peerId,
             authorName: typeof pending.authorName === 'string' ? pending.authorName : '无名',
             text: pending.text,
+            mode: normalizeDirectiveMode((pending as { mode?: unknown }).mode),
+            characterId: optionalString((pending as { characterId?: unknown }).characterId),
+            characterName: optionalString((pending as { characterName?: unknown }).characterName),
+            rollSummary: optionalString((pending as { rollSummary?: unknown }).rollSummary),
             at: typeof pending.at === 'number' ? pending.at : 0,
-          }
+          })
         : null,
+    pendingRoll: (() => {
+      const roll = rec.pendingRoll;
+      if (!roll || typeof roll !== 'object') return null;
+      return sanitizeRoll(roll as Record<string, unknown>);
+    })(),
   };
 }
 

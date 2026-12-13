@@ -1,5 +1,6 @@
 import type { SessionSummary, UserPersona } from '../../types/index.ts';
 import { uid } from '../../utils/id.ts';
+import { absorbDuplicateSummary, latestSummaryOf } from '../../utils/sessionMemory.ts';
 import type { PersistedState } from '../useAppStore.ts';
 
 export function upsertPersonaInState(prev: PersistedState, persona: UserPersona): PersistedState {
@@ -31,9 +32,22 @@ export function addSummaryInState(
     createdAt: input.createdAt || Date.now(),
     shareable: input.shareable !== false,
   };
+  // 新摘要若只是把上一份原样重抄，就吸收掉旧卡片，避免列表里堆满重复快照
+  const latest = latestSummaryOf(prev.summaries, summary.sessionId);
+  const absorbed = latest ? absorbDuplicateSummary(latest, summary) : null;
+  if (!absorbed) {
+    return {
+      state: { ...prev, summaries: [...prev.summaries, summary] },
+      result: summary,
+    };
+  }
+  const merged: SessionSummary = { ...absorbed, id: uid('sum'), createdAt: Date.now() };
   return {
-    state: { ...prev, summaries: [...prev.summaries, summary] },
-    result: summary,
+    state: {
+      ...prev,
+      summaries: [...prev.summaries.filter((s) => s.id !== latest!.id), merged],
+    },
+    result: merged,
   };
 }
 

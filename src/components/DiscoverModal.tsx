@@ -265,18 +265,18 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             {item.tags.map((t) => (
               <span
                 key={t}
-                className="rounded-md bg-inset px-1.5 py-0.5 text-[10px] text-fg-subtle"
+                className="rounded-md bg-inset px-1.5 py-0.5 text-[11px] text-fg-subtle"
               >
                 {t}
               </span>
             ))}
             {item.minAppVersion && (
-              <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-[10px] text-warn-fg">
+              <span className="rounded-md bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-fg">
                 需要应用 ≥ {item.minAppVersion}
               </span>
             )}
             {item.installedVersion && (
-              <span className="text-[10px] text-fg-subtle">本地已装 v{item.installedVersion}</span>
+              <span className="text-[11px] text-fg-subtle">本地已装 v{item.installedVersion}</span>
             )}
           </div>
         )}
@@ -352,7 +352,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             {item.tags.map((t) => (
               <span
                 key={t}
-                className="rounded-md bg-inset px-1.5 py-0.5 text-[10px] text-fg-subtle"
+                className="rounded-md bg-inset px-1.5 py-0.5 text-[11px] text-fg-subtle"
               >
                 {t}
               </span>
@@ -526,11 +526,11 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
             <div className="space-y-2 rounded-xl border border-line bg-inset/40 px-3 py-2.5">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-medium text-fg">硬件预设向导</span>
-                <span className="text-[10px] text-fg-subtle">
+                <span className="text-[11px] text-fg-subtle">
                   本机已装 {Object.keys(installedPacks).length} 个模组包
                 </span>
               </div>
-              <p className="text-[10px] leading-relaxed text-fg-subtle">
+              <p className="text-[11px] leading-relaxed text-fg-subtle">
                 按机器条件一键套用接口与采样参数；只改上下文、输出上限与后台任务，不动接口地址和密钥。
               </p>
               <div className="flex flex-wrap gap-1.5">

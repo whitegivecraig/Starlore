@@ -203,12 +203,14 @@ function mergeById<T extends { id: string }>(
   localItems: T[],
   incomingItems: T[],
   deletedIds: string[],
-  preferNewer?: (a: T, b: T) => T
+  preferNewer?: (a: T, b: T) => T,
+  canDelete?: (item: T) => boolean
 ): T[] {
   const deletedSet = new Set(deletedIds);
   const map = new Map<string, T>();
   for (const item of localItems) {
-    if (!deletedSet.has(item.id)) map.set(item.id, item);
+    const allowDelete = canDelete ? canDelete(item) : true;
+    if (!deletedSet.has(item.id) || !allowDelete) map.set(item.id, item);
   }
   for (const item of incomingItems) {
     const existing = map.get(item.id);
@@ -228,7 +230,8 @@ export function applySyncDelta(localState: PersistedState, delta: SyncDelta): Pe
     delta.sessions,
     delta.deletedSessionIds,
     (localSess, remoteSess) =>
-      (remoteSess.updatedAt || 0) >= (localSess.updatedAt || 0) ? remoteSess : localSess
+      (remoteSess.updatedAt || 0) >= (localSess.updatedAt || 0) ? remoteSess : localSess,
+    (localSess) => (localSess.updatedAt || 0) <= (delta.baseCreatedAt || 0)
   );
 
   const nextActiveId =

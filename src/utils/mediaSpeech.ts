@@ -158,6 +158,7 @@ export async function synthesizeSpeech(opts: {
   }
 
   let res: Response | null = null;
+  let lastErrorDetail = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
     res = await fetch(`${baseUrl}/audio/speech`, {
       method: 'POST',
@@ -168,6 +169,7 @@ export async function synthesizeSpeech(opts: {
     if (res.ok) break;
 
     const detail = await readErrorDetail(res);
+    lastErrorDetail = detail;
     if (res.status === 400 && /response_format/i.test(detail) && 'response_format' in payload) {
       delete payload.response_format;
       continue;
@@ -183,7 +185,13 @@ export async function synthesizeSpeech(opts: {
     throw new Error(`语音合成失败 (${res.status})：${detail}`);
   }
 
-  if (!res || !res.ok) throw new Error('语音合成失败：接口没有返回音频');
+  if (!res || !res.ok) {
+    throw new Error(
+      lastErrorDetail
+        ? `语音合成失败 (${res?.status ?? 400})：${lastErrorDetail}`
+        : '语音合成失败：接口没有返回音频'
+    );
+  }
 
   const blob = await res.blob();
   if (blob.type.includes('json')) {
@@ -261,16 +269,20 @@ async function synthesizeVolcSpeech(opts: {
   if (reader) {
     const decoder = new TextDecoder();
     let buffer = '';
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
-      for (const line of lines) takeLine(line);
-      if (failure) break;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const line of lines) takeLine(line);
+        if (failure) break;
+      }
+      if (!failure && buffer.trim()) takeLine(buffer);
+    } finally {
+      await reader.cancel().catch(() => {});
     }
-    if (!failure && buffer.trim()) takeLine(buffer);
   } else {
     for (const line of (await res.text()).split('\n')) takeLine(line);
   }
@@ -302,8 +314,12 @@ async function toWavBlob(blob: Blob): Promise<Blob | null> {
       (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return null;
     const ctx = new Ctor();
-    const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
-    await ctx.close();
+    let decoded: AudioBuffer;
+    try {
+      decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    } finally {
+      await ctx.close().catch(() => {});
+    }
 
     const channels = Math.min(2, decoded.numberOfChannels);
     const frames = decoded.length;

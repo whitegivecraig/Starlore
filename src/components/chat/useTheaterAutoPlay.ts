@@ -41,31 +41,47 @@ export function useTheaterAutoPlay({
   );
 
   const stepRef = useRef(stepTheaterTurn);
+  const infiniteTurnRef = useRef(0);
   useEffect(() => {
     stepRef.current = stepTheaterTurn;
   });
 
   useEffect(() => {
-    if (remaining === 0) return;
+    infiniteTurnRef.current = 0;
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (remaining === 0) {
+      infiniteTurnRef.current = 0;
+      return;
+    }
     if (isStreaming || speakingId || speechLoadingId) return;
 
+    let cancelled = false;
     const timer = window.setTimeout(() => {
       void (async () => {
-        const turnIdx = total > 0 ? Math.max(0, total - remaining) : 0;
+        const turnIdx =
+          total > 0 ? Math.max(0, total - remaining) : infiniteTurnRef.current;
         const beat = resolveTheaterBeat(turnIdx, total > 0 ? total : undefined);
         const beatDirective = `[节奏阶段：${THEATER_BEAT_LABELS[beat.phase]}] ${beat.prompt}`;
         const combinedGoal = goal.trim() ? `${goal.trim()}\n${beatDirective}` : beatDirective;
         const ok = await stepRef.current(combinedGoal, speakerId);
+        if (cancelled) return;
         if (!ok) {
           setRemaining(0);
         } else {
+          if (remaining === -1) infiniteTurnRef.current += 1;
           setRemaining((r) => (r === -1 ? -1 : Math.max(0, r - 1)));
         }
       })();
     }, Math.max(0, delaySec) * 1000);
 
-    return () => window.clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
   }, [
+    sessionId,
     remaining,
     total,
     goal,

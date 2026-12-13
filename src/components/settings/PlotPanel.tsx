@@ -314,7 +314,7 @@ export const PlotPanel: React.FC = () => {
         closeLabel="关闭导入"
         footer={
           <>
-            <span className="text-[10px] text-fg-subtle">
+            <span className="text-[11px] text-fg-subtle">
               导入只填草稿，确认无误再点「保存到本存档」
             </span>
             <div className="flex shrink-0 items-center gap-2">
@@ -366,7 +366,7 @@ export const PlotPanel: React.FC = () => {
 
           {importError && <Alert tone="danger">{importError}</Alert>}
 
-          <p className="text-[10px] leading-relaxed text-fg-subtle">
+          <p className="text-[11px] leading-relaxed text-fg-subtle">
             认不出的格式会把整段文字当作「大致剧情」。JSON 会优先读 <code>plot</code>{' '}
             字段，也支持整个存档备份。
           </p>

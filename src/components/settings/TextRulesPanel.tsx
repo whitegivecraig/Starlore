@@ -154,7 +154,7 @@ export const TextRulesPanel: React.FC = () => {
                       />
                     ))}
                   </div>
-                  <p className="text-[10px] leading-relaxed text-fg-muted">{skin.desc}</p>
+                  <p className="text-[11px] leading-relaxed text-fg-muted">{skin.desc}</p>
                 </button>
               );
             })}
@@ -225,7 +225,7 @@ export const TextRulesPanel: React.FC = () => {
             />
 
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-[10px] text-fg-subtle">
+              <span className="text-[11px] text-fg-subtle">
                 外部脚本接口：<code>window.StarloreUI.applyTokens(...)</code> /{' '}
                 <code>setCustomCss(...)</code> / <code>importTheme(...)</code>
               </span>
@@ -338,7 +338,7 @@ export const TextRulesPanel: React.FC = () => {
                     className="accent-accent"
                   />
                   <span className="shrink-0 font-medium">{meta.label}</span>
-                  <span className="hidden truncate text-[10px] text-fg-subtle sm:inline">
+                  <span className="hidden truncate text-[11px] text-fg-subtle sm:inline">
                     {meta.hint}
                   </span>
                 </label>

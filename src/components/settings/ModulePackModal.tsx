@@ -45,7 +45,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ label, hint, checked, onChange })
   >
     <span className="min-w-0">
       <span className="block truncate">{label}</span>
-      {hint && <span className="block truncate text-[10px] opacity-70">{hint}</span>}
+      {hint && <span className="block truncate text-[11px] opacity-70">{hint}</span>}
     </span>
     <span
       className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
@@ -295,7 +295,7 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-medium text-fg">角色卡</span>
-                <span className="text-[10px] text-fg-muted">已选 {selectedCharacterCount} 个</span>
+                <span className="text-[11px] text-fg-muted">已选 {selectedCharacterCount} 个</span>
               </div>
               <div className="max-h-40 space-y-1 overflow-y-auto pr-0.5">
                 {characters.map((c) => (
@@ -397,7 +397,7 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
             </Button>
 
             {mediaStats && mediaStats.unique > 0 && (
-              <p className="text-[10px] text-fg-muted">
+              <p className="text-[11px] text-fg-muted">
                 媒体去重：{mediaStats.refs} 处引用 → {mediaStats.unique} 份唯一资源
                 {mediaStats.refs > mediaStats.unique
                   ? `，省下 ${mediaStats.refs - mediaStats.unique} 次重复传输`
@@ -471,7 +471,7 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
                   </div>
                 </div>
 
-                <p className="text-[10px] leading-relaxed text-fg-muted">
+                <p className="text-[11px] leading-relaxed text-fg-muted">
                   {preview.summary.deduplicatedMedia > 0
                     ? `媒体按内容哈希去重，已省下 ${preview.summary.deduplicatedMedia} 次重复存储；`
                     : ''}

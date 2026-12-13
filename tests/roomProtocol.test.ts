@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildRoomCrossAppToken, buildRoomShareUrl, extractRoomInviteFromUrl } from '../src/utils/syncUrl.ts';
 import {
   ROOM_CONTROL_SUFFIX,
   ROOM_EVENT_LIMIT,
@@ -377,4 +378,160 @@ test('控制帧：移交槽位 #ctl 解析与载荷归一化', async () => {
     }),
     null
   );
+});
+
+// ---------- Step 1（P0）：大厅阶段 / 世界观 / 角色认领 ----------
+
+test('快照默认值：新房间为 lobby，无简介、无开放角色', () => {
+  const snap = makeSnapshot();
+  assert.equal(snap.roomPhase, 'lobby');
+  assert.equal(snap.worldIntro, undefined);
+  assert.deepEqual(snap.playableRoles, []);
+});
+
+test('快照归一化：房间阶段 / 世界观简介 / 开放角色容忍脏字段', () => {
+  const snap = makeSnapshot();
+  const dirty = normalizeRoomSnapshot({
+    ...snap,
+    // @ts-expect-error 故意喂脏值
+    roomPhase: 'bogus',
+    worldIntro: { title: '   ', summary: '', ruleset: 'xyz' },
+    playableRoles: [
+      { id: 'c1', name: '剑士', claimedByPeerId: 'p1' },
+      { id: 'c1', name: '重复的剑士', claimedByPeerId: 'p2' },
+      { id: 'c2', name: '', title: '流浪', claimedByPeerId: '' },
+      { id: 'c3', name: '法师', claimedByPeerId: 42 },
+    ],
+  });
+  assert.ok(dirty);
+  assert.equal(dirty!.roomPhase, 'lobby', '非法阶段退回 lobby');
+  assert.equal(dirty!.worldIntro, undefined, '标题与摘要都空视为未提供');
+  assert.deepEqual(
+    dirty!.playableRoles.map((r) => [r.id, r.name, r.claimedByPeerId]),
+    [
+      ['c1', '剑士', 'p1'],
+      ['c2', '未知角色', undefined],
+      ['c3', '法师', undefined],
+    ]
+  );
+
+  const valid = normalizeRoomSnapshot({
+    ...snap,
+    roomPhase: 'playing',
+    worldIntro: { title: '雾都夜行', summary: '前提', ruleset: 'coc' },
+  });
+  assert.ok(valid);
+  assert.equal(valid!.roomPhase, 'playing');
+  assert.equal(valid!.worldIntro!.ruleset, 'coc');
+});
+
+test('refreshRoomSnapshot：阶段 / 简介 / 角色表变化会推进 seq', () => {
+  const snap = makeSnapshot();
+  const samePhase = refreshRoomSnapshot(snap, { roomPhase: 'lobby', now: 2000 });
+  assert.equal(samePhase, snap, '同值 patch 不应产生新快照');
+
+  const playing = refreshRoomSnapshot(snap, { roomPhase: 'playing', now: 2000 });
+  assert.notEqual(playing, snap);
+  assert.equal(playing.seq, snap.seq + 1);
+
+  const withIntro = refreshRoomSnapshot(snap, {
+    worldIntro: { title: '新剧本', summary: '', ruleset: 'dnd' },
+    now: 2000,
+  });
+  assert.equal(withIntro.worldIntro!.title, '新剧本');
+  assert.equal(withIntro.worldIntro!.ruleset, 'dnd');
+
+  const cleared = refreshRoomSnapshot(withIntro, { worldIntro: undefined, now: 2100 });
+  assert.equal(cleared.worldIntro, undefined);
+
+  const roles = refreshRoomSnapshot(snap, {
+    playableRoles: [{ id: 'c1', name: '剑士', claimedByPeerId: 'p1' }],
+    now: 2000,
+  });
+  assert.deepEqual(roles.playableRoles, [
+    { id: 'c1', name: '剑士', claimedByPeerId: 'p1' },
+  ]);
+});
+
+test('上行归一化：requestedRoleId / ready 容忍缺失与脏值', () => {
+  const base = {
+    format: 'starlore-room-uplink',
+    peerId: 'p1',
+    name: '甲',
+    role: 'player',
+    lastSeq: 0,
+    at: 1,
+    pendingDirective: null,
+  } as const;
+
+  const empty = normalizeGuestUplink(base);
+  assert.ok(empty);
+  assert.equal(empty!.requestedRoleId, null);
+  assert.equal(empty!.ready, false);
+
+  const dirty = normalizeGuestUplink({
+    ...base,
+    requestedRoleId: 42,
+    ready: 'yes',
+  });
+  assert.equal(dirty!.requestedRoleId, null);
+  assert.equal(dirty!.ready, false);
+
+  const filled = normalizeGuestUplink({ ...base, requestedRoleId: 'c1', ready: true });
+  assert.equal(filled!.requestedRoleId, 'c1');
+  assert.equal(filled!.ready, true);
+});
+
+
+test('房间一键邀请链接：fragment 携带邀请码与可选自建中转往返，拒绝非 http 中转', () => {
+  const { code } = createRoomInvitation();
+  const url = buildRoomShareUrl('https://example.com', '/rp/', code, 'https://relay.example.com/sync-relay/');
+  assert.ok(url.includes('#'));
+  assert.ok(!url.includes('?room='), '密钥应只放 fragment，不走 query');
+  assert.deepEqual(extractRoomInviteFromUrl(url), {
+    code,
+    relayUrl: 'https://relay.example.com/sync-relay',
+  });
+
+  const urlNoRelay = buildRoomShareUrl('https://example.com', '/', code);
+  assert.deepEqual(extractRoomInviteFromUrl(urlNoRelay), {
+    code,
+    relayUrl: undefined,
+  });
+
+  assert.deepEqual(
+    extractRoomInviteFromUrl(`https://example.com/#room=${encodeURIComponent(code)}&relay=javascript:alert(1)`),
+    { code, relayUrl: undefined }
+  );
+  assert.equal(extractRoomInviteFromUrl('https://example.com/#room=INVALID'), null);
+});
+
+test('跨端房间口令：RM-...@relay 往返解析并过滤 tauri.localhost', () => {
+  const { code } = createRoomInvitation();
+  const token = buildRoomCrossAppToken(code, 'https://relay.example.com/sync-relay/');
+  assert.equal(token, `${code}@https://relay.example.com/sync-relay`);
+  assert.deepEqual(extractRoomInviteFromUrl(token), {
+    code,
+    relayUrl: 'https://relay.example.com/sync-relay',
+  });
+  assert.equal(buildRoomCrossAppToken(code, 'http://tauri.localhost/sync-relay'), code);
+});
+
+test('deriveMemberKeyStr：无 crypto.subtle（http 内网）回退纯 JS SHA-256，与 WebCrypto 输出完全一致', async () => {
+  const { keyStr } = createRoomInvitation();
+  const secret = createMemberSecret();
+  const webCryptoKey = await deriveMemberKeyStr(keyStr, secret);
+
+  const origDesc = Object.getOwnPropertyDescriptor(globalThis, 'crypto');
+  const origCrypto = globalThis.crypto;
+  Object.defineProperty(globalThis, 'crypto', {
+    configurable: true,
+    value: { getRandomValues: origCrypto.getRandomValues.bind(origCrypto) },
+  });
+  try {
+    const fallbackKey = await deriveMemberKeyStr(keyStr, secret);
+    assert.equal(fallbackKey, webCryptoKey);
+  } finally {
+    if (origDesc) Object.defineProperty(globalThis, 'crypto', origDesc);
+  }
 });

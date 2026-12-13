@@ -70,7 +70,7 @@ export class AppErrorBoundary extends React.Component<
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="rounded-xl bg-accent px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 cursor-pointer"
+              className="rounded-xl bg-accent-solid px-3.5 py-1.5 text-xs font-medium text-white hover:opacity-90 cursor-pointer"
             >
               刷新页面
             </button>
@@ -171,7 +171,7 @@ export class PanelErrorBoundary extends React.Component<
           <button
             type="button"
             onClick={() => window.location.reload()}
-            className="rounded-lg bg-accent px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer"
+            className="rounded-lg bg-accent-solid px-3 py-1 text-[11px] font-medium text-white hover:opacity-90 cursor-pointer"
           >
             刷新页面
           </button>

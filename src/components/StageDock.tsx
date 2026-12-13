@@ -66,11 +66,21 @@ export const StageDock: React.FC<StageDockProps> = ({
       : stageType;
   const remoteUrl = character.stageModel?.modelUrl?.trim() ?? '';
   const modelUrl = localAsset ? toStageAssetUrl(localAsset.entryPath) : remoteUrl;
-  const useSandboxModel =
-    isStageAssetAvailable()
-      ? (effectiveStageType === 'vrm' || effectiveStageType === 'live2d' || effectiveStageType === 'rig') &&
-        modelUrl.length > 0
-      : false;
+  const nativeStageAvailable = isStageAssetAvailable();
+  const needsStageModel =
+    effectiveStageType === 'vrm' || effectiveStageType === 'live2d' || effectiveStageType === 'rig';
+  const useSandboxModel = nativeStageAvailable && needsStageModel && modelUrl.length > 0;
+  /**
+   * 回退原因要在界面上说清楚：网页版没有 asset 协议，3D / Live2D 一定渲染不出来。
+   * 以前这种情况连提示都没有，用户填了模型 URL 却只看到立绘，会以为设置没生效。
+   */
+  const stageFallbackNote = !needsStageModel
+    ? null
+    : !modelUrl
+      ? '（未填写模型 URL，已自动回退到情绪差分立绘）'
+      : !nativeStageAvailable
+        ? '（网页版不渲染 3D / Live2D 舞台，已回退立绘；桌面客户端可用）'
+        : null;
 
   const srcDoc = useMemo(() => {
     if (!useSandboxModel) return '';
@@ -171,9 +181,9 @@ export const StageDock: React.FC<StageDockProps> = ({
               <span className="ml-2 text-[11px] font-normal text-fg-subtle">
                 {emotionCount > 0 ? `已配 ${emotionCount}/6 情绪立绘` : '未配差分立绘（沿用主头像）'}
               </span>
-              {effectiveStageType !== 'none' && effectiveStageType !== 'sprite' && !modelUrl && (
+              {stageFallbackNote && (
                 <span className="ml-2 text-[11px] font-normal text-warn-fg">
-                  （未填写模型 URL，已自动回退到情绪差分立绘）
+                  {stageFallbackNote}
                 </span>
               )}
             </p>
@@ -181,7 +191,7 @@ export const StageDock: React.FC<StageDockProps> = ({
               {character.tagline || '随剧情对话自动感应角色情绪；可在「角色与面具」导入/AI 生成情绪立绘，或绑定 VRM/Live2D 模型。'}
             </p>
             <div className="flex flex-wrap items-center gap-1 pt-0.5">
-              <span className="text-[10px] text-fg-subtle">试看：</span>
+              <span className="text-[11px] text-fg-subtle">试看：</span>
               {EMOTION_OPTIONS.map((opt) => {
                 const active = previewEmotion === opt.id;
                 const hasCustom = Boolean(character.emotionAvatars?.[opt.id]?.trim());
@@ -192,7 +202,7 @@ export const StageDock: React.FC<StageDockProps> = ({
                     onClick={() => setPreviewEmotion(active ? null : opt.id)}
                     title={hasCustom ? `试看「${opt.label}」差分立绘` : `试看「${opt.label}」状态（未配专属图，将沿用主头像）`}
                     className={cn(
-                      'rounded-md border px-1.5 py-0.5 text-[10px] leading-none transition-colors cursor-pointer',
+                      'rounded-md border px-1.5 py-0.5 text-[11px] leading-none transition-colors cursor-pointer',
                       active
                         ? 'border-accent-line bg-accent-soft font-medium text-accent'
                         : hasCustom

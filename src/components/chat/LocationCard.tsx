@@ -29,7 +29,7 @@ export const LocationCard: React.FC<LocationCardProps> = ({
         <div className="flex min-w-0 items-center gap-1.5 font-medium text-fg">
           <MapPin className="h-3.5 w-3.5 shrink-0 text-accent" />
           <span className="truncate">当前地点</span>
-          <span className="shrink-0 rounded-full border border-line/70 bg-surface/80 px-1.5 py-0.5 text-[10px] font-normal text-fg-subtle">
+          <span className="shrink-0 rounded-full border border-line/70 bg-surface/80 px-1.5 py-0.5 text-[11px] font-normal text-fg-subtle">
             {SOURCE_LABELS[status.source]}
           </span>
         </div>

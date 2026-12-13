@@ -24,9 +24,11 @@ import {
   type RoomControlPayload,
   type RoomDirectiveEvent,
   type RoomRole,
+  type RoomRollEvent,
   type RoomSnapshot,
   type RoomTurnEndEvent,
 } from './roomProtocol.ts';
+import { rollDiceExpression } from './trpgEngine.ts';
 import type { RoomTransport } from './roomTransport.ts';
 import { uid } from './id.ts';
 
@@ -37,6 +39,10 @@ export interface RoomPeerOptions {
   name: string;
   role?: RoomRole;
   characterId?: string;
+  /** 想认领的角色 id（可由 sessionStorage 恢复）；null 表示放弃认领 */
+  requestedRoleId?: string | null;
+  /** 大厅准备状态 */
+  ready?: boolean;
   transport: RoomTransport;
   now?: () => number;
   /** 轮询间隔，默认 2000ms */
@@ -72,6 +78,8 @@ export class RoomPeerClient {
   private readonly peerId: string;
   private snapshot: RoomSnapshot | null = null;
   private pendingDirective: RoomDirectiveEvent | null = null;
+  /** 待处理的掷骰事件：单槽位，host 回执进快照后清空 */
+  private pendingRoll: RoomRollEvent | null = null;
   private failures = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
   private running = false;
@@ -87,6 +95,9 @@ export class RoomPeerClient {
   /** 已处理的移交控制帧时间戳，避免同一帧重复触发接管 */
   private readonly seenControlAts = new Set<number>();
   private handoverNotified = false;
+  /** 想认领的角色：随每次上行带给 host，重连时复用 sessionStorage 恢复值 */
+  private requestedRoleId: string | null;
+  private ready: boolean;
 
   constructor(options: RoomPeerOptions) {
     this.opts = options;
@@ -94,6 +105,8 @@ export class RoomPeerClient {
     this.peerId =
       options.peerId.replace(/[^A-Za-z0-9_.@-]/g, '-').slice(0, 48) || uid('p');
     this.memberSecret = options.memberSecret || createMemberSecret();
+    this.requestedRoleId = options.requestedRoleId ?? null;
+    this.ready = options.ready === true;
   }
 
   get currentSnapshot(): RoomSnapshot | null {
@@ -109,7 +122,12 @@ export class RoomPeerClient {
     if (this.running) return;
     this.running = true;
     this.stopped = false;
-    await this.putUplink(this.opts.initialLastSeq ?? 0);
+    try {
+      await this.putUplink(this.opts.initialLastSeq ?? 0);
+    } catch (e) {
+      this.running = false;
+      throw e;
+    }
     const interval = this.opts.pollIntervalMs ?? 2000;
     this.timer = setInterval(() => {
       void this.tick();
@@ -125,11 +143,13 @@ export class RoomPeerClient {
   }
 
   /**
-   * 玩家发言：先留在本地上行槽位里，等下一次心跳（或立即补一次）带给 host。
-   * 不做本地消息落库——剧情由 host 权威推进，guest 只在事件流里看结果。
+   * 发送指令：ic（默认）进 DM 收集箱；ooc 只进房间动态流，不进 DM。
+   * 返回 directiveId，guest UI 可据此跟踪「已送达 / 已进入动态流」。
    */
-  /** 发送指令：返回 directiveId，guest UI 可据此跟踪「已送达 / 已进入动态流」 */
-  async sendDirective(text: string): Promise<string | null> {
+  async sendDirective(
+    text: string,
+    options?: { mode?: 'ic' | 'ooc'; characterId?: string; characterName?: string }
+  ): Promise<string | null> {
     const trimmed = text.trim();
     if (!trimmed) return null;
     const directiveId = uid('dir');
@@ -139,10 +159,51 @@ export class RoomPeerClient {
       authorPeerId: this.peerId,
       authorName: this.opts.name,
       text: trimmed,
+      mode: options?.mode ?? 'ic',
+      characterId: options?.characterId,
+      characterName: options?.characterName,
       at: this.now(),
     };
     await this.putUplink(this.snapshot?.seq ?? 0);
     return directiveId;
+  }
+
+  /**
+   * 联机掷骰：本地用 trpgEngine 计算结果，随上行带给 host 写进事件流。
+   * secretToDm = true 时只有房主与本人可见。表达式非法返回 null。
+   */
+  async sendRoll(expression: string, secretToDm: boolean): Promise<string | null> {
+    const result = rollDiceExpression(expression);
+    if (!result) return null;
+    const rollId = uid('roll');
+    this.pendingRoll = {
+      kind: 'roll',
+      rollId,
+      peerId: this.peerId,
+      authorName: this.opts.name,
+      expression: result.expression,
+      total: result.total,
+      summaryText: result.summaryText,
+      secretToDm: secretToDm === true,
+      at: this.now(),
+    };
+    await this.putUplink(this.snapshot?.seq ?? 0);
+    return rollId;
+  }
+
+  /**
+   * 认领 / 放弃角色：更新本地意图并立即上行，host 先到先得（已被占用则忽略）。
+   * 传 null 表示放弃当前认领。
+   */
+  async requestRole(roleId: string | null): Promise<void> {
+    this.requestedRoleId = roleId && roleId.trim() ? roleId : null;
+    await this.putUplink(this.snapshot?.seq ?? 0);
+  }
+
+  /** 大厅准备状态：随下一次心跳带给 host */
+  async setReady(ready: boolean): Promise<void> {
+    this.ready = ready === true;
+    await this.putUplink(this.snapshot?.seq ?? 0);
   }
 
   // ── 内部 ─────────────────────────────────────────────────────────────────
@@ -183,6 +244,7 @@ export class RoomPeerClient {
         this.snapshot = snapshot;
         this.opts.onSnapshot?.(snapshot);
         this.clearAcknowledgedDirective(snapshot);
+        this.clearAcknowledgedRoll(snapshot);
         // 被房主移出：曾在名单里、新快照里已没有自己（且房间未关闭）
         const isMember = snapshot.members.some((m) => m.peerId === this.peerId);
         if (isMember) {
@@ -274,6 +336,18 @@ export class RoomPeerClient {
     }
   }
 
+  /** host 把掷骰写进事件流后，guest 下次拉到快照即可清除本地待发 */
+  private clearAcknowledgedRoll(snapshot: RoomSnapshot): void {
+    const pending = this.pendingRoll;
+    if (!pending) return;
+    const echoed = snapshot.events.some(
+      (event) => event.kind === 'roll' && event.rollId === pending.rollId
+    );
+    if (echoed) {
+      this.pendingRoll = null;
+    }
+  }
+
   private async putUplink(lastSeq: number): Promise<void> {
     const uplink: GuestUplink = {
       schemaVersion: ROOM_SCHEMA_VERSION,
@@ -285,6 +359,9 @@ export class RoomPeerClient {
       lastSeq,
       at: this.now(),
       pendingDirective: this.pendingDirective,
+      pendingRoll: this.pendingRoll,
+      requestedRoleId: this.requestedRoleId ?? null,
+      ready: this.ready,
       secret: this.memberSecret,
     };
     const payload = await sealRoomPayload(uplink, this.opts.keyStr);

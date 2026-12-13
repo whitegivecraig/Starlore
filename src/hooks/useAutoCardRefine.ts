@@ -3,13 +3,14 @@ import { useAppStore } from '../store/useAppStore.ts';
 import type { CardRefineMeta, Character } from '../types/index.ts';
 import {
   cardBaseline,
+  manualBaseOf,
   isRelevantToCharacter,
+  pendingMetaStats,
   pendingRefineStats,
 } from '../utils/cardRefineState.ts';
-import { isRealDialogue } from '../utils/cardRefineState.ts';
 import { refinePersonaNotes } from '../utils/personaAi.ts';
 import { generateCharacterCard } from '../utils/npcCast.ts';
-import { releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
+import { isSummaryDue, releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
 
 interface AutoCardRefineOptions {
   /** 聊天回复正在流式输出时不打扰模型 */
@@ -74,7 +75,6 @@ export function useAutoCardRefine({
   }, [
     store.activeSession.id,
     store.activeSession.messages.length,
-    store.activeSession.updatedAt,
     isStreaming,
     paused,
     input,
@@ -82,13 +82,18 @@ export function useAutoCardRefine({
 
   const busy = useRef(false);
   const controllerRef = useRef<AbortController | null>(null);
-  const failure = useRef<{ charId: string; at: number } | null>(null);
+  // 按角色/面具 ID 独立记录冷却时间，避免多角色报错时互相覆盖冷却期
+  const failures = useRef<Map<string, number>>(new Map());
+  const isCoolingDown = (id: string) => {
+    const at = failures.current.get(id);
+    return at !== undefined && Date.now() - at < FAILURE_COOLDOWN_MS;
+  };
 
   useEffect(() => () => controllerRef.current?.abort(), []);
   useEffect(() => {
     // 换存档时放弃在途优化，绝不把 A 存档的剧情写进 B 存档的角色卡
     controllerRef.current?.abort();
-    failure.current = null;
+    failures.current.clear();
   }, [store.activeSession.id]);
 
   useEffect(() => {
@@ -134,13 +139,14 @@ export function useAutoCardRefine({
         if (!storyDue && !idleDue) continue;
         if (storyDue && quietMs < STORY_QUIET_MS) continue;
 
-        const failed = failure.current;
-        if (failed && failed.charId === character.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS) {
+        if (isCoolingDown(character.id)) {
           continue;
         }
 
         const reason: CardRefineMeta['source'] = storyDue ? 'auto-story' : 'auto-idle';
         // 和剧情总结共用一个模型锁：同一时刻只跑一个自动任务
+        // 剧情总结到期时让路，避免一直抢占模型锁
+        if (isSummaryDue()) return;
         if (!tryAcquireAutoTask('card-refine')) return;
         busy.current = true;
         setRefiningId(character.id);
@@ -165,19 +171,31 @@ export function useAutoCardRefine({
             lastRefinedAt: Date.now(),
             manualEditAt: latestChar.cardRefine?.manualEditAt,
             source: reason,
+            // 首次自动优化前的卡面即「原设」；此后只有用户手动保存才会刷新
+            manualBase: character.cardRefine?.manualBase ?? manualBaseOf(character),
           };
+          // 优化期间用户若手动改过某字段，以用户最新内容为准，丢弃该字段的优化结果
+          const safePatch: Partial<Character> = {};
+          for (const key of Object.keys(patch) as (keyof Character)[]) {
+            if (latestChar[key] === character[key]) {
+              (safePatch as Record<string, unknown>)[key] = patch[key];
+            }
+          }
           latest.current.upsertCharacter(
-            { ...latestChar, ...patch, lastSeenAt: Date.now() },
+            { ...latestChar, ...safePatch, lastSeenAt: Date.now() },
             { refineMeta: meta }
           );
-          setNoticeState({
-            sessionId: currentSession.id,
-            text: `已按最近 ${usedDialogue} 条新剧情自动优化「${character.name}」的角色卡`,
-          });
+          failures.current.delete(character.id);
+          if (Object.keys(safePatch).length > 0) {
+            setNoticeState({
+              sessionId: currentSession.id,
+              text: `已按最近 ${usedDialogue} 条新剧情自动优化「${character.name}」的角色卡`,
+            });
+          }
         } catch (err) {
           if ((err as Error)?.name !== 'AbortError') {
             // 不弹错误提示：自动优化失败不该打断聊天，下次有新剧情再试
-            failure.current = { charId: character.id, at: Date.now() };
+            failures.current.set(character.id, Date.now());
           }
         } finally {
           busy.current = false;
@@ -195,8 +213,7 @@ export function useAutoCardRefine({
       for (const npc of cast) {
         if (npc.origin !== 'story') continue;
         if (npc.personality?.trim() && npc.speakingStyle?.trim()) continue;
-        const failed = failure.current;
-        if (failed && failed.charId === npc.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS) {
+        if (isCoolingDown(npc.id)) {
           continue;
         }
         const mentions = session.messages.filter(
@@ -204,6 +221,7 @@ export function useAutoCardRefine({
         ).length;
         if (mentions < 3) continue;
 
+        if (isSummaryDue()) return;
         if (!tryAcquireAutoTask('card-enrich')) return;
         busy.current = true;
         setRefiningId(npc.id);
@@ -223,13 +241,14 @@ export function useAutoCardRefine({
             { ...latestNpc, ...restPatch, lastSeenAt: Date.now() },
             { refineMeta: { ...cardBaseline(latest.current.activeSession), lastRefinedAt: Date.now(), source: 'auto-idle' } }
           );
+          failures.current.delete(npc.id);
           setNoticeState({
             sessionId: session.id,
             text: `常驻配角「${npc.name}」已自动补全完整角色卡`,
           });
         } catch (err) {
           if ((err as Error)?.name !== 'AbortError') {
-            failure.current = { charId: npc.id, at: Date.now() };
+            failures.current.set(npc.id, Date.now());
           }
         } finally {
           busy.current = false;
@@ -242,21 +261,16 @@ export function useAutoCardRefine({
 
       // 当前使用面具的自动补充：绝不改动用户输入的 name 与 description，只更新独立的 aiNotes
       const persona = s.activePersona;
-      const personaFailed = failure.current;
-      const personaCooling =
-        personaFailed &&
-        personaFailed.charId === persona.id &&
-        Date.now() - personaFailed.at < FAILURE_COOLDOWN_MS;
-      if (!personaCooling) {
-        const lastCount = persona.refineMeta?.messageCount ?? 0;
-        const deltaMsgs = session.messages.slice(lastCount).filter(isRealDialogue);
-        const deltaChars = deltaMsgs.reduce((acc, m) => acc + m.content.length, 0);
+      if (!isCoolingDown(persona.id)) {
+        const personaStats = pendingMetaStats(persona.refineMeta, session);
+        const deltaMsgs = personaStats.newMessages;
+        const deltaChars = personaStats.newChars;
         const triggerReady =
           (quietMs >= idleMs && deltaMsgs.length >= 4) ||
           (deltaMsgs.length >= storyThreshold && quietMs >= STORY_QUIET_MS) ||
           (deltaChars >= STORY_CHAR_TRIGGER && quietMs >= STORY_QUIET_MS);
 
-        if (triggerReady && tryAcquireAutoTask('card-refine')) {
+        if (triggerReady && !isSummaryDue() && tryAcquireAutoTask('card-refine')) {
           busy.current = true;
           setRefiningId(persona.id);
           const controller = new AbortController();
@@ -284,6 +298,7 @@ export function useAutoCardRefine({
               ...(aiNotes ? { aiNotes } : {}),
               refineMeta: nextMeta,
             });
+            failures.current.delete(persona.id);
             if (aiNotes) {
               setNoticeState({
                 sessionId: session.id,
@@ -292,7 +307,7 @@ export function useAutoCardRefine({
             }
           } catch (err) {
             if ((err as Error)?.name !== 'AbortError') {
-              failure.current = { charId: persona.id, at: Date.now() };
+              failures.current.set(persona.id, Date.now());
             }
           } finally {
             busy.current = false;

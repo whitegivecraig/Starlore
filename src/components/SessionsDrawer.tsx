@@ -17,6 +17,8 @@ import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/expo
 // 只在导入导出时才用到：773 行的解析器不该进首屏主包，改成点击时再按需加载
 import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
 import { latestSummaryOf, resolvedWorldbookId } from '../utils/sessionMemory.ts';
+import { filterSessionsByQuery } from '../utils/chatSearch.ts';
+import { CHAT_FIND_REQUEST_EVENT } from '../utils/workbenchEvents.ts';
 import { AvatarInline } from './Avatar.tsx';
 import { Alert, Button, Drawer, EmptyState, Field, IconButton, Input, Select } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
@@ -79,21 +81,21 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     return () => window.clearTimeout(t);
   }, [confirmDeleteId]);
 
-  const filteredSessions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return sessions;
-    return sessions.filter((s) => {
-      const char = characters.find((c) => c.id === s.characterId);
-      return (
-        s.title.toLowerCase().includes(q) || (char?.name.toLowerCase().includes(q) ?? false)
-      );
-    });
-  }, [sessions, characters, query]);
+  // 标题 / 角色名之外也匹配消息正文；matchCounts 给「靠正文召回」的会话打徽标
+  const { filtered, matchCounts } = useMemo(
+    () =>
+      filterSessionsByQuery(
+        sessions,
+        (id) => characters.find((c) => c.id === id)?.name,
+        query
+      ),
+    [sessions, characters, query]
+  );
 
   // 按世界观分组：存档标题不必改，列表直接显示「世界观 → 存档」的归属
   const groupedSessions = useMemo(() => {
     const groups = new Map<string, { name: string; items: typeof sessions }>();
-    for (const s of filteredSessions) {
+    for (const s of filtered) {
       const bookId = resolvedWorldbookId(s, characters);
       const key = bookId || '__none__';
       const name = worldbooks.find((w) => w.id === bookId)?.name || '未绑定世界观';
@@ -104,7 +106,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
     return [...groups.values()].sort((a, b) =>
       a.name === '未绑定世界观' ? 1 : b.name === '未绑定世界观' ? -1 : a.name.localeCompare(b.name)
     );
-  }, [filteredSessions, characters, worldbooks]);
+  }, [filtered, characters, worldbooks]);
 
   const handleExportCurrent = () => {
     const character =
@@ -516,7 +518,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
                 />
                 <span className="min-w-0">
                   <span className="block truncate text-xs font-medium text-fg">{c.name}</span>
-                  <span className="block truncate text-[10px] text-fg-subtle">{c.tagline}</span>
+                  <span className="block truncate text-[11px] text-fg-subtle">{c.tagline}</span>
                 </span>
               </button>
             ))}
@@ -531,9 +533,9 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="搜索存档名或角色"
+            placeholder="搜索存档名 / 角色 / 消息内容"
             aria-label="搜索存档"
-            className="flex-1 bg-transparent text-xs text-fg placeholder:text-fg-subtle outline-none"
+            className="h-6 flex-1 bg-transparent text-xs text-fg placeholder:text-fg-subtle outline-none"
           />
           {query && (
             <button
@@ -550,7 +552,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
 
       {/* 存档列表 */}
       <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-4 pt-2">
-        {filteredSessions.length === 0 && (
+        {filtered.length === 0 && (
           <EmptyState
             title={query ? `没有匹配「${query}」的存档` : '还没有任何存档'}
             hint={query ? '换个关键词试试，或者清空搜索看全部。' : '点上方「开启新剧情存档」挑一个角色开始。'}
@@ -566,11 +568,18 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
             {group.items.map((s) => {
               const char = characters.find((c) => c.id === s.characterId);
               const isActive = s.id === activeSession.id;
+              const msgHitCount = matchCounts.get(s.id) ?? 0;
               return (
                 <div
                   key={s.id}
                   onClick={() => {
                     switchSession(s.id);
+                    // 靠消息正文召回的会话：带搜索词跳进去，并直接打开当前存档查找栏
+                    if (query.trim() && msgHitCount > 0) {
+                      window.dispatchEvent(
+                        new CustomEvent(CHAT_FIND_REQUEST_EVENT, { detail: query.trim() })
+                      );
+                    }
                     onSessionPicked?.();
                   }}
                   className={cn(
@@ -587,8 +596,18 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="truncate text-xs font-medium text-fg">{s.title}</div>
-                      <div className="truncate text-[10px] text-fg-subtle tabular-nums">
-                        {s.messages.length} 条消息 · {new Date(s.updatedAt).toLocaleDateString()}
+                      <div
+                        className={cn(
+                          'truncate text-[11px] tabular-nums',
+                          isActive ? 'text-fg-muted' : 'text-fg-subtle'
+                        )}
+                      >
+                        {s.messages.length} 条消息
+                        {msgHitCount > 0 && (
+                          <span className="text-warn-fg"> · {msgHitCount} 处命中</span>
+                        )}
+                        {' · '}
+                        {new Date(s.updatedAt).toLocaleDateString()}
                       </div>
                     </div>
                   </div>

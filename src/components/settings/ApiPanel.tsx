@@ -180,7 +180,7 @@ export const ApiPanel: React.FC = () => {
             <button
               type="button"
               onClick={() => setWizardOpen(true)}
-              className="text-[11px] text-accent hover:underline cursor-pointer"
+              className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
             >
               快速接入向导
             </button>
@@ -260,7 +260,7 @@ export const ApiPanel: React.FC = () => {
                   <button
                     type="button"
                     onClick={() => updateApiConfig({ proxyUrl: '/__llm_proxy' })}
-                    className="text-[11px] text-accent hover:underline cursor-pointer"
+                    className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
                   >
                     用本地代理
                   </button>
@@ -272,7 +272,7 @@ export const ApiPanel: React.FC = () => {
                           proxyUrl: `${apiConfig.syncRelayUrl!.trim().replace(/\/+$/, '')}/llm-proxy`,
                         })
                       }
-                      className="text-[11px] text-accent hover:underline cursor-pointer"
+                      className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
                     >
                       复用同步中转
                     </button>
@@ -317,7 +317,7 @@ export const ApiPanel: React.FC = () => {
               type="button"
               onClick={() => void handleFetchModels()}
               disabled={loadingModels}
-              className="flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline disabled:opacity-50 cursor-pointer"
+              className="flex shrink-0 items-center gap-1 rounded px-1 py-1 text-[11px] text-accent hover:underline disabled:opacity-50 cursor-pointer"
             >
               <RefreshCw className={`h-3 w-3 ${loadingModels ? 'animate-spin' : ''}`} />
               拉取模型列表
@@ -527,7 +527,7 @@ export const ApiPanel: React.FC = () => {
 
           <div className="rounded-[var(--radius-control)] border border-line/80 bg-inset/60 p-3 space-y-2.5">
             <div className="text-[11px] font-medium text-fg">流式等待上限</div>
-            <p className="text-[10px] leading-relaxed text-fg-subtle">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
               核显/低配跑本地模型时，加载模型加长提示词预填充常常超过一分钟，等不到首字就来这里放宽。
               填 0 表示一直等，只靠手动停止。
             </p>
@@ -673,7 +673,7 @@ export const ApiPanel: React.FC = () => {
                   key={`${item.label}-${i}`}
                   className="rounded-lg border border-success-line bg-success-soft px-2.5 py-1.5"
                 >
-                  <div className="text-[10px] text-success-fg opacity-80">{item.label}</div>
+                  <div className="text-[11px] text-success-fg opacity-80">{item.label}</div>
                   <div className="text-sm font-semibold text-success-fg tabular-nums">
                     {currencySymbol(item.currency)}
                     {item.amount}
@@ -681,7 +681,7 @@ export const ApiPanel: React.FC = () => {
                 </div>
               ))}
             </div>
-            <div className="break-all text-[10px] leading-relaxed text-fg-subtle">
+            <div className="break-all text-[11px] leading-relaxed text-fg-subtle">
               {balance.provider} · {balance.endpoint.replace(/^https?:\/\//, '')} ·{' '}
               {formatBalanceTime(balance.checkedAt)}查询
             </div>
@@ -693,12 +693,12 @@ export const ApiPanel: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setShowRaw((v) => !v)}
-                  className="text-[10px] text-fg-subtle hover:text-fg cursor-pointer"
+                  className="text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
                 >
                   {showRaw ? '收起原始返回' : '查看原始返回'}
                 </button>
                 {showRaw && (
-                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-inset p-2 text-[10px] text-fg-muted">
+                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap break-all rounded-lg border border-line bg-inset p-2 text-[11px] text-fg-muted">
                     {balance.raw}
                   </pre>
                 )}
@@ -731,7 +731,7 @@ export const ApiPanel: React.FC = () => {
               onChange={(e) => updateApiConfig({ balanceUrl: e.target.value })}
               placeholder="https://api.example.com/v1/user/balance"
             />
-            <p className="text-[10px] leading-relaxed text-fg-subtle">
+            <p className="text-[11px] leading-relaxed text-fg-subtle">
               填了就用这个地址查（带 Authorization: Bearer），返回 JSON 里像余额的数值字段会自动列出来；留空按厂商自动识别。
             </p>
           </div>

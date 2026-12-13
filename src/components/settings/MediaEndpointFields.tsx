@@ -163,7 +163,7 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
             type="button"
             onClick={() => void handleFetch()}
             disabled={loading}
-            className="flex shrink-0 items-center gap-1 text-[10px] text-accent hover:underline disabled:opacity-50 cursor-pointer"
+            className="flex shrink-0 items-center gap-1 text-[11px] text-accent hover:underline disabled:opacity-50 cursor-pointer"
           >
             <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin' : ''}`} />
             {loading ? '拉取中…' : '从接口拉取'}
@@ -192,18 +192,18 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
           <button
             type="button"
             onClick={() => setManual((v) => !v)}
-            className="text-[10px] text-fg-subtle hover:text-fg cursor-pointer"
+            className="text-[11px] text-fg-subtle hover:text-fg cursor-pointer"
           >
             {useManual ? '改回下拉选择' : '手动填写模型名'}
           </button>
           {options.length > 0 && (
-            <span className="text-[10px] text-fg-subtle">共 {options.length} 个可选</span>
+            <span className="text-[11px] text-fg-subtle">共 {options.length} 个可选</span>
           )}
         </div>
       </Field>
 
       {vendor?.notes?.[kind] && (
-        <p className="text-[10px] leading-relaxed text-fg-subtle">{vendor.notes[kind]}</p>
+        <p className="text-[11px] leading-relaxed text-fg-subtle">{vendor.notes[kind]}</p>
       )}
 
       {vendor && catalog.length > 0 && model && !modelInList && (
@@ -221,7 +221,7 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
       )}
 
       {message && (
-        <p className={`text-[10px] leading-relaxed ${failed ? 'text-warn-fg' : 'text-success-fg'}`}>
+        <p className={`text-[11px] leading-relaxed ${failed ? 'text-warn-fg' : 'text-success-fg'}`}>
           {message}
         </p>
       )}

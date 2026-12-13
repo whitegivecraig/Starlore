@@ -434,6 +434,15 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
             />
           </Field>
 
+          {/* 作者备注只是从酒馆卡原样带过来的说明，不参与提示词；有内容就只读展示，避免导入了却看不到 */}
+          {editing.creatorNotes?.trim() ? (
+            <Field label="作者备注（来自原卡，只读）" hint="SillyTavern 卡的 creator_notes，仅展示，不进提示词">
+              <p className="max-h-32 overflow-y-auto whitespace-pre-wrap rounded-lg border border-line bg-inset/60 px-3 py-2 text-[11px] leading-relaxed text-fg-muted">
+                {editing.creatorNotes.trim()}
+              </p>
+            </Field>
+          ) : null}
+
           <Field
             label="专属背景音乐 URL（可选）"
             hint="顶栏开启背景氛围音时优先播放此音频；留空则使用内置轻柔环境音。"
@@ -489,7 +498,9 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
                 hint={
                   editing.stageModel?.local
                     ? '已导入本地模型，舞台优先使用本地资产；此处 URL 仅作备用'
-                    : '支持自托管 HTTPS 或本地 CORS 服务地址'
+                    : stageAssetAvailable
+                      ? '支持自托管 HTTPS 或本地 CORS 服务地址'
+                      : '网页版只渲染情绪差分立绘：3D / Live2D 舞台需要桌面客户端。地址会随存档保存，换到客户端即生效'
                 }
               >
                 <Input
@@ -571,7 +582,7 @@ export const CharacterEditorForm: React.FC<CharacterEditorFormProps> = ({
                       <button
                         type="button"
                         onClick={handleRemoveStageLocal}
-                        className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 text-[10px] text-fg-muted hover:text-danger-fg cursor-pointer"
+                        className="inline-flex items-center gap-0.5 rounded-md border border-line px-1.5 py-0.5 text-[11px] text-fg-muted hover:text-danger-fg cursor-pointer"
                       >
                         <Trash2 className="h-3 w-3" />
                         移除

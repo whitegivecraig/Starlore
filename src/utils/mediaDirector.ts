@@ -1,6 +1,6 @@
 import type { ApiConfig, Character, VoiceProfile, Worldbook } from '../types/index.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
-import { requestTaskChatCompletion } from './sidecarClient.ts';
+import { requestTaskChatCompletion, resolveSidecarApiConfig } from './sidecarClient.ts';
 import { buildImagePrompt, sceneTextForImage } from './mediaClient.ts';
 
 /**
@@ -26,9 +26,14 @@ export function characterSignature(c: Character): string {
   return (hash >>> 0).toString(36);
 }
 
-/** 没有 Key 又不是本地服务时，别发注定 401 的请求，直接用规则兜底 */
+function hasDirectorCredentials(cfg: ApiConfig): boolean {
+  return !!(cfg.apiKey.trim() || isLocalBaseUrl(cfg.baseUrl)) && !!cfg.model.trim();
+}
+
+/** 没有 Key 又不是本地服务时，别发注定 401 的请求，直接用规则兜底；同时检查旁路小模型配置 */
 export function canUseDirectorModel(apiConfig: ApiConfig): boolean {
-  return !!(apiConfig.apiKey.trim() || isLocalBaseUrl(apiConfig.baseUrl)) && !!apiConfig.model.trim();
+  const { config: sidecar } = resolveSidecarApiConfig(apiConfig, 'mediaDirector');
+  return hasDirectorCredentials(sidecar) || hasDirectorCredentials(apiConfig);
 }
 
 /* ── 声音画像 ───────────────────────────────────────────── */

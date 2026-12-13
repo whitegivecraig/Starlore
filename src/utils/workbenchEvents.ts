@@ -33,7 +33,15 @@ export const TURN_END_EVENT = 'starlore:turn-end';
 /** 联机房间：host 收到 guest 指令后广播，聊天页据此把指令填进输入框（不自动发送） */
 export const ROOM_DIRECTIVE_EVENT = 'starlore:room-directive';
 
+/**
+ * 聊天记录检索请求：存档面板里点击「消息正文命中」的会话时广播查询词，
+ * ChatView 接住后打开当前存档的查找栏并预填该词（存档面板本身不持有查找状态）。
+ */
+export const CHAT_FIND_REQUEST_EVENT = 'starlore:chat-find-request';
+
 export interface RoomDirectiveDetail {
   text: string;
   authorName?: string;
+  /** 角色名：merge 汇总时按 [角色名] 行动内容 格式化 */
+  characterName?: string;
 }

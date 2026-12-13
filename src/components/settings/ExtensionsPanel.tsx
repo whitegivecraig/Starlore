@@ -229,7 +229,7 @@ export const ExtensionsPanel: React.FC = () => {
             <Wand2 className="h-3.5 w-3.5 text-accent" />
             AI 一键生成专属扩展面板
           </div>
-          <span className="text-[10px] text-fg-subtle">
+          <span className="text-[11px] text-fg-subtle">
             自动读取当前角色、世界观与 MVU 变量（优先走 Sidecar 旁路模型）
           </span>
         </div>
@@ -240,7 +240,7 @@ export const ExtensionsPanel: React.FC = () => {
               key={preset}
               type="button"
               onClick={() => setAiRequirement(preset)}
-              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[10px] text-fg-muted hover:bg-hover cursor-pointer"
+              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[11px] text-fg-muted hover:bg-hover cursor-pointer"
             >
               {preset.split('：')[0]}
             </button>
@@ -288,7 +288,7 @@ export const ExtensionsPanel: React.FC = () => {
             </div>
 
             <div className="rounded-lg border border-line/80 bg-inset/40 p-2">
-              <div className="mb-1 text-[10px] text-fg-subtle">沙盒实时预览</div>
+              <div className="mb-1 text-[11px] text-fg-subtle">沙盒实时预览</div>
               <SandboxFrame
                 html={aiDraft.html}
                 title={aiDraft.name}
@@ -375,7 +375,7 @@ export const ExtensionsPanel: React.FC = () => {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5">
-                <span className="text-[10px] text-fg-subtle">权限（点击切换）：</span>
+                <span className="text-[11px] text-fg-subtle">权限（点击切换）：</span>
                 {ALL_EXTENSION_PERMISSIONS.map((perm) => {
                   const granted = ext.permissions.includes(perm);
                   const meta = PERMISSION_LABELS[perm];
@@ -385,7 +385,7 @@ export const ExtensionsPanel: React.FC = () => {
                       type="button"
                       onClick={() => togglePermission(ext, perm)}
                       title={`${meta.label}：${meta.desc}（点击${granted ? '收回' : '授予'}）`}
-                      className={`rounded-full border px-2 py-0.5 text-[10px] transition-colors cursor-pointer ${
+                      className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
                         granted
                           ? perm === 'directive:send' || perm === 'vars:write'
                             ? 'border-warn-line bg-warn-soft text-warn-fg font-medium'
@@ -401,7 +401,7 @@ export const ExtensionsPanel: React.FC = () => {
 
               {previewId === ext.id && (
                 <div className="rounded-lg border border-line bg-inset/40 p-2">
-                  <div className="mb-1 text-[10px] text-fg-subtle">
+                  <div className="mb-1 text-[11px] text-fg-subtle">
                     沙盒实时预览（旁白指令在「本场档案」中可触发真实发送）
                   </div>
                   <SandboxFrame

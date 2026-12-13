@@ -87,7 +87,7 @@ const Popover: React.FC<{
         aria-label={title}
         className="absolute bottom-full left-0 z-30 mb-2 max-h-72 w-56 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
       >
-        <div className="px-2 py-1 text-[10px] text-fg-subtle">{title}</div>
+        <div className="px-2 py-1 text-[11px] text-fg-subtle">{title}</div>
         {children}
       </div>
     </>
@@ -122,7 +122,7 @@ const MenuItem: React.FC<{
     {active ? (
       <Check className="ml-auto h-3.5 w-3.5 shrink-0" />
     ) : note ? (
-      <span className="ml-auto shrink-0 text-[10px] text-fg-subtle">{note}</span>
+      <span className="ml-auto shrink-0 text-[11px] text-fg-subtle">{note}</span>
     ) : null}
   </button>
 );
@@ -217,25 +217,25 @@ export const Composer: React.FC<ComposerProps> = ({
     <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 py-2.5 sm:px-3">
       <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
       {directiveMode && (
-        <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-success-fg">
+        <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），
           不是角色的台词；发送后自动切回普通发言。
         </p>
       )}
       {privateMode && !directiveMode && (
-        <p className="px-1 pb-1.5 text-[10px] leading-relaxed text-cast-fg">
+        <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-cast-fg">
           私密发言：这条消息只写入当前在场角色的知情范围，其他角色不会在上下文里看到。
         </p>
       )}
       {voiceInput.recording && (
-        <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[10px] leading-relaxed text-danger-fg">
+        <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[11px] leading-relaxed text-danger-fg">
           <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-danger" />
           正在录音 {Math.floor(voiceInput.seconds / 60)}:
           {String(voiceInput.seconds % 60).padStart(2, '0')} · 再点一次麦克风结束并转写成文字
         </p>
       )}
       {voiceInput.transcribing && (
-        <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[10px] text-info-fg">
+        <p className="flex items-center gap-1.5 px-1 pb-1.5 text-[11px] text-info-fg">
           <Loader2 className="h-3 w-3 animate-spin" />
           正在把录音转成文字…
         </p>
@@ -515,7 +515,7 @@ export const Composer: React.FC<ComposerProps> = ({
           <div className="ml-auto flex shrink-0 items-center gap-1.5">
             {value.length > 1500 && (
               <span
-                className="hidden text-[10px] tabular-nums text-fg-subtle sm:inline"
+                className="hidden text-[11px] tabular-nums text-fg-subtle sm:inline"
                 title={`当前输入 ${value.length} 字`}
               >
                 {value.length.toLocaleString()} 字

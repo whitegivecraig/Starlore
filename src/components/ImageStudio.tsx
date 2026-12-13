@@ -189,7 +189,7 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
       closeLabel="关闭生图"
       footer={
         <>
-          <span className="text-[10px] text-fg-subtle">
+          <span className="text-[11px] text-fg-subtle">
             {onSubmit
               ? '提交后可以继续聊天，生成完会在右下角提醒'
               : '选「小图」更省空间；竖构图适合人物立绘'}
@@ -300,7 +300,7 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
           </Button>
         </div>
 
-        <div className="break-all text-[10px] leading-relaxed text-fg-subtle">
+        <div className="break-all text-[11px] leading-relaxed text-fg-subtle">
           模型：{mediaConfig.image.model || '未配置'} · 接口：
           {(mediaConfig.image.baseUrl || apiConfig.baseUrl || '未填').replace(/^https?:\/\//, '')}
           {!mediaConfig.image.baseUrl.trim() && !mediaConfig.image.apiKey.trim()
@@ -326,7 +326,7 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
               >
                 再来一张
               </Button>
-              <span className="text-[10px] text-fg-subtle">
+              <span className="text-[11px] text-fg-subtle">
                 已压缩到最长边 {mediaConfig.image.maxEdge || 768}px，控制本地存储占用
               </span>
             </div>

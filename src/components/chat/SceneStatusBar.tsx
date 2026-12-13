@@ -335,7 +335,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
                   aria-label="更多场景状态"
                   className="absolute right-0 top-full z-30 mt-1 max-h-[60vh] w-56 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
                 >
-                  <div className="px-2 py-1 text-[10px] text-fg-subtle">场景状态</div>
+                  <div className="px-2 py-1 text-[11px] text-fg-subtle">场景状态</div>
                   {menuItems.map((item) => (
                     <button
                       key={item.key}

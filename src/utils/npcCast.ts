@@ -229,30 +229,23 @@ export function stripNpcMarkers(text: string, isFinal = false): string {
     .replace(EMPTY_MARKER, '')
     .replace(EMPTY_PLACE_MARKER, '');
 
-  // 流式输出时标记可能只到一半，先把它藏起来，避免正文里闪出「【新登场：艾」
-  const tailStart = Math.max(0, out.length - 200);
-  const tail = out.slice(tailStart);
-  for (const token of OPEN_TOKENS) {
-    const idx = tail.lastIndexOf(token);
-    if (idx === -1) continue;
-    const after = tail.slice(idx);
-    if (!/[】\]]/.test(after)) {
-      out = out.slice(0, tailStart + idx);
-      break;
-    }
-  }
+  // 流式输出时标记可能只到一半，先把它藏起来，避免正文里闪出「【新登场：艾」；
+  // 终稿也走同一条清理（被长度上限截断时同样会留下半截标记）。
+  out = cutPendingMarkerTail(out);
 
   return out.replace(/\n{3,}/g, '\n\n').replace(/[ \t]+$/gm, '').trimEnd();
 }
 
-/** 正文里是否还有未闭合的登记标记（生成过程中用来判断要不要延迟落库） */
-export function hasPendingNpcMarker(text: string): boolean {
+/** 正文里是否还有未闭合的登记标记（流式输出 / 被长度上限截断时用来把半截标记藏起来） */
+function cutPendingMarkerTail(text: string): string {
   const tailStart = Math.max(0, text.length - 200);
   const tail = text.slice(tailStart);
-  return OPEN_TOKENS.some((token) => {
+  for (const token of OPEN_TOKENS) {
     const idx = tail.lastIndexOf(token);
-    return idx !== -1 && !/[】\]]/.test(tail.slice(idx));
-  });
+    if (idx === -1) continue;
+    if (!/[】\]]/.test(tail.slice(idx))) return text.slice(0, tailStart + idx);
+  }
+  return text;
 }
 
 export function npcToCharacter(

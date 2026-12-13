@@ -100,7 +100,7 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
           <GitBranch className="h-3.5 w-3.5 text-accent" />
           旁路小模型分流（Sidecar Model）
           {sidecar.enabled && (
-            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[10px] text-accent">
+            <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[11px] text-accent">
               已启用
             </span>
           )}
@@ -160,7 +160,7 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
                 <button
                   type="button"
                   onClick={() => void handleFetchSidecarModels()}
-                  className="text-[11px] text-accent hover:underline cursor-pointer"
+                  className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
                 >
                   拉取列表
                 </button>
@@ -209,7 +209,7 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
                     />
                     <span>
                       <span className="block font-medium text-fg">{meta.label}</span>
-                      <span className="block text-[10px] text-fg-subtle">{meta.desc}</span>
+                      <span className="block text-[11px] text-fg-subtle">{meta.desc}</span>
                     </span>
                   </label>
                 );

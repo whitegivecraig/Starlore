@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { splitContentSegments, tokenizeInline } from '../utils/messageParser.ts';
+import { splitHighlightParts } from '../utils/chatSearch.ts';
 import { InlineErrorBoundary } from './ErrorBoundary.tsx';
 import { SandboxFrame } from './SandboxFrame.tsx';
 import { cn } from './ui/cn.ts';
@@ -14,6 +15,13 @@ interface MessageContentProps {
   tone?: 'surface' | 'accent';
   /** 是否正在流式生成中：用于折叠尚未闭合的 HTML 状态卡源码 */
   streaming?: boolean;
+  /**
+   * 当前存档内检索：命中的关键词。留空表示不高亮。
+   * 只做展示层标记，不改任何存档原文。
+   */
+  highlightQuery?: string;
+  /** 本条消息是否是「当前跳转目标」：命中标记用更重的颜色区分 */
+  highlightActive?: boolean;
 }
 
 /**
@@ -26,7 +34,7 @@ const LONG_MESSAGE_THRESHOLD = 12_000;
 const LONG_MESSAGE_PREVIEW = 6_000;
 
 export const MessageContent: React.FC<MessageContentProps> = React.memo(
-  ({ content, tone = 'surface', streaming = false }) => {
+  ({ content, tone = 'surface', streaming = false, highlightQuery = '', highlightActive = false }) => {
     const [expanded, setExpanded] = useState(false);
     const isLong = !streaming && content.length > LONG_MESSAGE_THRESHOLD;
     const visibleContent = useMemo(() => {
@@ -50,43 +58,63 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
         ? 'rounded bg-inset px-1.5 py-0.5 font-mono text-[13px] text-fg'
         : 'rounded bg-black/20 px-1.5 py-0.5 font-mono text-[13px]';
 
+    const renderMarks = (value: string, keyPrefix: string) =>
+      splitHighlightParts(value, highlightQuery).map((part, i) =>
+        part.hit ? (
+          <mark
+            key={`${keyPrefix}-hit-${i}`}
+            data-chat-match="true"
+            className={cn(
+              'rounded-[3px] px-px text-inherit',
+              highlightActive ? 'bg-warn/60' : 'bg-warn-soft/80'
+            )}
+          >
+            {part.text}
+          </mark>
+        ) : (
+          <React.Fragment key={`${keyPrefix}-plain-${i}`}>{part.text}</React.Fragment>
+        )
+      );
+
     const renderInline = (line: string, lineIdx: number) => {
       const tokens = tokenizeInline(line);
       return tokens.map((token, idx) => {
         const key = `${lineIdx}-${idx}`;
+        // 检索命中：把词元文本切成普通/命中片段，命中部分包一层 <mark>
+        const body = renderMarks(token.value, key);
         switch (token.kind) {
           case 'code':
             return (
               <code key={key} className={codeClass}>
-                {token.value}
+                {body}
               </code>
             );
           case 'bold-italic':
             return (
               <strong key={key} className={cn('font-semibold', actionClass)}>
-                {token.value}
+                {body}
               </strong>
             );
           case 'bold':
             return (
               <strong key={key} className="font-semibold">
-                {token.value}
+                {body}
               </strong>
             );
           case 'action':
             return (
               <span key={key} className={actionClass}>
-                {token.value}
+                {body}
               </span>
             );
           case 'speech':
             return (
               <span key={key} className={speechClass}>
-                {token.value}
+                {body}
               </span>
             );
           default:
-            return <span key={key}>{token.value}</span>;
+            return <span key={key}>{body}</span>;
         }
       });
     };
@@ -189,7 +217,7 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
                 key={`code-${segIdx}`}
                 className="overflow-x-auto rounded-xl border border-line bg-inset p-3 font-mono text-xs leading-relaxed text-fg"
               >
-                <code>{seg.value}</code>
+                <code>{renderMarks(seg.value, `code-${segIdx}`)}</code>
               </pre>
             );
           }

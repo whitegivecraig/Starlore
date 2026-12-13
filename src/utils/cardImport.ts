@@ -231,7 +231,9 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
           role: roleMap[rawRole] ?? 'system',
         }
       : {}),
-    ...(keys.length === 0 && entry.constant !== true ? { alwaysActive: false } : {}),
+    ...(keys.length === 0 && entry.constant !== true && entry.alwaysActive !== true
+      ? { alwaysActive: false }
+      : {}),
   };
 }
 

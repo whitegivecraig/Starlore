@@ -63,6 +63,7 @@ export async function generateImage(opts: {
   if (vendor?.id !== 'zhipu') payload.response_format = 'b64_json';
 
   let res: Response | null = null;
+  let lastErrorDetail = '';
   for (let attempt = 0; attempt < 3; attempt += 1) {
     res = await fetch(`${baseUrl}/images/generations`, {
       method: 'POST',
@@ -73,6 +74,7 @@ export async function generateImage(opts: {
     if (res.ok) break;
 
     const detail = await readErrorDetail(res);
+    lastErrorDetail = detail;
     if (res.status === 400 && /response_format/i.test(detail) && 'response_format' in payload) {
       delete payload.response_format;
       continue;
@@ -85,7 +87,11 @@ export async function generateImage(opts: {
   }
 
   if (!res || !res.ok) {
-    throw new Error('生图请求失败：接口没有返回结果');
+    throw new Error(
+      lastErrorDetail
+        ? `生图请求失败 (${res?.status ?? 400})：${lastErrorDetail}`
+        : '生图请求失败：接口没有返回结果'
+    );
   }
 
   const data = await res.json();

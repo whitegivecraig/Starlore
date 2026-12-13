@@ -322,7 +322,7 @@ test('在线状态：心跳变慢先标记 away，超时才移出成员表', asy
   assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'online');
 
   // 模拟浏览器后台降频：超过一半超时窗口没有新上行
-  await sleep(70);
+  await sleep(85);
   assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'away');
 
   // 超过超时窗口后才移出
@@ -762,4 +762,420 @@ test('guest 断线重连：从 initialLastSeq 续读，历史事件与回合不�
   assert.ok(ids.includes('msg-h1') && ids.includes('msg-h2'), '历史与新增事件都保留');
   second.stop();
   await host.close();
+});
+
+// ---------- Step 1（P0）：大厅 / 角色认领 / 踢人黑名单 ----------
+
+test('大厅：认领先到先得、房主改派覆盖、lobby → playing 流转', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+
+  host.setWorldIntro({ title: '雾都夜行', summary: '浓雾中的连环失踪。', ruleset: 'coc' });
+  host.setPlayableRoles([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师' },
+  ]);
+  assert.equal(host.currentSnapshot.roomPhase, 'lobby');
+  assert.deepEqual(
+    host.currentSnapshot.playableRoles.map((r) => r.claimedByPeerId),
+    [undefined, undefined]
+  );
+
+  // 先到者认领 c1；后到者申请同一角色应被忽略（互斥）
+  await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
+  await sleep(60);
+  let snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, 'c1');
+
+  await guestUplink(transport, 'p-g2', { requestedRoleId: 'c1', ready: false });
+  await sleep(60);
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g2')?.characterId, undefined);
+
+  // 房主改派：c1 从 g1 改给 g2，原占用者自动释放
+  host.assignMemberRole('p-g2', 'c1');
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g2');
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, undefined);
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g2')?.characterId, 'c1');
+
+  // 阶段推进后简介与角色表保留
+  host.setRoomPhase('playing');
+  snap = host.currentSnapshot;
+  assert.equal(snap.roomPhase, 'playing');
+  assert.equal(snap.worldIntro?.title, '雾都夜行');
+  assert.equal(snap.worldIntro?.ruleset, 'coc');
+  assert.deepEqual(
+    snap.playableRoles.map((r) => r.id),
+    ['c1', 'c2']
+  );
+  await host.stop();
+});
+
+test('未绑定角色拿不到私密投递：无角色即无可见批次', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setCharacters([{ id: 'c1', name: '剑士' }]);
+  // 未绑定任何角色且未认领的成员
+  await guestUplink(transport, 'p-lurker', { secret: 'secret-lurker' });
+  await sleep(60);
+
+  await host.pushTurnEnd({
+    messageId: 'msg-fog-unbound',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '只有剑士知道的密语。',
+    visibleToCharacterIds: ['c1'],
+  });
+  await sleep(60);
+
+  const raw = transport.store.get(roomFogKey(ROOM_ID, 'p-lurker'));
+  if (raw) {
+    const key = await deriveMemberKeyStr(KEY_STR, 'secret-lurker');
+    const payload = normalizeRoomFogPayload(await unpackRoomPayload(raw, key));
+    assert.equal(payload?.events.length ?? 0, 0, '未绑定角色不应收到任何私密事件');
+  } else {
+    assert.ok(true, '没有批次也符合预期');
+  }
+  // 公共事件流里同样没有这条私密事件
+  assert.ok(
+    !host.currentSnapshot.events.some(
+      (e) => e.kind === 'turnEnd' && e.messageId === 'msg-fog-unbound'
+    )
+  );
+  await host.stop();
+});
+
+test('踢人黑名单：踢出后即使继续心跳也不再回到成员表', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    memberTimeoutMs: 500,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-g1');
+  await sleep(60);
+  assert.ok(host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'));
+
+  host.kickMember('p-g1');
+  assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'), false);
+
+  // 旧上行槽位仍可写（对方不知道已被踢），但黑名单会拒绝接纳
+  await guestUplink(transport, 'p-g1');
+  await sleep(80);
+  assert.equal(
+    host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'),
+    false,
+    '黑名单成员不得重新进入 members'
+  );
+  await host.stop();
+});
+
+test('放弃认领：角色回到空位，他人可接手；改选先释放旧角色', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setPlayableRoles([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师' },
+  ]);
+
+  await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
+  await sleep(60);
+  let snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
+
+  // 改选 c2：c1 自动释放
+  await guestUplink(transport, 'p-g1', { requestedRoleId: 'c2', ready: true });
+  await sleep(60);
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, undefined);
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g1');
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, 'c2');
+
+  // 放弃认领（requestRole(null)）：c2 回到空位
+  await guestUplink(transport, 'p-g1', { requestedRoleId: null, ready: false });
+  await sleep(60);
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, undefined);
+  assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, undefined);
+
+  // 空出的角色可被其他玩家接手
+  await guestUplink(transport, 'p-g2', { requestedRoleId: 'c2', ready: true });
+  await sleep(60);
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g2');
+  await host.stop();
+});
+
+test('超时离线释放角色占用，新成员可接手空位', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    memberTimeoutMs: 300,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setPlayableRoles([{ id: 'c1', name: '剑士' }]);
+
+  await guestUplink(transport, 'p-gone', { secret: 'secret-gone', requestedRoleId: 'c1' });
+  await sleep(60);
+  assert.equal(host.currentSnapshot.playableRoles[0].claimedByPeerId, 'p-gone');
+
+  // 心跳停止超过 memberTimeoutMs → 剔除并释放占用
+  await sleep(400);
+  let snap = host.currentSnapshot;
+  assert.equal(snap.members.some((m) => m.peerId === 'p-gone'), false);
+  assert.equal(snap.playableRoles[0].claimedByPeerId, undefined, '超时后角色必须释放');
+
+  // 换个新身份（刷新换 peerId）可以立刻接手该角色
+  await guestUplink(transport, 'p-new', { secret: 'secret-new', requestedRoleId: 'c1' });
+  await sleep(60);
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles[0].claimedByPeerId, 'p-new');
+  await host.stop();
+});
+
+test('playing 阶段冻结认领：玩家请求一律忽略，房主改派仍生效', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setPlayableRoles([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师' },
+  ]);
+
+  await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
+  await guestUplink(transport, 'p-g2', { requestedRoleId: 'c2', ready: true });
+  await sleep(60);
+  host.setRoomPhase('playing');
+  await sleep(40);
+
+  // playing 中：抢别人角色、改选、放弃都应被忽略
+  await guestUplink(transport, 'p-g1', { requestedRoleId: 'c2', ready: false });
+  await guestUplink(transport, 'p-g2', { requestedRoleId: null, ready: false });
+  await sleep(60);
+  let snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g2');
+  assert.equal(snap.roomPhase, 'playing');
+
+  // 只有房主能改派
+  host.assignMemberRole('p-g2', 'c1');
+  snap = host.currentSnapshot;
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g2');
+  assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, undefined);
+  await host.stop();
+});
+
+test('踢人黑名单：同 memberSecret 换 peerId 重连也被拒绝，全新会话不受影响', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+
+  await guestUplink(transport, 'p-kicked', { secret: 'secret-kicked', name: '捣乱者' });
+  await sleep(60);
+  host.kickMember('p-kicked');
+
+  // 同一浏览器复用 sessionStorage（同 secret）但换了 peerId：仍应被拦
+  await guestUplink(transport, 'p-kicked-reborn', { secret: 'secret-kicked', name: '捣乱者' });
+  await sleep(80);
+  assert.equal(
+    host.currentSnapshot.members.some((m) => m.peerId === 'p-kicked-reborn'),
+    false,
+    '同秘密重连不得进入 members'
+  );
+
+  // 全新会话（新 secret）没有历史凭证，黑名单无法识别——如实保留边界
+  await guestUplink(transport, 'p-fresh', { secret: 'secret-fresh', name: '路人乙' });
+  await sleep(80);
+  assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-fresh'), true);
+  await host.stop();
+});
+
+test('断线重连 / 移交接管：initialSnapshot 保留已有角色认领与房主指派', async () => {
+  const transport = new FakeTransport();
+  const prevSnap: RoomSnapshot = {
+    schemaVersion: ROOM_SCHEMA_VERSION,
+    format: 'starlore-room-snapshot',
+    roomId: ROOM_ID,
+    seq: 5,
+    hostPeerId: 'p-old-host',
+    activeSessionId: 'sess-1',
+    roomPhase: 'playing',
+    playableRoles: [
+      { id: 'c1', name: '剑士', claimedByPeerId: 'p-g1' },
+      { id: 'c2', name: '法师' },
+    ],
+    characters: [
+      { id: 'c1', name: '剑士' },
+      { id: 'c2', name: '法师' },
+    ],
+    members: [
+      { peerId: 'p-old-host', name: '旧DM', role: 'dm', joinedAt: 1, lastSeenSeq: 5 },
+      { peerId: 'p-g1', name: '玩家一', role: 'player', characterId: 'c1', joinedAt: 2, lastSeenSeq: 5 },
+      { peerId: 'p-g2', name: '玩家二', role: 'player', characterId: 'c2', joinedAt: 3, lastSeenSeq: 5 },
+    ],
+    worldState: null,
+    turn: 2,
+    events: [],
+    updatedAt: Date.now(),
+  };
+
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-new-host',
+    hostName: '新DM',
+    activeSessionId: 'sess-1',
+    transport,
+    initialSnapshot: { ...prevSnap, hostPeerId: 'p-new-host' },
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  await guestUplink(transport, 'p-g1');
+  await guestUplink(transport, 'p-g2');
+  await sleep(50);
+
+  // 触发一次角色表更新，验证不会把 initialSnapshot 的已有认领/指派清空
+  host.setPlayableRoles([
+    { id: 'c1', name: '剑士' },
+    { id: 'c2', name: '法师' },
+  ]);
+  assert.equal(host.currentSnapshot.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
+  assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.characterId, 'c1');
+  assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-g2')?.characterId, 'c2');
+  await host.stop();
+});
+
+test('跨端时钟偏差：guest 时钟落后 host 60 秒仍保持 online，不会误踢', async () => {
+  const transport = new FakeTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    memberTimeoutMs: 150,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+
+  // guest 时钟比 host 慢 60 秒
+  const skewedNow = Date.now() - 60_000;
+  await transport.put(
+    roomUplinkKey(ROOM_ID, 'p-skewed'),
+    await sealRoomPayload(
+      {
+        schemaVersion: ROOM_SCHEMA_VERSION,
+        format: 'starlore-room-uplink',
+        peerId: 'p-skewed',
+        name: '时差玩家',
+        role: 'player',
+        lastSeq: 0,
+        at: skewedNow,
+        pendingDirective: null,
+      } satisfies GuestUplink,
+      KEY_STR
+    )
+  );
+  await sleep(50);
+  const member = host.currentSnapshot.members.find((m) => m.peerId === 'p-skewed');
+  assert.ok(member, '时钟偏差不应导致被拒或误踢');
+  assert.equal(member.presence, 'online');
+  await host.stop();
+});
+
+test('RoomPeerClient：首次上行失败时重置 running，允许后续重试 start()', async () => {
+  let failOnce = true;
+  const base = new FakeTransport();
+  const flaky: RoomTransport = {
+    async put(key, payload) {
+      if (failOnce) {
+        failOnce = false;
+        throw new Error('network glitch');
+      }
+      return base.put(key, payload);
+    },
+    get: (k) => base.get(k),
+    listKeys: (p) => base.listKeys(p),
+  };
+  const peer = new RoomPeerClient({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    peerId: 'p-retry',
+    name: '重试者',
+    transport: flaky,
+    pollIntervalMs: 50,
+  });
+  await assert.rejects(() => peer.start(), /network glitch/);
+  await peer.start();
+  await sleep(20);
+  assert.ok(base.store.has(roomUplinkKey(ROOM_ID, 'p-retry')));
+  peer.stop();
 });

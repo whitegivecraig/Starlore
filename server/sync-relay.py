@@ -41,6 +41,7 @@ DATA_DIR = os.environ.get('SYNC_DATA_DIR', '/var/lib/starlore-sync')
 HOST = os.environ.get('SYNC_HOST', '127.0.0.1')
 PORT = int(os.environ.get('SYNC_PORT', '8099'))
 TTL = int(os.environ.get('SYNC_TTL', str(7 * 24 * 3600)))
+ROOM_TTL = int(os.environ.get('SYNC_ROOM_TTL', str(12 * 3600)))
 MAX_PAYLOAD = int(os.environ.get('SYNC_MAX', str(12 * 1024 * 1024)))
 PREFIX = os.environ.get('SYNC_PREFIX', '/sync-relay').rstrip('/')
 PROXY_AUTH_TOKEN = os.environ.get('PROXY_AUTH_TOKEN', '').strip()
@@ -101,9 +102,17 @@ def ensure_data_dir():
         os.makedirs(DATA_DIR)
 
 
-def expire_at_path(path):
+def ttl_for_key(key):
+    return ROOM_TTL if key and key.startswith('R') else TTL
+
+
+def expire_at_path(path, key=None):
     try:
-        return os.path.getmtime(path) + TTL
+        if key is None:
+            name = os.path.basename(path)
+            if name.endswith('.json'):
+                key = urllib.parse.unquote(name[:-len('.json')])
+        return os.path.getmtime(path) + ttl_for_key(key)
     except OSError:
         return 0
 
@@ -285,7 +294,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_json({'ids': ids})
             return
         if not path.startswith('/sync/'):
-            self.send_json({'ok': True, 'service': 'starlore-sync-relay', 'ttl': TTL})
+            self.send_json({'ok': True, 'service': 'starlore-sync-relay', 'ttl': TTL, 'roomTtl': ROOM_TTL})
             return
 
         sync_id = urllib.parse.unquote(path[len('/sync/'):]).strip()
@@ -355,17 +364,23 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.send_json({'error': 'Payload too large'}, 413)
             return
 
-        tmp_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.tmp')
+        tmp_path = os.path.join(
+            DATA_DIR,
+            '%s.%d.%d.tmp' % (storage_name(sync_id), threading.get_ident(), random.randint(0, 999999))
+        )
         file_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.json')
         try:
             with open(tmp_path, 'w', encoding='utf-8') as handle:
                 handle.write(payload)
-            os.rename(tmp_path, file_path)
+            os.replace(tmp_path, file_path)
         except OSError as exc:
             self.send_json({'error': 'Store failed: %s' % exc}, 500)
             return
 
-        self.send_json({'id': sync_id, 'expiresAt': int((time.time() + TTL) * 1000)}, 200)
+        if random.random() < 0.02:
+            threading.Thread(target=cleanup_once).start()
+
+        self.send_json({'id': sync_id, 'expiresAt': int((time.time() + ROOM_TTL) * 1000)}, 200)
 
     def do_POST(self):
         path = strip_prefix(self.path.split('?', 1)[0].rstrip('/')) or '/'
@@ -407,12 +422,15 @@ class SyncHandler(BaseHTTPRequestHandler):
             return
 
         sync_id = ''.join(random.choice(ID_ALPHABET) for _ in range(8))
-        tmp_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.tmp')
+        tmp_path = os.path.join(
+            DATA_DIR,
+            '%s.%d.%d.tmp' % (storage_name(sync_id), threading.get_ident(), random.randint(0, 999999))
+        )
         file_path = os.path.join(DATA_DIR, storage_name(sync_id) + '.json')
         try:
             with open(tmp_path, 'w', encoding='utf-8') as handle:
                 handle.write(payload)
-            os.rename(tmp_path, file_path)
+            os.replace(tmp_path, file_path)
         except OSError as exc:
             self.send_json({'error': 'Store failed: %s' % exc}, 500)
             return

@@ -20,7 +20,7 @@ export const MessageImageCard: React.FC<{
       loading="lazy"
       className="max-h-[380px] w-full object-cover transition-transform duration-300 group-hover/img:scale-[1.02]"
     />
-    <span className="absolute bottom-1.5 right-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[10px] text-white/85 opacity-0 backdrop-blur transition-opacity group-hover/img:opacity-100">
+    <span className="absolute bottom-1.5 right-1.5 rounded-md bg-black/55 px-1.5 py-0.5 text-[11px] text-white/85 opacity-0 backdrop-blur transition-opacity group-hover/img:opacity-100">
       查看大图
     </span>
   </button>

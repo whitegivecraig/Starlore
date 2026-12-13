@@ -2,6 +2,7 @@ import type { ApiConfig, ChatMessage, ChatSession, Character, OpenAIMessage } fr
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 import { stripNpcMarkers } from './npcCast.ts';
 import { stripSpeakerMarker } from './speakerMarker.ts';
+import { sentenceSimilarity } from './sessionMemory.ts';
 
 /**
  * 角色卡「连续性微调」
@@ -54,8 +55,10 @@ const SYSTEM_PROMPT = `你是角色卡维护师。你拿到的是一张已经存
 【必须遵守】
 - 不推翻原设：角色的姓名、身份、核心性格、人物关系、世界观都用原卡为准，只允许补充细节和更新当下处境。
 - 只根据新剧情里真实发生的事修改；没有依据的字段原样照抄，绝不为求"丰富"而编造。
-- 用户手写的内容优先保留。原卡里已经写明的习惯、执念、缺点、口癖，若新剧情没有否定，必须留下。
-- 不要把剧情摘要写成流水账，不要写"后来""之后"这类旁白；场景字段写的是"此刻的状态与未解决的张力"。
+- 用户手写的设定必须逐条保留（含剧情里还没出现过的暗线、伏笔、隐藏设定、秘密、背景、禁忌），只要新剧情没有明确推翻，哪怕至今没提到、暗线还没出来，也绝对不能因为"暗线还没出来""剧情没出现"或字数限制而删减、弱化、改写或概括；宁可原样保留整段原设。
+- 性格/口吻/关系是「稳定特征」，不是剧情记录：不要把某次具体经过（去了哪、做了什么、刚才/曾经发生了某事、一次行动的步骤）写进去，更不要把某类行动写成角色的固定套路（例如"每次下洞前都要先……"），否则角色会在后续对话里机械重复。具体事件由剧情摘要负责。
+- 新增内容只写「新稳定下来的特质」，每个字段新增不超过 1~2 句；已有的、重复表达同一意思的旧句可以合并成一句，但不能丢掉信息。
+- 不要写"后来""之后"这类旁白；场景字段写的是"此刻的状态与未解决的张力"，不要堆叠过往经过。
 - 全程中文。不要输出解释、不要 Markdown 代码块、不要输出未要求的字段。
 
 【各字段怎么写】
@@ -164,6 +167,87 @@ const PLACEHOLDER_ONLY_RE =
   /^(?:无|无变化|没有变化|无新变化|未提及|同上|暂无|照抄|原样照抄|略|none|n\/a|unchanged)[。！!.]*$/i;
 const REFUSAL_OR_META_RE =
   /(?:抱歉，?我无法|我无法(?:协助|生成|处理|满足)|作为\s*AI\s*助手|不能(?:生成|提供)此类内容|\bas an ai\b|\bi cannot\b|\bi['’]?m sorry\b)/i;
+/** 模型以“暗线/伏笔还没出来”为由改写或删除用户原设时的元话语 */
+const UNREVEALED_REASON_RE =
+  /(?:暗线|伏笔|秘密|隐藏设定|原设|该设定)(?:尚|还|暂)?(?:未|没有)(?:出来|出现|展开|发生|触发|显现|提及)|(?:剧情|对话)中?(?:尚|还|暂)?(?:未|没有)(?:出现|展开|发生|提及|触发)/;
+/** 写入性格/口吻时的一过性剧情事件特征（避免模型把发生过的事写成性格而反复重演） */
+const EPISODIC_ACTION_RE =
+  /^(?:刚才|刚刚|随后|接着|之后|后来|不久前|昨天|昨夜|今夜|今早|今晚|这回|此前|起初|最初|那(?:几天|五天|几夜|天|次|回)|在.{1,16}(?:中|里|时|后)|曾(?:经)?(?:去|前往|来到|帮|替|与|和)|被.{1,12}(?:抱|关|锁|剥|开价|带走|打伤))|(?:已经|刚刚|刚才|随后|这回|昨夜|今夜).{1,24}(?:了|过)$|(?:前往|去过|来到).{1,12}(?:拿|取|找|救|调查|寻找)|(?:帮|替).{1,10}(?:包扎|处理|拿取|送来)/;
+
+function isClauseInBase(clause: string, base: string): boolean {
+  const norm = clauseNorm(clause);
+  if (norm.length < 4) return true;
+  const baseNorm = clauseNorm(base);
+  const baseClauses = splitClauses(base).map(clauseNorm);
+  return (
+    baseClauses.some((b) => sentenceSimilarity(norm, b) >= 0.6) ||
+    bigramCoverage(norm, baseNorm) >= 0.7
+  );
+}
+
+/**
+ * 过滤模型塞进「性格 / 口吻」的新增一次性事件句：
+ * 原卡本来就有的句子保留；模型新添的句子若明显是在记流水账/单次行动经过，直接剥离。
+ */
+export function stripEpisodicAdditions(base: string, next: string): string {
+  const clauses = splitClauses(next);
+  if (clauses.length === 0) return next;
+  const kept: string[] = [];
+  for (const clause of clauses) {
+    const inBase = base ? isClauseInBase(clause, base) : false;
+    if (!inBase && EPISODIC_ACTION_RE.test(clause)) {
+      continue;
+    }
+    kept.push(clause);
+  }
+  if (kept.length === 0) return base || next;
+  return kept.map((c) => (/[。！？；]$/.test(c) ? c : `${c}。`)).join('');
+}
+
+function clauseNorm(text: string): string {
+  return text.replace(/[\s，。；：、！？,.!?;:'"“”‘’「」『』（）()【】]+/g, '').toLowerCase();
+}
+
+function splitClauses(text: string): string[] {
+  return (text.match(/[^。！？；\n]+[。！？；]?/g) ?? []).map((s) => s.trim()).filter(Boolean);
+}
+
+function bigramCoverage(clause: string, haystack: string): number {
+  if (clause.length < 2) return 1;
+  let hit = 0;
+  const total = clause.length - 1;
+  for (let i = 0; i < total; i += 1) if (haystack.includes(clause.slice(i, i + 2))) hit += 1;
+  return hit / total;
+}
+
+/**
+ * 用户原设定保护：模型改写后丢掉的原句（语义上在新文本里找不到）原样补回末尾。
+ * 提示词只是请求，这里是兜底——剧情里还没出场的设定不会被洗掉。
+ */
+export function restoreDroppedClauses(prev: string, next: string): string {
+  const nextNorm = clauseNorm(next);
+  const nextClauses = splitClauses(next).map(clauseNorm);
+  const lost: string[] = [];
+  for (const clause of splitClauses(prev)) {
+    const norm = clauseNorm(clause);
+    if (norm.length < 4) continue;
+    if (nextClauses.some((n) => sentenceSimilarity(norm, n) >= 0.6)) continue;
+    if (bigramCoverage(norm, nextNorm) >= 0.7) continue;
+    lost.push(clause);
+  }
+  if (lost.length === 0) return next;
+  const tail = lost.map((c) => (/[。！？；]$/.test(c) ? c : `${c}。`)).join('');
+  return `${next.trim()}${/[。！？；]$/.test(next.trim()) ? '' : '。'}${tail}`;
+}
+
+/** 各字段的合理上限：超出说明模型在把剧情经过塞进设定 */
+const FIELD_CAP: Partial<Record<UpdatableField, number>> = {
+  personality: 450,
+  speakingStyle: 220,
+  scenario: 260,
+  appearance: 180,
+  relationships: 260,
+};
 
 function normalizeForDiff(text: string): string {
   return text.replace(/[\s，。；：、！？,.!?;:'"“”‘’]+/g, '').toLowerCase();
@@ -190,14 +274,42 @@ export function sanitizeCardRefinementPatch(
       skippedFields.push(key);
       continue;
     }
-    if (prevValue && normalizeForDiff(value) === normalizeForDiff(prevValue)) {
-      continue;
-    }
-    if (prevValue.length >= 40 && value.length < prevValue.length * 0.45) {
+    // 模型明确拿“暗线还没出来/尚未出现”做借口改写原设时，拒绝覆盖
+    if (prevValue && UNREVEALED_REASON_RE.test(value) && !UNREVEALED_REASON_RE.test(prevValue)) {
       skippedFields.push(key);
       continue;
     }
-    patch[key] = value;
+    if (prevValue && normalizeForDiff(value) === normalizeForDiff(prevValue)) {
+      continue;
+    }
+    // 受保护基线：优先用用户原设快照（manualBase）；未建立快照前，只要非剧情自动生成的薄卡，
+    // 即使原设长度超过 FIELD_CAP（如长暗线/背景），也必须完整保护，避免首次优化直接洗掉暗线。
+    const cap = FIELD_CAP[key];
+    const base = (
+      character.cardRefine?.manualBase?.[key] ??
+      (character.origin !== 'story' || !cap || prevValue.length <= cap ? prevValue : '')
+    ).trim();
+    const allowed = cap ? Math.max(cap, base.length + 180) : Infinity;
+    // 输出被 maxTokens 截断时，末尾字段会断在半句：宁可不改
+    if (key !== 'tagline' && !/[。！？…”」』）)*~.!?"]$/.test(value)) {
+      skippedFields.push(key);
+      continue;
+    }
+    // 防止角色卡被一路追加成流水账；已经超长的旧卡允许被压缩
+    if (value.length > allowed) {
+      skippedFields.push(key);
+      continue;
+    }
+    if (prevValue.length >= 40 && prevValue.length <= allowed && value.length < prevValue.length * 0.45) {
+      skippedFields.push(key);
+      continue;
+    }
+    let cleaned = key === 'personality' || key === 'speakingStyle' ? stripEpisodicAdditions(base, value) : value;
+    cleaned = base && key !== 'tagline' ? restoreDroppedClauses(base, cleaned) : cleaned;
+    if (prevValue && normalizeForDiff(cleaned) === normalizeForDiff(prevValue)) {
+      continue;
+    }
+    patch[key] = cleaned;
   }
   return { patch, skippedFields };
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers, hasPendingNpcMarker, npcToCharacter } from '../src/utils/npcCast.ts';
+import { parseNpcMarkers, parsePlaceMarkers, stripNpcMarkers, npcToCharacter } from '../src/utils/npcCast.ts';
 import { applyTextRules, hasNestedQuantifier, makeRule, ruleError } from '../src/utils/regexRules.ts';
 import { replaceMacros, extractVariableUpdates, stripStreamingVariableTags } from '../src/utils/macroEngine.ts';
 import { detectVendor, effectiveVendor, mapVoiceForVendor, modelsFor, defaultModelFor } from '../src/utils/mediaProviders.ts';
@@ -32,8 +32,14 @@ test('NPC 解析边界: 全角括号/省略冒号/竖线或逗号分隔都能解
 
 test('NPC 解析边界: 标记外的后续内容在最终清洗时被并回标记并整体剥离', () => {
   const streamed = '她抬起头。\n【新登场】艾琳|酒保';
-  assert.equal(hasPendingNpcMarker(streamed), false, '已闭合的标记不算待完成');
-  assert.ok(hasPendingNpcMarker('她抬起头。【新登场：艾琳|酒'));
+  // 已闭合的标记不算待完成：清洗后不能连带把标记后面的正文一起剪掉
+  assert.equal(
+    stripNpcMarkers(streamed, true).includes('新登场'),
+    false,
+    '闭合标记本身应被剥掉'
+  );
+  // 未闭合（被截断）的标记会被整段剪掉，不留半句脏文本
+  assert.equal(stripNpcMarkers('她抬起头。【新登场：艾琳|酒', true), '她抬起头。');
 
   const cleaned = stripNpcMarkers(`${streamed}\n后续正文`, true);
   assert.ok(!cleaned.includes('新登场'));

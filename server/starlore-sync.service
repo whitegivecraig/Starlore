@@ -1,0 +1,25 @@
+[Unit]
+Description=Starlore Sync & Room Relay
+After=network.target
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+WorkingDirectory=/opt/starlore-sync
+ExecStart=/usr/bin/python3 /opt/starlore-sync/sync-relay.py
+Restart=always
+RestartSec=3
+
+Environment=SYNC_HOST=127.0.0.1
+Environment=SYNC_PORT=8099
+Environment=SYNC_DATA_DIR=/var/lib/starlore-sync
+Environment=SYNC_PREFIX=
+Environment=SYNC_TTL=604800
+Environment=SYNC_ROOM_TTL=43200
+Environment=SYNC_ALLOWED_ORIGIN=*
+# 如需启用 /llm-proxy，取消下面注释并填写真实长随机令牌
+# Environment=PROXY_AUTH_TOKEN=replace-with-a-long-random-token
+
+[Install]
+WantedBy=multi-user.target

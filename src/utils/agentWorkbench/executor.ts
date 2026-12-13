@@ -299,9 +299,10 @@ export function applyActions(
       case 'create_worldbook_entry': {
         const targetId = action.worldbookId ?? next.session.worldbookId ?? '';
         const index = next.worldbooks.findIndex((w) => w.id === targetId);
+        const createdIndex = index < 0 ? created.worldbooks.findIndex((w) => w.id === targetId) : -1;
         const drafts = action.entries ?? (action.entry ? [action.entry] : []);
         if (drafts.length === 0) break;
-        if (index < 0) {
+        if (index < 0 && createdIndex < 0) {
           changes.push({
             path: 'worldbooks',
             label: '世界书',
@@ -320,6 +321,23 @@ export function applyActions(
           content: draft.content,
           enabled: draft.enabled ?? true,
         }));
+        if (createdIndex >= 0) {
+          const target = created.worldbooks[createdIndex];
+          created.worldbooks[createdIndex] = {
+            ...target,
+            entries: [...target.entries, ...newEntries],
+          };
+          changes.push({
+            path: `worldbooks[${target.name}].entries`,
+            label:
+              newEntries.length > 1
+                ? `世界书词条（新增 ${newEntries.length} 条）`
+                : `世界书词条「${newEntries[0].title}」`,
+            from: target.entries.length,
+            to: target.entries.length + newEntries.length,
+          });
+          break;
+        }
         const worldbooks = next.worldbooks.slice();
         const target = worldbooks[index];
         worldbooks[index] = { ...target, entries: [...target.entries, ...newEntries] };
@@ -431,11 +449,12 @@ export function applyActions(
           to: entries.length > 0 ? `${entries.length} 条词条` : '空世界书',
         });
         if (action.bindToSession !== false) {
+          const prevWbId = next.session.worldbookId;
           next = { ...next, session: { ...next.session, worldbookId: worldbook.id } };
           changes.push({
             path: 'session.worldbookId',
             label: '当前存档绑定世界书',
-            from: next.session.worldbookId ?? '（未绑定）',
+            from: prevWbId ?? '（未绑定）',
             to: worldbook.name,
           });
         }

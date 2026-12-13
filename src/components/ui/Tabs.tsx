@@ -57,7 +57,7 @@ export function Tabs<T extends string>({
           >
             {item.icon}
             <span className="truncate whitespace-nowrap">{item.label}</span>
-            {item.badge && <span className="ml-auto text-[10px] text-fg-subtle">{item.badge}</span>}
+            {item.badge && <span className="ml-auto text-[11px] text-fg-subtle">{item.badge}</span>}
           </button>
         );
       })}

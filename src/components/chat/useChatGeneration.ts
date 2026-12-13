@@ -144,7 +144,16 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   } | null>(null);
 
   const abortRef = useRef<AbortController | null>(null);
+  const evolveAbortRef = useRef<AbortController | null>(null);
   const omittedCount = omittedBySession[activeSession.id] ?? 0;
+
+  useEffect(
+    () => () => {
+      evolveAbortRef.current?.abort();
+      evolveAbortRef.current = null;
+    },
+    []
+  );
 
   // 长期记忆：本存档摘要 + 同世界观下其他存档的摘要，生成时随提示词一起带上
   const localMemory = useMemo(
@@ -357,7 +366,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     targetAssistantMsgId: string,
     addAsSwipe: boolean,
     lastUserText: string,
-    opts?: { prefix?: string; extraUserTurn?: string; responder?: Responder }
+    opts?: { prefix?: string; extraUserTurn?: string; responder?: Responder; restoreOnEmpty?: string }
   ) => {
     setIsStreaming(true);
     setErrorMsg(null);
@@ -377,6 +386,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     }, 1000);
     const controller = new AbortController();
     abortRef.current = controller;
+    evolveAbortRef.current?.abort();
+    evolveAbortRef.current = null;
     // 重新生成时先占一个 swipe 位，如果这次一个 token 都没拿到，结束时把它回滚掉
     let gotFirstToken = false;
     // 「继续」是把新内容接在已有正文后面
@@ -398,22 +409,26 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     const approxOmitted = Math.max(0, historyForPrompt.length - windowSize);
     let precomputedRagHits: RagSnippet[] | undefined;
     if (apiConfig.enableRag !== false && approxOmitted > 0) {
-      // 异步准备阶段：原生 SQLite（FTS5）未命中或处于 Web 端时，BM25 重计算
-      // 一律经 retrieveRelevantHistoryAsync 在独立 Web Worker 中完成，不阻塞主线程；
-      // 结果仍以 precomputedRagHits 传给 promptBuilder，保持提示词结构不变。
-      const { retrieveHybridHistory } = await import('../../utils/hybridMemory.ts');
-      precomputedRagHits = await retrieveHybridHistory({
-        sessionId: activeSession.id,
-        allMessages: historyForPrompt,
-        omittedCount: approxOmitted,
-        queryMessages: historyForPrompt.slice(-3).map((m) => ({
-          role: m.role,
-          content: m.content,
-        })),
-        apiConfig,
-        // 已折叠归档的长期摘要一并进索引，长对话也能被检索召回
-        summaries,
-      });
+      try {
+        // 异步准备阶段：原生 SQLite（FTS5）未命中或处于 Web 端时，BM25 重计算
+        // 一律经 retrieveRelevantHistoryAsync 在独立 Web Worker 中完成，不阻塞主线程；
+        // 结果仍以 precomputedRagHits 传给 promptBuilder，保持提示词结构不变。
+        const { retrieveHybridHistory } = await import('../../utils/hybridMemory.ts');
+        precomputedRagHits = await retrieveHybridHistory({
+          sessionId: activeSession.id,
+          allMessages: historyForPrompt,
+          omittedCount: approxOmitted,
+          queryMessages: historyForPrompt.slice(-3).map((m) => ({
+            role: m.role,
+            content: m.content,
+          })),
+          apiConfig,
+          // 已折叠归档的长期摘要一并进索引，长对话也能被检索召回
+          summaries,
+        });
+      } catch {
+        precomputedRagHits = undefined;
+      }
     }
 
     const requestResponder = opts?.responder ?? mainResponder;
@@ -661,6 +676,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         // 续写（prefix 非空）失败时绝不能删，否则会把已经写好的正文一起丢掉。
         if (addAsSwipe) {
           dropMessageSwipe(activeSession.id, targetAssistantMsgId);
+        } else if (opts?.restoreOnEmpty !== undefined) {
+          updateMessageContent(activeSession.id, targetAssistantMsgId, opts.restoreOnEmpty, false);
         } else if (!prefix) {
           deleteMessage(activeSession.id, targetAssistantMsgId, { silent: true });
         }
@@ -777,10 +794,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     const maxSwipes = apiConfig.maxSwipes ?? 1;
     const currentSwipes = activeSession.messages[idx].swipes?.length || 1;
     const addAsSwipe = maxSwipes === 0 || currentSwipes < maxSwipes;
+    const prevContent = activeSession.messages[idx].content;
 
     // 默认 1 条直接覆盖；开启多候选且未达上限时追加 swipe
     updateMessageContent(activeSession.id, msgId, '...', addAsSwipe);
-    await runGeneration(historyBefore, msgId, true, lastUser?.content || '继续剧情', {
+    await runGeneration(historyBefore, msgId, addAsSwipe, lastUser?.content || '继续剧情', {
+      restoreOnEmpty: addAsSwipe ? undefined : prevContent,
       responder:
         replyAsId === AUTO_REPLY
           ? resolveResponderById(AUTO_REPLY, responderCtx)
