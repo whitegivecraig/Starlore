@@ -88,6 +88,9 @@ export interface AppStoreContextValue extends PersistedState {
         | 'plot'
         | 'trackAffection'
         | 'castIds'
+        | 'relayMode'
+        | 'timelineOrder'
+        | 'timelineEra'
       >
     >
   ) => void;

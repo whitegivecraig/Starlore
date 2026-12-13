@@ -363,7 +363,7 @@ export function resolveSceneBgmUrl(
   return worldbookUrl || characterUrl || '';
 }
 
-/* ─────────────────── 声景 2.0：独立环境白噪音层 ─────────────────── */
+/* ─────────────────── 声景 2.0：独立环境声景层 ─────────────────── */
 
 /** 可选的环境声景：雨声 / 壁炉 / 风声 / 酒馆 */
 export type AmbientKind = 'rain' | 'fire' | 'wind' | 'tavern';
@@ -380,7 +380,7 @@ export const AMBIENT_LABELS: Record<AmbientKind, string> = {
 export const AMBIENT_STORAGE_KEY = 'starlore.ambient.v1';
 export const AMBIENT_CHANGE_EVENT = 'starlore-ambient-change';
 
-/** 环境层音量上限：白噪音只做垫底，不能盖过对白与 BGM */
+/** 环境层音量上限：环境声只做垫底，不能盖过对白与 BGM */
 const AMBIENT_MAX_GAIN = 0.5;
 
 export interface AmbientPrefs {
@@ -478,29 +478,53 @@ export function resolveAmbientKindFromWorldState(
   return null;
 }
 
-/** 每种声景的合成参数：滤波器类型 / 截止频率 / Q / 缓慢起伏 */
-const AMBIENT_PROFILES: Record<
-  AmbientKind,
-  { type: BiquadFilterType; frequency: number; q: number; lfoHz: number; lfoDepth: number }
-> = {
-  rain: { type: 'highpass', frequency: 900, q: 0.6, lfoHz: 0.13, lfoDepth: 0.2 },
-  fire: { type: 'lowpass', frequency: 1400, q: 0.9, lfoHz: 0.7, lfoDepth: 0.35 },
-  wind: { type: 'lowpass', frequency: 420, q: 0.7, lfoHz: 0.07, lfoDepth: 0.45 },
-  tavern: { type: 'lowpass', frequency: 800, q: 0.8, lfoHz: 0.16, lfoDepth: 0.25 },
-};
+/* ── 真实环境音素材（远程直链，免版税可商用） ── */
 
 /**
- * 环境白噪音层：独立于 BGM 的另一条音轨（自己的 AudioContext / 增益 / 滤波器），
- * 支持雨声、壁炉、风声与酒馆四种合成音色，音量完全独立。
- * 无 WebAudio 运行时（Node 测试 / SSR）只维护状态，不抛错。
+ * 四种声景使用真实录制的环境音，而不是本地合成噪声：
+ * 素材来自 Mixkit（https://mixkit.co/free-sound-effects/ambience/），免费授权。
+ * <audio> 标签允许跨域播放，因此直接走远程直链，无需下载到本地。
+ */
+const AMBIENT_SOURCES: Record<AmbientKind, { url: string; title: string }> = {
+  rain: {
+    url: 'https://assets.mixkit.co/active_storage/sfx/1247/1247-preview.mp3',
+    title: 'Long rain ambience',
+  },
+  fire: {
+    url: 'https://assets.mixkit.co/active_storage/sfx/1330/1330-preview.mp3',
+    title: 'Campfire crackles',
+  },
+  wind: {
+    url: 'https://assets.mixkit.co/active_storage/sfx/2658/2658-preview.mp3',
+    title: 'Wind blowing ambience',
+  },
+  tavern: {
+    url: 'https://assets.mixkit.co/active_storage/sfx/444/444-preview.mp3',
+    title: 'Restaurant crowd talking ambience',
+  },
+};
+
+/** 循环交接前提前多久开始交叉淡化（秒），避免接缝处出现空白或重复感 */
+const AMBIENT_CROSSFADE_SEC = 2.5;
+/** 混音巡检间隔：跟踪播放进度并维持双声部交接 */
+const AMBIENT_MIX_INTERVAL_MS = 80;
+
+/**
+ * 环境声景层：独立于 BGM 的另一条音轨，用两个 <audio> 声部做无缝循环交接。
+ * 同一素材装载两份，主声部将结束时提前淡入备声部并交替换位，听感连续。
+ * 无 DOM 运行时（Node 测试 / SSR）只维护状态，不抛错。
  */
 class AmbientController {
-  private ctx: AudioContext | null = null;
-  private source: AudioBufferSourceNode | null = null;
-  private filter: BiquadFilterNode | null = null;
-  private gain: GainNode | null = null;
-  private lfo: OscillatorNode | null = null;
-  private lfoGain: GainNode | null = null;
+  private active: HTMLAudioElement | null = null;
+  private standby: HTMLAudioElement | null = null;
+  private mixTimer: ReturnType<typeof setInterval> | null = null;
+  private stopTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 已停机但还在淡出中的声部：等待最终卸载，也供重复 stop 接管 */
+  private pendingVoices: HTMLAudioElement[] = [];
+  /** 是否处于双声部交叉淡化中 */
+  private crossfading = false;
+  /** 是否处于起始淡入中（此期间 tick 不覆盖音量） */
+  private fadingIn = false;
   private playing = false;
   private kind: AmbientKind | null = null;
   /** 是否因切后台被挂起：回前台只恢复这种情况，不复活用户手动关掉的声景 */
@@ -509,7 +533,6 @@ class AmbientController {
     DEFAULT_AMBIENT_PREFS.kindVolume,
     DEFAULT_AMBIENT_PREFS.masterVolume
   );
-  private fadeTimer: ReturnType<typeof setTimeout> | null = null;
 
   isPlaying(): boolean {
     return this.playing;
@@ -519,7 +542,7 @@ class AmbientController {
     return this.kind;
   }
 
-  /** 播放指定声景；同一音色重复调用只更新音量，不重建音层 */
+  /** 播放指定声景；同一音色重复调用只更新音量，不重建声部 */
   play(kind: AmbientKind, options: { volume?: number; fadeMs?: number } = {}): void {
     const nextVolume =
       typeof options.volume === 'number' && Number.isFinite(options.volume)
@@ -531,60 +554,15 @@ class AmbientController {
       this.applyVolume();
       return;
     }
-    this.teardown(0);
+    // 切换音色时先让旧声部淡出，避免硬切爆音
+    this.teardown(this.playing ? 160 : 0);
     this.kind = kind;
     this.playing = true;
     this.suspended = false;
 
-    const AudioCtx = getAudioContextCtor();
-    if (!AudioCtx) return;
-    try {
-      const ctx = new AudioCtx();
-      const profile = AMBIENT_PROFILES[kind];
-      const source = ctx.createBufferSource();
-      source.buffer = createNoiseBuffer(ctx);
-      source.loop = true;
+    if (typeof document === 'undefined') return; // Node / SSR：只维护状态
 
-      const filter = ctx.createBiquadFilter();
-      filter.type = profile.type;
-      filter.frequency.setValueAtTime(profile.frequency, ctx.currentTime);
-      filter.Q.setValueAtTime(profile.q, ctx.currentTime);
-
-      const gain = ctx.createGain();
-      const fadeMs = normalizeFadeMs(options.fadeMs, 0);
-      const target = this.volume;
-      if (fadeMs > 0) {
-        gain.gain.setValueAtTime(0.0001, ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(Math.max(0.0001, target), ctx.currentTime + fadeMs / 1000);
-      } else {
-        gain.gain.setValueAtTime(target, ctx.currentTime);
-      }
-
-      // 缓慢起伏：让白噪音听上去像风/火，而不是死板的电流声
-      const lfo = ctx.createOscillator();
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(profile.lfoHz, ctx.currentTime);
-      const lfoGain = ctx.createGain();
-      lfoGain.gain.setValueAtTime(profile.lfoDepth * Math.max(0.0001, target), ctx.currentTime);
-      lfo.connect(lfoGain);
-      lfoGain.connect(gain.gain);
-      lfo.start();
-
-      source.connect(filter);
-      filter.connect(gain);
-      gain.connect(ctx.destination);
-      source.start();
-
-      this.ctx = ctx;
-      this.source = source;
-      this.filter = filter;
-      this.gain = gain;
-      this.lfo = lfo;
-      this.lfoGain = lfoGain;
-    } catch {
-      // 自动播放策略拒绝创建 AudioContext：静默降级为无声
-      this.ctx = null;
-    }
+    this.startMix(kind, normalizeFadeMs(options.fadeMs, 0));
   }
 
   /** 只改环境层音量（不影响 BGM） */
@@ -598,103 +576,211 @@ class AmbientController {
     this.playing = false;
     this.suspended = false;
     this.kind = null;
-    if (!wasPlaying) {
-      this.teardown(0);
-      return;
-    }
-    this.teardown(normalizeFadeMs(fadeMs, 0));
+    this.teardown(wasPlaying ? normalizeFadeMs(fadeMs, 0) : 0);
   }
 
-  /** 切后台挂起 AudioContext，避免后台音频焦点被系统回收后 resume 报错 */
+  /** 切后台挂起声部，避免后台音频焦点被系统回收后 resume 报错 */
   suspend(): void {
     if (!this.playing || this.suspended) return;
     this.suspended = true;
-    void this.ctx?.suspend().catch(() => {});
+    this.active?.pause();
+    this.standby?.pause();
   }
 
-  /** 回前台续播；AudioContext 已被回收时按原音色重建一层 */
+  /** 回前台续播；声部已丢失时按原音色重建 */
   resume(): void {
     if (!this.playing || !this.suspended) return;
     this.suspended = false;
-    if (this.ctx) {
-      void this.ctx.resume().catch(() => {});
+    if (!this.active) {
+      const kind = this.kind;
+      if (kind) this.play(kind, { volume: this.volume });
       return;
     }
-    // 上下文已丢失：允许 play() 重建音层（同音色会走「已在播」的早返回，这里先落回未播状态）
-    const kind = this.kind;
-    this.playing = false;
-    if (kind) this.play(kind, { volume: this.volume });
+    if (this.active.paused) void this.active.play().catch(() => {});
+    if (this.crossfading && this.standby?.paused) {
+      void this.standby.play().catch(() => {});
+    }
   }
+
+  /* ── 双声部无缝循环 ── */
+
+  private createVoice(url: string): HTMLAudioElement | null {
+    try {
+      const el = new Audio();
+      el.src = url;
+      el.preload = 'auto';
+      el.volume = 0;
+      el.addEventListener('error', () => {
+        // 网络或解码失败：另一声部继续，避免整层静音卡死
+        console.warn('[ambient] 环境音加载失败：', url);
+      });
+      return el;
+    } catch {
+      return null;
+    }
+  }
+
+  private startMix(kind: AmbientKind, fadeMs: number): void {
+    const source = AMBIENT_SOURCES[kind];
+    if (!source) return;
+
+    const active = this.createVoice(source.url);
+    if (!active) return;
+    const standby = this.createVoice(source.url);
+    this.active = active;
+    if (standby) {
+      this.standby = standby;
+      active.loop = false;
+      standby.loop = false;
+    } else {
+      // 极端情况下退化为单声部循环
+      this.standby = null;
+      active.loop = true;
+    }
+
+    // 起始音量：有淡入就从 0 渐起到目标音量
+    const target = this.volume;
+    this.fadingIn = fadeMs > 0;
+    if (this.fadingIn) {
+      active.volume = 0;
+      const t0 = Date.now();
+      const ramp = () => {
+        if (this.active !== active) return;
+        const p = clampVolume((Date.now() - t0) / fadeMs);
+        active.volume = target * p;
+        if (p < 1) {
+          this.stopTimer = setTimeout(ramp, 50);
+        } else {
+          this.fadingIn = false;
+        }
+      };
+      this.stopTimer = setTimeout(ramp, 50);
+    } else {
+      active.volume = target;
+    }
+
+    const kick = () => {
+      if (this.active === active && active.paused && this.playing && !this.suspended) {
+        void active.play().catch(() => {});
+      }
+    };
+    active
+      .play()
+      .catch(() => {
+        // 浏览器自动播放拦截：等首次点击页面时再解锁
+        if (typeof document !== 'undefined') {
+          document.addEventListener('pointerdown', kick, { once: true });
+        }
+      });
+
+    if (this.mixTimer !== null) clearInterval(this.mixTimer);
+    this.mixTimer = setInterval(this.tick, AMBIENT_MIX_INTERVAL_MS);
+  }
+
+  /** 巡检：未到交接区就主声部独占；进入交接区后按比例分配两个声部音量 */
+  private tick = (): void => {
+    if (!this.playing || this.suspended || this.fadingIn) return;
+    const active = this.active;
+    const standby = this.standby;
+    if (!active || !standby) return;
+
+    const duration = active.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const remain = duration - active.currentTime;
+
+    if (!this.crossfading) {
+      if (remain > AMBIENT_CROSSFADE_SEC) {
+        active.volume = this.volume;
+        standby.volume = 0;
+        return;
+      }
+      this.crossfading = true;
+      standby.currentTime = 0;
+      standby.volume = 0;
+      void standby.play().catch(() => {});
+    }
+
+    if (standby.paused && !standby.ended) {
+      void standby.play().catch(() => {});
+    }
+
+    const p = clampVolume(1 - remain / AMBIENT_CROSSFADE_SEC);
+    active.volume = this.volume * (1 - p);
+    standby.volume = this.volume * p;
+
+    if (remain <= 0 || active.ended) {
+      // 交接完成：换位，旧声部复位待命
+      const old = active;
+      this.active = standby;
+      this.standby = old;
+      this.crossfading = false;
+      old.pause();
+      old.currentTime = 0;
+      old.volume = 0;
+    }
+  };
 
   private applyVolume(): void {
-    const ctx = this.ctx;
-    const gain = this.gain;
-    if (!ctx || !gain) return;
-    try {
-      gain.gain.cancelScheduledValues(ctx.currentTime);
-      gain.gain.setValueAtTime(Math.max(0.0001, this.volume), ctx.currentTime);
-    } catch {
-      /* ignore */
-    }
+    if (this.crossfading || this.fadingIn) return; // 交接/淡入中由 tick 按最新音量重算
+    if (this.active) this.active.volume = this.volume;
   }
 
+  /** 停掉定时器、卸载声部；可选先做一段简易淡出。重复调用会接管上次未卸载的声部 */
   private teardown(fadeMs: number): void {
-    if (this.fadeTimer !== null) {
-      clearTimeout(this.fadeTimer);
-      this.fadeTimer = null;
+    if (this.mixTimer !== null) {
+      clearInterval(this.mixTimer);
+      this.mixTimer = null;
     }
-    const ctx = this.ctx;
-    const source = this.source;
-    const filter = this.filter;
-    const gain = this.gain;
-    const lfo = this.lfo;
-    const lfoGain = this.lfoGain;
-    this.ctx = null;
-    this.source = null;
-    this.filter = null;
-    this.gain = null;
-    this.lfo = null;
-    this.lfoGain = null;
-    if (!ctx) return;
+    if (this.stopTimer !== null) {
+      clearTimeout(this.stopTimer);
+      this.stopTimer = null;
+    }
+    this.crossfading = false;
+    this.fadingIn = false;
+
+    // 收拢当前声部 + 上一轮淡出中暂扣的声部，避免第二次 stop 把释放定时器清掉后泄漏
+    const voices: HTMLAudioElement[] = [];
+    for (const el of [this.active, this.standby, ...this.pendingVoices]) {
+      if (el && !voices.includes(el)) voices.push(el);
+    }
+    this.active = null;
+    this.standby = null;
+    this.pendingVoices = [];
+    if (voices.length === 0) return;
 
     const release = () => {
-      try {
-        source?.stop();
-        source?.disconnect();
-        filter?.disconnect();
-        gain?.disconnect();
-        lfo?.stop();
-        lfo?.disconnect();
-        lfoGain?.disconnect();
-      } catch {
-        /* ignore */
+      for (const el of voices) {
+        try {
+          el.pause();
+          el.removeAttribute('src');
+          el.load();
+        } catch {
+          /* ignore */
+        }
       }
-      void ctx.close().catch(() => {});
     };
 
-    if (fadeMs > 0 && gain) {
-      try {
-        gain.gain.cancelScheduledValues(ctx.currentTime);
-        gain.gain.setValueAtTime(Math.max(0.0001, gain.gain.value), ctx.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + fadeMs / 1000);
-      } catch {
-        /* ignore */
-      }
-      this.fadeTimer = setTimeout(release, fadeMs + 80);
+    if (fadeMs <= 0) {
+      release();
       return;
     }
-    release();
+    this.pendingVoices = voices;
+    const starts = voices.map((el) => el.volume);
+    const t0 = Date.now();
+    const fade = () => {
+      const p = clampVolume((Date.now() - t0) / fadeMs);
+      voices.forEach((el, i) => {
+        el.volume = starts[i] * (1 - p);
+      });
+      if (p < 1) {
+        this.stopTimer = setTimeout(fade, 50);
+      } else {
+        this.pendingVoices = [];
+        release();
+      }
+    };
+    this.stopTimer = setTimeout(fade, 50);
   }
-}
-
-/** 合成白噪音缓冲：2 秒单声道，循环后听不出接缝 */
-function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-  const seconds = 2;
-  const length = Math.max(1, Math.floor(ctx.sampleRate * seconds));
-  const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-  const data = buffer.getChannelData(0);
-  for (let i = 0; i < length; i += 1) data[i] = Math.random() * 2 - 1;
-  return buffer;
 }
 
 export const ambientPlayer = new AmbientController();

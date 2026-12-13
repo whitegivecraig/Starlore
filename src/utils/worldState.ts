@@ -1,4 +1,6 @@
-import type { ChatMessage, WorldLedger } from '../types/index.ts';
+import type { ChatMessage, PendingWorldTask, WorldLedger } from '../types/index.ts';
+
+export type { PendingWorldTask };
 
 /**
  * 结构化世界状态（WorldLedger）与信息隔离（战争迷雾）的纯逻辑层。
@@ -9,6 +11,32 @@ import type { ChatMessage, WorldLedger } from '../types/index.ts';
 
 /** 原型污染相关的键：来自外部存档 / 同步包时直接丢弃 */
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** 单个角色立场 / 意图的最大字数（提示词里按 15~30 字要求，这里只做硬限长） */
+export const MAX_STANCE_CHARS = 40;
+
+/** 离队角色「到点自动回来」待办的最大条数 */
+export const MAX_PENDING_TASKS = 6;
+/** 待办角色名的最大码点数 */
+export const MAX_PENDING_NAME_CHARS = 24;
+/** 待办内容（去做什么）的最大码点数 */
+export const MAX_PENDING_TASK_CHARS = 40;
+/** 返程预计说明的最大码点数 */
+export const MAX_PENDING_DUE_CHARS = 24;
+
+/**
+ * 带离队待办的账本：pendingTasks 已并入 WorldLedger，这里保留别名兼容旧引用。
+ * 字段全部可选，旧存档没有该字段完全兼容。
+ */
+export type WorldLedgerWithTasks = WorldLedger;
+
+/** 世界状态补丁：账本字段之外，额外支持离队待办的增量指令（均可选） */
+export type WorldStatePatch = Partial<WorldLedger> & {
+  /** 本轮被派出去执行任务的角色（追加或覆盖同角色同名待办） */
+  pendingTasksAdd?: PendingWorldTask[];
+  /** 本轮已归来 / 任务完结的角色：按待办 id、角色 id 或角色名移除 */
+  pendingTasksDone?: string[];
+};
 
 type FlagValue = string | number | boolean;
 
@@ -78,13 +106,135 @@ function normalizeFlags(raw: unknown): Record<string, FlagValue> {
   return out;
 }
 
+/** 立场文本收敛：压平空白、去掉包裹引号、按码点限长；空白值视为「没有立场」 */
+export function cleanStanceText(value: unknown, limit = MAX_STANCE_CHARS): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  let text = value.replace(/\s+/g, ' ').trim();
+  text = text.replace(/^["'“”‘’「」『』【】]+/, '').replace(/["'“”‘’「」『』【】]+$/, '').trim();
+  if (!text) return undefined;
+  // 纯标点 / 纯符号不携带任何意图，直接当作没有立场
+  if (!/[\p{L}\p{N}]/u.test(text)) return undefined;
+  const chars = Array.from(text);
+  return chars.length > limit ? chars.slice(0, limit).join('') : text;
+}
+
+/** 按码点裁剪并去首尾空白；非字符串或纯空白返回空串 */
+function clipByCodePoints(value: unknown, limit: number): string {
+  if (typeof value !== 'string') return '';
+  const text = value.trim();
+  if (!text) return '';
+  const chars = Array.from(text);
+  return chars.length > limit ? chars.slice(0, limit).join('') : text;
+}
+
+/** 待办身份键：characterId 优先，其次角色名；与任务内容一起决定去重 / 覆盖 */
+function pendingTaskIdentity(task: PendingWorldTask): string {
+  return `${task.characterId || task.characterName}|${task.task}`;
+}
+
+/**
+ * 由角色与任务内容推出稳定 id（带前缀，避免与角色 id 混淆），
+ * 同一待办跨轮次得到相同 id，pendingTasksDone 才能稳定命中。
+ */
+export function derivePendingTaskId(
+  characterId: string | undefined,
+  characterName: string,
+  task: string
+): string {
+  return `pt:${characterId || characterName}:${task}`;
+}
+
+/** 单条待办清洗：非对象、空角色名 / 空任务直接丢弃，字段按码点限长 */
+function normalizePendingTask(raw: unknown): PendingWorldTask | null {
+  if (!isPlainObject(raw)) return null;
+  const characterName = clipByCodePoints(raw.characterName, MAX_PENDING_NAME_CHARS);
+  const task = clipByCodePoints(raw.task, MAX_PENDING_TASK_CHARS);
+  if (!characterName || !task) return null;
+  const characterId = typeof raw.characterId === 'string' ? raw.characterId.trim() : '';
+  const dueHint = clipByCodePoints(raw.dueHint, MAX_PENDING_DUE_CHARS);
+  const idRaw = typeof raw.id === 'string' ? raw.id.trim() : '';
+  return {
+    id: idRaw || derivePendingTaskId(characterId || undefined, characterName, task),
+    ...(characterId ? { characterId } : {}),
+    characterName,
+    task,
+    ...(dueHint ? { dueHint } : {}),
+  };
+}
+
+/**
+ * 待办列表收敛：过滤脏项、按「characterId || characterName + task」去重，
+ * 最多保留 6 条；空数组不写入字段，保持空账本精简。
+ */
+function normalizePendingTasks(raw: unknown): PendingWorldTask[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const seen = new Set<string>();
+  const out: PendingWorldTask[] = [];
+  for (const item of raw) {
+    const task = normalizePendingTask(item);
+    if (!task) continue;
+    const key = pendingTaskIdentity(task);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(task);
+    if (out.length >= MAX_PENDING_TASKS) break;
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** 移除已完成 / 已归来的待办：按 id、角色 id 或角色名匹配（大小写不敏感） */
+function removePendingTasks(
+  list: readonly PendingWorldTask[],
+  tokens: readonly string[]
+): PendingWorldTask[] {
+  const targets = new Set(tokens.map((token) => token.trim().toLowerCase()).filter(Boolean));
+  if (targets.size === 0) return [...list];
+  return list.filter((task) => {
+    if (targets.has(task.id.trim().toLowerCase())) return false;
+    if (task.characterId && targets.has(task.characterId.trim().toLowerCase())) return false;
+    return !targets.has(task.characterName.trim().toLowerCase());
+  });
+}
+
+/** 追加或覆盖同角色同名待办；超过上限时丢弃最早的条目 */
+function addPendingTasks(
+  list: readonly PendingWorldTask[],
+  adds: readonly PendingWorldTask[]
+): PendingWorldTask[] {
+  const out = [...list];
+  for (const add of adds) {
+    const key = pendingTaskIdentity(add);
+    const index = out.findIndex((task) => pendingTaskIdentity(task) === key);
+    if (index >= 0) out[index] = add;
+    else out.push(add);
+    if (out.length > MAX_PENDING_TASKS) out.splice(0, out.length - MAX_PENDING_TASKS);
+  }
+  return out;
+}
+
+/**
+ * 立场表收敛：过滤原型链键、空白键与空白值；非字符串值丢弃。
+ * 空对象不写入账本，保持存档精简。
+ */
+function normalizeStances(raw: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!isPlainObject(raw)) return out;
+  for (const [rawKey, rawValue] of Object.entries(raw)) {
+    const key = rawKey.trim();
+    if (!key || UNSAFE_KEYS.has(key)) continue;
+    const stance = cleanStanceText(rawValue);
+    if (stance) out[key] = stance;
+  }
+  return out;
+}
+
 /**
  * 把任意来源的世界状态收敛成合法的 WorldLedger。
  * 缺省字段不会出现（保持对象精简），因此 `normalizeWorldLedger(undefined)` 返回 `{}`。
  */
-export function normalizeWorldLedger(raw: unknown): WorldLedger {
+export function normalizeWorldLedger(raw: unknown): WorldLedgerWithTasks {
   const source = isPlainObject(raw) ? raw : {};
-  const ledger: WorldLedger = {};
+  const ledger: WorldLedgerWithTasks = {};
 
   const timeLabel = cleanText(source.timeLabel);
   if (timeLabel) ledger.timeLabel = timeLabel;
@@ -102,11 +252,17 @@ export function normalizeWorldLedger(raw: unknown): WorldLedger {
   const flags = normalizeFlags(source.flags);
   if (Object.keys(flags).length > 0) ledger.flags = flags;
 
+  const stances = normalizeStances(source.stances);
+  if (Object.keys(stances).length > 0) ledger.stances = stances;
+
   // 用户拖拽排序的展示顺序：完整列表写入，缺省键由 UI 补到尾部
   const flagOrder = cleanStringList(source.flagOrder, true);
   if (flagOrder.length > 0) ledger.flagOrder = flagOrder;
   const inventoryOrder = cleanStringList(source.inventoryOrder, true);
   if (inventoryOrder.length > 0) ledger.inventoryOrder = inventoryOrder;
+
+  const pendingTasks = normalizePendingTasks(source.pendingTasks);
+  if (pendingTasks) ledger.pendingTasks = pendingTasks;
 
   return ledger;
 }
@@ -121,19 +277,43 @@ export interface WorldPatchOptions {
 }
 
 /**
+ * 合并立场表：增量覆盖 + 显式删除。
+ * - 值为空白串 / null 表示「这个角色不再有立场」，从账本里删掉；
+ * - 其余值按 cleanStanceText 收敛后覆盖同键；
+ * - 合并结果为空时返回 undefined，避免存档里留下空对象。
+ */
+function mergeStances(
+  base: Record<string, string> | undefined,
+  rawPatch: Record<string, unknown>
+): Record<string, string> | undefined {
+  const out: Record<string, string> = { ...(base ?? {}) };
+  for (const [rawKey, rawValue] of Object.entries(rawPatch)) {
+    const key = rawKey.trim();
+    if (!key || UNSAFE_KEYS.has(key)) continue;
+    const stance = cleanStanceText(rawValue);
+    if (stance) out[key] = stance;
+    else delete out[key];
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+/**
  * 幂等合并世界状态补丁：
  * - 文本字段有值才覆盖；
  * - presentCharacterIds 默认求并集并去重（replacePresent 时整体替换）；
- * - inventory / flags 浅合并（补丁里的同键值覆盖旧值）。
+ * - inventory / flags 浅合并（补丁里的同键值覆盖旧值）；
+ * - 离队待办支持增量指令：pendingTasksAdd 追加 / 覆盖同名待办（上限 6 条），
+ *   pendingTasksDone 按 id / 角色 id / 角色名移除；直接给 pendingTasks 时整体替换。
+ * 旧账本没有待办字段时完全兼容，空结果不写字段。
  */
 export function applyWorldStatePatch(
   ledger: WorldLedger,
-  patch: Partial<WorldLedger>,
+  patch: WorldStatePatch,
   options: WorldPatchOptions = {}
-): WorldLedger {
+): WorldLedgerWithTasks {
   const base = normalizeWorldLedger(ledger);
   const next = normalizeWorldLedger(patch);
-  const merged: WorldLedger = { ...base };
+  const merged: WorldLedgerWithTasks = { ...base };
 
   if (next.timeLabel) merged.timeLabel = next.timeLabel;
   if (next.weather) merged.weather = next.weather;
@@ -145,11 +325,66 @@ export function applyWorldStatePatch(
   }
   if (next.inventory) merged.inventory = { ...(base.inventory ?? {}), ...next.inventory };
   if (next.flags) merged.flags = { ...(base.flags ?? {}), ...next.flags };
+  // 立场表允许增量合并与删除：脏数据（空串 / null）视为删除该角色的立场
+  const rawPatchStances = (patch as WorldLedger | null | undefined)?.stances;
+  if (isPlainObject(rawPatchStances)) {
+    const mergedStances = mergeStances(merged.stances, rawPatchStances);
+    if (mergedStances) merged.stances = mergedStances;
+    else delete merged.stances;
+  }
   // 顺序字段是「拖出来的完整列表」，直接覆盖，不做并集
   if (next.flagOrder) merged.flagOrder = next.flagOrder;
   if (next.inventoryOrder) merged.inventoryOrder = next.inventoryOrder;
 
+  // 离队待办：显式给了完整列表就整体替换，否则沿用旧账本；再做增量增删
+  let pendingTasks = next.pendingTasks ?? base.pendingTasks;
+  const rawDone = Array.isArray(patch?.pendingTasksDone) ? patch.pendingTasksDone : [];
+  const doneTokens = rawDone.filter((token): token is string => typeof token === 'string');
+  if (doneTokens.length > 0) {
+    pendingTasks = removePendingTasks(pendingTasks ?? [], doneTokens);
+  }
+  const rawAdd = Array.isArray(patch?.pendingTasksAdd) ? patch.pendingTasksAdd : [];
+  if (rawAdd.length > 0) {
+    const adds = normalizePendingTasks(rawAdd) ?? [];
+    if (adds.length > 0) pendingTasks = addPendingTasks(pendingTasks ?? [], adds);
+  }
+  if (pendingTasks && pendingTasks.length > 0) merged.pendingTasks = pendingTasks;
+  else delete merged.pendingTasks;
+
   return merged;
+}
+
+/**
+ * 把「离队去向与返程约定」拼成提示段：提醒模型在预计节点自然安排角色带着进展归来。
+ * 空账本 / 无有效待办返回空串；nameOf 查不到角色时退回角色名，避免把 id 写进正文。
+ */
+export function formatPendingTasksSection(
+  ledger: WorldLedgerWithTasks | undefined,
+  nameOf: (id: string) => string
+): string {
+  const tasks = Array.isArray(ledger?.pendingTasks) ? ledger.pendingTasks : [];
+  const valid = tasks.filter(
+    (task) =>
+      task &&
+      typeof task.task === 'string' &&
+      task.task.trim() !== '' &&
+      typeof task.characterName === 'string' &&
+      task.characterName.trim() !== ''
+  );
+  if (valid.length === 0) return '';
+
+  const lines = ['【离队去向与返程约定】'];
+  for (const task of valid) {
+    const id = typeof task.characterId === 'string' ? task.characterId.trim() : '';
+    const resolved = id ? nameOf(id) : '';
+    const displayName = resolved && resolved !== id ? resolved : task.characterName.trim();
+    const due = typeof task.dueHint === 'string' ? task.dueHint.trim() : '';
+    lines.push(`- ${displayName}：${task.task.trim()}${due ? `（预计：${due}）` : ''}`);
+  }
+  lines.push(
+    '（当剧情时间推进到上述预计节点或条件达成时，请自然安排该角色带着进展或结果回到现场，不必等待用户主动提起。）'
+  );
+  return lines.join('\n');
 }
 
 /** 战争迷雾筛选的可选项 */

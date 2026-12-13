@@ -373,7 +373,7 @@ export const PersonasPanel: React.FC = () => {
             rows={4}
             value={editing.description}
             onChange={(e) => setEditing({ ...editing, description: e.target.value })}
-            placeholder="例如：一名刚来到星港的独立机械师，性格沉稳，随身带着一只机械修补箱..."
+            placeholder="例如：一名刚觉醒的引潮者，性格沉稳，随身带着一只作为锚定物的旧怀表..."
           />
         </Field>
 

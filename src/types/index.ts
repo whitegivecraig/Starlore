@@ -166,6 +166,19 @@ export interface Worldbook {
 }
 
 /**
+ * 一条「角色暂时离队、稍后会回来」的待办。
+ * characterId 尽量填（能反查 cast 时由演化解析补上），characterName 永远保留，
+ * 便于旧存档 / 未登记角色也能在提示词里显示人名。
+ */
+export interface PendingWorldTask {
+  id: string;
+  characterId?: string;
+  characterName: string;
+  task: string;
+  dueHint?: string;
+}
+
+/**
  * 结构化世界状态：由模型随剧情增量维护，供上下文组装与「战争迷雾」信息隔离使用。
  * 全部字段可选，旧存档没有该结构时按空账本处理。
  */
@@ -182,10 +195,17 @@ export interface WorldLedger {
   inventory?: Record<string, string[]>;
   /** 结构化世界标记：开关、计数、状态等 */
   flags?: Record<string, string | number | boolean>;
+  /**
+   * 各 NPC 的一行式当前立场 / 意图（角色 id → 15~30 字）。
+   * 由世界账本演化顺带产出，零额外请求；多角色同场时用它提醒「这个人此刻想要什么」。
+   */
+  stances?: Record<string, string>;
   /** 用户拖拽排序后的标记展示顺序（缺失键排后，旧键丢弃） */
   flagOrder?: string[];
   /** 用户拖拽排序后的物品持有者分组顺序 */
   inventoryOrder?: string[];
+  /** 离队待办：角色暂时离场、约定稍后带着进展归来（最多 6 条） */
+  pendingTasks?: PendingWorldTask[];
 }
 
 /** 一段剧情的长期摘要：防止长对话丢设定、人设漂移 */
@@ -292,6 +312,11 @@ export interface ChatSession {
   personaId: string;
   /** multi：多人同场（所有面具发言都进上下文）；solo：单线隔离（只有当前面具进上下文） */
   sceneMode?: 'multi' | 'solo';
+  /**
+   * 分角接力发言：multi 多人同场下按聚光灯调度逐角生成独立短气泡。
+   * 缺省 / false = 旧习惯（一条长回复里所有 NPC 一起说话）。
+   */
+  relayMode?: boolean;
   worldbookId?: string;
   /** 剧情中自动登场的配角角色 id（按登场顺序），会一起进入上下文与「在场人物」 */
   castIds?: string[];
@@ -304,6 +329,14 @@ export interface ChatSession {
   messages: ChatMessage[];
   /** 当前存档的 MVU 变量表（由最近一条带变量快照的消息同步） */
   variables?: Record<string, string | number>;
+  /**
+   * 跨存档时间线锚点：本存档在故事里的先后序号（仅为展示 / 防剧透隔离用）。
+   * 早年的前传填负数或小数皆可，如 -20；主线可填年份序数如 2140。
+   * 缺省表示「时间未定」，与任何其他存档都按平行线处理。
+   */
+  timelineOrder?: number;
+  /** 时期标签：展示用，如「二十年前·旧港」；最多 30 字 */
+  timelineEra?: string;
   /** 是否启用角色好感度与情绪追踪（默认开启） */
   trackAffection?: boolean;
   /** 分支血缘：父存档 ID */
@@ -327,6 +360,7 @@ export type SidecarTaskType =
   | 'mediaDirector'
   | 'extensionGen'
   | 'worldEvolve'
+  | 'spotlight'
   | 'replySuggest';
 
 export interface SidecarConfig {

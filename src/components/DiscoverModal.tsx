@@ -1,6 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  BookOpen,
   Compass,
   Download,
   Globe,
@@ -9,8 +8,6 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
-import { STARTER_PACKS } from '../data/starterPacks.ts';
-import { SAMPLE_MODULE_PACKS } from '../data/sampleModulePacks.ts';
 import { useAppStore } from '../store/useAppStore.ts';
 import type { TrpgRulePreset } from '../types/index.ts';
 import {
@@ -28,6 +25,7 @@ import {
   type PackUpdateState,
 } from '../utils/discoverFeed.ts';
 import { parseStarlorePack } from '../utils/starlorePack.ts';
+import { adaptForeignPackText, adaptForeignPayload } from '../utils/packAdapters.ts';
 import { normalizePlotPlan } from '../utils/plotPlan.ts';
 import { applyUiSkin, type UiSkinId } from '../utils/uiSkins.ts';
 import { Alert, Badge, Button, Input, Modal, Textarea } from './ui/index.ts';
@@ -69,8 +67,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     updateSessionMeta,
     createSession,
   } = useAppStore();
-  const [tab, setTab] = useState<'starter' | 'feed' | 'workshop'>('starter');
-  const [selectedTag, setSelectedTag] = useState<string>('全部');
+  const [tab, setTab] = useState<'feed' | 'workshop'>('feed');
   const [feedUrl, setFeedUrl] = useState('');
   const [feedRawJson, setFeedRawJson] = useState('');
   const [feedItems, setFeedItems] = useState<DiscoverCardItem[]>([]);
@@ -84,27 +81,14 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const allTags = useMemo(() => {
-    const set = new Set<string>(['全部']);
-    for (const item of STARTER_PACKS) {
-      for (const t of item.tags) set.add(t);
-    }
-    return Array.from(set);
-  }, []);
-
-  const visibleStarter = useMemo(() => {
-    if (selectedTag === '全部') return STARTER_PACKS;
-    return STARTER_PACKS.filter((item) => item.tags.includes(selectedTag));
-  }, [selectedTag]);
-
   const existingNames = useMemo(
     () => new Set(characters.map((c) => c.name.trim())),
     [characters]
   );
 
-  /** 工坊索引 + 本地已装版本 → 每张卡片都带「新包 / 可更新 / 已最新」状态；内置示例包排在最前 */
+  /** 工坊索引 + 本地已装版本 → 每张卡片都带「新包 / 可更新 / 已最新」状态 */
   const indexedPacks = useMemo(
-    () => annotatePackIndex([...SAMPLE_MODULE_PACKS, ...feedPacks], installedPacks),
+    () => annotatePackIndex(feedPacks, installedPacks),
     [feedPacks, installedPacks]
   );
 
@@ -134,8 +118,26 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
         payload = await res.text();
       }
       const parsed = payload ? parseStarlorePack(payload) : null;
-      if (!parsed) throw new Error('不是有效的 .starlorepack 模组包（缺少格式标识或角色数据）');
-      const { pack } = parsed;
+      // 不是本应用导出的包时，尝试适配外部平台数据（SillyTavern / TavernAI 角色卡、Lorebook）
+      let pack = parsed?.pack ?? null;
+      let adaptedFrom: { platform: string; note?: string } | undefined;
+      let adaptedWarnings: string[] = [];
+      if (!pack && payload) {
+        const adapted =
+          typeof payload === 'string'
+            ? adaptForeignPackText(payload, item.name)
+            : adaptForeignPayload(payload, item.name);
+        if (adapted) {
+          pack = adapted.pack;
+          adaptedFrom = pack.adaptedFrom;
+          adaptedWarnings = adapted.warnings;
+        }
+      }
+      if (!pack) {
+        throw new Error(
+          '不是有效的 .starlorepack 模组包，也不像可适配的外部平台数据（SillyTavern / TavernAI 角色卡或 Lorebook）'
+        );
+      }
 
       const charResult = importCharacters(pack.characters);
       const wbResult = importWorldbooks(pack.worldbooks);
@@ -158,10 +160,25 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
         });
         updateSessionMeta(activeSessionId, { plot });
       }
+      // 包专属剧情规划：装到已有存档时一并写入「剧情玩法」（前提 / 规则 / 阶段目标）
+      if (pack.plot && activeSessionId) {
+        const merged = normalizePlotPlan({
+          ...(activeSession?.plot ?? {}),
+          ...pack.plot,
+          enabled: true,
+        });
+        updateSessionMeta(activeSessionId, { plot: merged });
+      }
 
       setInstalledPacks(recordInstalledPackVersion(item.id, item.version));
+      const plotMsg = pack.plot && activeSessionId ? '，并写入本存档剧情大纲' : '';
+      const originMsg = adaptedFrom
+        ? `，已适配自 ${adaptedFrom.platform}${adaptedFrom.note ? `（${adaptedFrom.note}）` : ''}`
+        : '';
+      const warnMsg =
+        adaptedWarnings.length > 0 ? `；注意：${adaptedWarnings.join('；')}` : '';
       setNotice(
-        `已直装「${pack.name}」v${item.version}：新增角色 ${charResult.added} 个、世界书 ${wbResult.added} 本。`
+        `已直装「${pack.name}」v${item.version}${originMsg}：新增角色 ${charResult.added} 个、世界书 ${wbResult.added} 本${plotMsg}${warnMsg}。`
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : '安装模组包失败');
@@ -387,22 +404,11 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
       z={70}
       maxWidthClass="max-w-2xl"
       icon={<Compass className="h-4 w-4 text-accent" />}
-      title="原创示例、订阅源与模组工坊"
-      subtitle="内置 MIT 示范剧本、自建 JSON 订阅源，或直接安装 .starlorepack 模组包"
+      title="订阅源与模组工坊"
+      subtitle="安装 .starlorepack 模组包，或导入其它平台（SillyTavern / TavernAI）适配的角色卡与世界书"
     >
       <div className="space-y-3">
         <div className="flex items-center gap-1.5 border-b border-line pb-2">
-          <Button
-            size="sm"
-            variant={tab === 'starter' ? 'primary' : 'ghost'}
-            icon={<BookOpen className="h-3.5 w-3.5" />}
-            onClick={() => {
-              setTab('starter');
-              setError(null);
-            }}
-          >
-            内置原创示例（MIT）
-          </Button>
           <Button
             size="sm"
             variant={tab === 'feed' ? 'primary' : 'ghost'}
@@ -423,35 +429,14 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
               setError(null);
             }}
           >
-            模组工坊（.starlorepack）
+            模组工坊（模组包 / 外部卡）
           </Button>
         </div>
 
         {notice && <Alert tone="success">{notice}</Alert>}
         {error && <Alert tone="danger">{error}</Alert>}
 
-        {tab === 'starter' ? (
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-1.5">
-              {allTags.map((tag) => (
-                <button
-                  key={tag}
-                  type="button"
-                  onClick={() => setSelectedTag(tag)}
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] cursor-pointer border transition ${
-                    selectedTag === tag
-                      ? 'border-accent bg-accent-soft text-accent'
-                      : 'border-line bg-raised text-fg-muted hover:text-fg'
-                  }`}
-                >
-                  {tag}
-                </button>
-              ))}
-            </div>
-
-            <div className="space-y-2">{visibleStarter.map(renderCard)}</div>
-          </div>
-        ) : tab === 'feed' ? (
+        {tab === 'feed' ? (
           <div className="space-y-3">
             <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
               星语剧场不托管也不内置第三方角色库。请仅加载您自建或确认采用 CC0 / CC-BY / MIT
@@ -509,8 +494,10 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
         ) : (
           <div className="space-y-3">
             <Alert tone="info" icon={<ShieldCheck className="h-4 w-4" />}>
-              工坊直装会把 .starlorepack 里的角色卡、世界书、正文规则、扩展与提示词预设一次性写进本地；
-              远程包需要清单提供下载地址。安装前请自行确认授权与内容安全。
+              工坊直装会把模组包里的角色卡、世界书、正文规则、扩展与提示词预设一次性写进本地；
+              也支持直接装入其它平台（SillyTavern / TavernAI 等）的角色卡 JSON 或 Lorebook，
+              由应用自动适配成内部格式（安装摘要会注明来源）。远程包需要清单提供下载地址。
+              安装前请自行确认授权与内容安全。
             </Alert>
 
             {indexedPacks.length === 0 ? (

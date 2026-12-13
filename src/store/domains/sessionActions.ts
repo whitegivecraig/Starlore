@@ -63,6 +63,13 @@ export function branchSessionInState(
     id: uid('sess'),
     title: `${target.title} (分支)`,
     messages: clonedMessages,
+    // 从历史中间回溯分叉时，末尾那份 worldState 描述的是「未来」，带进新分支就是污染；
+    // 只有从末尾分叉才能继承，且必须深拷贝，避免父子存档共享同一个账本引用。
+    ...(idx < target.messages.length - 1
+      ? { worldState: undefined }
+      : target.worldState
+        ? { worldState: structuredClone(target.worldState) }
+        : {}),
     ...(lastVars ? { variables: { ...lastVars } } : { variables: undefined }),
     parentSessionId: target.id,
     branchPointMessageId: messageId,
@@ -551,7 +558,14 @@ export function restorePendingDeleteInState(
 export function importStoryInState(
   prev: PersistedState,
   draft: StoryDraft,
-  links: { characterId: string; personaId: string; worldbookId?: string; castIds?: string[] }
+  links: {
+    characterId: string;
+    personaId: string;
+    worldbookId?: string;
+    castIds?: string[];
+    /** 整包导入时按角色原名把待办重绑到刚导入的新角色 id */
+    resolveCharacterIdByName?: (name: string) => string | undefined;
+  }
 ): { state: PersistedState; result: ChatSession } {
   const character =
     prev.characters.find((c) => c.id === links.characterId) || prev.characters[0];
@@ -589,6 +603,24 @@ export function importStoryInState(
       ? { trackAffection: draft.trackAffection }
       : {}),
     ...(draft.variables ? { variables: { ...draft.variables } } : {}),
+    // 时间线锚点是 id 无关的展示信息，整包导入时随剧情带过来。
+    ...(typeof draft.timelineOrder === 'number' && Number.isFinite(draft.timelineOrder)
+      ? { timelineOrder: draft.timelineOrder }
+      : {}),
+    ...(draft.timelineEra ? { timelineEra: draft.timelineEra } : {}),
+    // 离队待办按角色名重绑到新 id；其余世界状态字段（在场列表等）不随包迁移，
+    // 避免旧 id 让新世界书条件误触发。
+    ...(draft.pendingTasks && draft.pendingTasks.length > 0
+      ? {
+          worldState: {
+            pendingTasks: draft.pendingTasks.map((task) => ({
+              ...task,
+              characterId:
+                links.resolveCharacterIdByName?.(task.characterName) ?? task.characterId,
+            })),
+          },
+        }
+      : {}),
     plot: draft.plot ? normalizePlotPlan(draft.plot) : undefined,
     messages,
     updatedAt: now,
@@ -745,6 +777,7 @@ export function importSessionBundleInState(
       personaId,
       worldbookId,
       castIds,
+      resolveCharacterIdByName: (name) => charIdByOrigName.get(name.trim()),
     }
   );
 

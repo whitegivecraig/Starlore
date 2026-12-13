@@ -9,6 +9,8 @@ import { Button, IconButton, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './utils/lazyRetry.ts';
+import { OnboardingTour } from './components/OnboardingTour.tsx';
+import { hasSeenOnboarding, ONBOARDING_REPLAY_EVENT } from './utils/onboarding.ts';
 // 更新检查在启动 2 秒后才跑；appUpdater 已被 feedback/UpdateModal 静态引用，必然在主包内
 import {
   checkForAppUpdate,
@@ -168,6 +170,14 @@ export function App() {
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  /** 每次打开换一个 key，让教程组件重新挂载、回到第 1 步 */
+  const [onboardingRun, setOnboardingRun] = useState(0);
+
+  const openOnboarding = useCallback(() => {
+    setOnboardingRun((v) => v + 1);
+    setOnboardingOpen(true);
+  }, []);
   const [roomOpen, setRoomOpen] = useState(() =>
     Boolean(extractRoomInviteFromUrl(window.location.href))
   );
@@ -444,6 +454,19 @@ export function App() {
     setSettingsOpen(true);
   };
 
+  // 新手教程：首次启动自动弹一次（延后 600ms，避开更新弹窗抢焦点）；之后靠设置页按钮重看
+  useEffect(() => {
+    if (hasSeenOnboarding()) return;
+    const timer = window.setTimeout(openOnboarding, 600);
+    return () => window.clearTimeout(timer);
+  }, [openOnboarding]);
+
+  useEffect(() => {
+    const onReplay = () => openOnboarding();
+    window.addEventListener(ONBOARDING_REPLAY_EVENT, onReplay);
+    return () => window.removeEventListener(ONBOARDING_REPLAY_EVENT, onReplay);
+  }, [openOnboarding]);
+
   /**
    * 关窗时才记账：notice 档关掉即不再打扰；forced 档不写 seen（下次启动继续拦），
    * 只把提示降级成顶部横幅，避免用户被彻底锁在门外。
@@ -573,6 +596,20 @@ export function App() {
 
             {/* 窄屏：存档列表走抽屉 */}
             <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+
+            <OnboardingTour
+              key={onboardingRun}
+              open={onboardingOpen}
+              onClose={() => setOnboardingOpen(false)}
+              onOpenSettings={(tab) => {
+                setOnboardingOpen(false);
+                handleOpenSettings(tab as SettingsTab);
+              }}
+              onOpenButler={() => {
+                setOnboardingOpen(false);
+                setWorkbenchOpen(true);
+              }}
+            />
 
             {settingsOpen && (
               <Suspense fallback={null}>

@@ -1,11 +1,13 @@
 import type {
   Character,
+  PlotPlan,
   StarloreExtension,
   TrpgRulePreset,
   Worldbook,
 } from '../types/index.ts';
 import type { PromptBlock } from './promptPreset.ts';
 import type { TextRule } from './regexRules.ts';
+import { normalizePlotPlan } from './plotPlan.ts';
 import { sha256Hex } from './sha256.ts';
 
 export { sha256Hex } from './sha256.ts';
@@ -32,6 +34,16 @@ export interface StarlorePack {
   promptBlocks?: PromptBlock[];
   /** 提示词预设的展示名，仅用于导入确认摘要 */
   promptPresetName?: string;
+  /**
+   * 可选携带本包专属的「剧情玩法」规划（前提 / 玩法规则 / 阶段目标 / 严格度）。
+   * 安装到已有存档时写入该存档的 plot；不替代角色与世界书内容。
+   */
+  plot?: PlotPlan;
+  /**
+   * 外部平台适配标记：安装摘要里注明「从哪来」，便于用户判断来源。
+   * 仅元数据，不参与解析校验。
+   */
+  adaptedFrom?: { platform: string; note?: string };
 }
 
 export interface BuildStarlorePackInput {
@@ -45,6 +57,13 @@ export interface BuildStarlorePackInput {
   uiSkinId?: string;
   promptBlocks?: PromptBlock[];
   promptPresetName?: string;
+  /** 包专属剧情规划；缺省时安装不会改动当前存档的 plot */
+  plot?: Partial<PlotPlan>;
+  /**
+   * 外部平台适配标记（SillyTavern / TavernAI 等）。仅写入摘要，
+   * 安装时会注明「已适配自哪个平台」。
+   */
+  adaptedFrom?: { platform: string; note?: string };
 }
 
 export interface ParsedStarlorePack {
@@ -114,6 +133,17 @@ export async function buildStarlorePack(
         : {}),
       ...(input.promptPresetName?.trim()
         ? { promptPresetName: input.promptPresetName.trim() }
+        : {}),
+      ...(input.plot ? { plot: normalizePlotPlan(input.plot) } : {}),
+      ...(input.adaptedFrom?.platform?.trim()
+        ? {
+            adaptedFrom: {
+              platform: input.adaptedFrom.platform.trim(),
+              ...(input.adaptedFrom.note?.trim()
+                ? { note: input.adaptedFrom.note.trim() }
+                : {}),
+            },
+          }
         : {}),
     },
     mediaRefsCount,
@@ -196,6 +226,10 @@ export interface StarlorePackSummary {
   promptPresetName?: string;
   uiSkinId?: string;
   trpgPreset?: string;
+  /** 是否携带包专属剧情规划（前提 / 规则 / 阶段目标） */
+  hasPlot?: boolean;
+  /** 外部平台适配来源（SillyTavern / TavernAI 等），仅展示用 */
+  adaptedFrom?: { platform: string; note?: string };
   /** 包内媒体引用总数 */
   mediaRefs: number;
   /** 因内容哈希去重而少传输的媒体次数 */
@@ -215,6 +249,15 @@ export function summarizeStarlorePack(parsed: ParsedStarlorePack): StarlorePackS
     ...(pack.promptPresetName ? { promptPresetName: pack.promptPresetName } : {}),
     ...(pack.uiSkinId ? { uiSkinId: pack.uiSkinId } : {}),
     ...(pack.trpgPreset ? { trpgPreset: pack.trpgPreset } : {}),
+    ...(pack.plot ? { hasPlot: true } : {}),
+    ...(pack.adaptedFrom?.platform?.trim()
+      ? {
+          adaptedFrom: {
+            platform: pack.adaptedFrom.platform.trim(),
+            ...(pack.adaptedFrom.note?.trim() ? { note: pack.adaptedFrom.note.trim() } : {}),
+          },
+        }
+      : {}),
     mediaRefs: mediaRefsCount,
     deduplicatedMedia: deduplicatedMediaCount,
   };

@@ -121,7 +121,8 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
           messageCount: draft.toIndex,
           content: draft.content,
           source: 'auto',
-          shareable: true,
+          // 用户关掉了共享就一直是关的：新摘要继承旧摘要的可见性，不能擅自重新打开
+          shareable: stats.latest ? stats.latest.shareable : true,
         });
         failure.current = null;
         // 增量水位：这一轮只覆盖了预算内的部分，剩下的下一轮接着推进

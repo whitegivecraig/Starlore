@@ -1,5 +1,6 @@
-import type { Character, ChatMessage, UserPersona } from '../../types/index.ts';
+import type { Character, ChatMessage, TrpgRulePreset, UserPersona } from '../../types/index.ts';
 import type { Responder } from '../../utils/promptBuilder.ts';
+import { computeCastSilentTurns, SPOTLIGHT_SILENT_THRESHOLD, type SpotlightCastMember } from '../../utils/directorEngine.ts';
 
 const AUTO_REPLY_ID = '__auto__';
 
@@ -108,4 +109,96 @@ export function resolveTheaterTurnPlan(opts: {
 
   const theaterPrompt = `（剧场自主演戏轮次：上一轮发言或行动的是「${lastSpeakerName}」。${speakerInstruction}）${goalHint}`;
   return { targetResponder, theaterPrompt };
+}
+
+/**
+ * 把当前存档里的「在场 NPC」整理成聚光灯候选：带上沉默轮次与世界账本里的一行式立场。
+ * - 主角角色卡默认视为在场；在场列表非空时，其余配角按列表过滤（离场的人不再抢戏）；
+ * - 沉默轮次按真实消息回算，不依赖存档额外字段。
+ */
+export function buildSpotlightCastMembers(params: {
+  lead: Character;
+  cast: Character[];
+  messages: ChatMessage[];
+  presentCharacterIds?: string[];
+  stances?: Record<string, string>;
+}): SpotlightCastMember[] {
+  const present = (Array.isArray(params.presentCharacterIds) ? params.presentCharacterIds : [])
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const presentSet = new Set(present);
+  const pool: Character[] = [];
+  const seen = new Set<string>();
+  const push = (character: Character | undefined | null) => {
+    if (!character || seen.has(character.id)) return;
+    seen.add(character.id);
+    pool.push(character);
+  };
+  push(params.lead);
+  for (const member of params.cast) {
+    // 在场列表非空时只保留真正在场的人；主角角色卡始终保留，避免场景里没人能接话
+    if (presentSet.size > 0 && !presentSet.has(member.id)) continue;
+    push(member);
+  }
+
+  const names: Record<string, string> = {};
+  for (const member of pool) names[member.id] = member.name;
+  const silentTurns = computeCastSilentTurns(params.messages, pool.map((c) => c.id), {
+    castNames: names,
+  });
+
+  return pool.map((member) => ({
+    id: member.id,
+    name: member.name,
+    silentTurns: silentTurns[member.id] ?? 0,
+    ...(params.stances?.[member.id] ? { stance: params.stances[member.id] } : {}),
+  }));
+}
+
+/** 分角接力时单条气泡的约束（由生成层拼进 system 消息） */
+export interface RelaySpeechInstructionInput {
+  speakerName: string;
+  /** 连续多少轮没开口：达到聚光灯阈值时额外提醒 */
+  silentTurns?: number;
+  /** 世界账本里该角色此刻的立场 / 意图 */
+  stance?: string;
+  /** 开启 TRPG 规则：触发检定时停在待掷骰时刻 */
+  trpgPreset?: TrpgRulePreset;
+  /** 本轮后面还有几位角色要接话，用于避免把整场戏讲完 */
+  remainingSpeakers?: number;
+}
+
+/**
+ * 组装「分角接力」单角色指令：只扮演该角色一人，2~4 句短气泡，
+ * 禁止替玩家或其他 NPC 代言；沉默过久 / 有立场 / 触发检定时追加对应提醒。
+ */
+export function buildRelaySpeechInstruction(input: RelaySpeechInstructionInput): string {
+  const name = input.speakerName.trim() || '本角角色';
+  const silentTurns = Number.isFinite(input.silentTurns) ? Math.floor(input.silentTurns ?? 0) : 0;
+  const lines: string[] = [
+    `【分角接力 · 本条回复只扮演「${name}」一人】`,
+    `1. 只写「${name}」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。`,
+    '2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。',
+    '3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。',
+    `4. 不要用「${name}：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。`,
+  ];
+  if (silentTurns >= SPOTLIGHT_SILENT_THRESHOLD) {
+    lines.push(
+      `5. 【聚光灯】「${name}」已连续 ${silentTurns} 轮没有真正参与，这次先给一个能推动关系或局势的真实回应，不要再把话头让给别人。`
+    );
+  }
+  const stance = input.stance?.trim();
+  if (stance) {
+    lines.push(`【此刻的立场/意图】${stance}（自然的顺着它演，不要把这句话直接念出来）`);
+  }
+  const remaining = Math.floor(Number(input.remainingSpeakers));
+  if (Number.isFinite(remaining) && remaining > 0) {
+    lines.push(`【接力提示】本轮后面还有 ${remaining} 位角色要接话，不要一次把整场戏讲完。`);
+  }
+  if (input.trpgPreset && input.trpgPreset !== 'none') {
+    lines.push(
+      '【规则驱动】若本轮触发检定，停在需要掷骰的时刻：按规则输出【检定：技能或属性|DC数字】或【检定：技能|技能数字】，等待玩家投骰，不要替玩家结算结果。'
+    );
+  }
+  return lines.join('\n');
 }

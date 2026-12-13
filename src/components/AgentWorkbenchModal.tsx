@@ -35,6 +35,12 @@ import {
   type WorkbenchState,
 } from '../utils/agentWorkbench.ts';
 import { planOnline } from '../utils/agentPlanner.ts';
+import {
+  buildFeatureRecommendations,
+  type FeatureRecommendation,
+  type RecommendationAction,
+} from '../utils/featureRecommender.ts';
+import { TIDE_TEXT_RULES } from '../data/tideBelow/index.ts';
 import { resolvedWorldbookId } from '../utils/sessionMemory.ts';
 import { searchManual, type ManualSearchResult } from '../data/manualKnowledge.ts';
 
@@ -174,6 +180,27 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   );
 
   const onlineReady = apiConfig.baseUrl.trim().length > 0;
+
+  /** 「推荐开启」清单：按当前配置现算，开启后对应条目自动消失 */
+  const recommendations = useMemo(
+    () =>
+      buildFeatureRecommendations({
+        apiConfigured: onlineReady,
+        autoSummary: Boolean(apiConfig.autoSummary),
+        autoRefineCards: Boolean(apiConfig.autoRefineCards),
+        autoRead: mediaConfig.voice.autoRead,
+        textRuleCount: textRules.length,
+        worldbookCount: worldbooks.length,
+      }),
+    [
+      onlineReady,
+      apiConfig.autoSummary,
+      apiConfig.autoRefineCards,
+      mediaConfig.voice.autoRead,
+      textRules.length,
+      worldbooks.length,
+    ]
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -392,6 +419,37 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
     setInput('');
   }, []);
 
+  /** 推荐清单的落地动作：跳设置页 / 直接开启开关 / 补默认排版规则 */
+  const applyRecommendation = useCallback(
+    (rec: FeatureRecommendation) => {
+      const action: RecommendationAction = rec.action;
+      if (action.kind === 'settings') {
+        onOpenSettings(action.tab);
+        return;
+      }
+      if (action.kind === 'toggle_api') {
+        updateApiConfig({ [action.key]: true });
+        return;
+      }
+      if (action.kind === 'toggle_media_voice_auto_read') {
+        updateMediaConfig({ voice: { ...mediaConfig.voice, autoRead: true } });
+        return;
+      }
+      // apply_default_text_rules：与《潮汐之下》预设同款的通用排版规则，按 id 去重
+      const existing = new Set(textRules.map((r) => r.id));
+      const adding = TIDE_TEXT_RULES.filter((r) => !existing.has(r.id));
+      if (adding.length > 0) setTextRules([...textRules, ...adding]);
+    },
+    [
+      onOpenSettings,
+      updateApiConfig,
+      updateMediaConfig,
+      mediaConfig.voice,
+      textRules,
+      setTextRules,
+    ]
+  );
+
   /** 待确认的那一轮：只对最近一条未应用的助手消息算预览 */
   const pending = useMemo(
     () =>
@@ -489,6 +547,39 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
             <ScenePresetPicker compact />
           </div>
         </details>
+      )}
+
+      {/* 推荐开启：按当前配置现算，开启后条目自动消失；接了模型才谈得上创作 */}
+      {workbenchTab === 'chat' && (
+        <div className="shrink-0 space-y-1.5 rounded-xl border border-line bg-raised/60 p-2">
+          <p className="px-1 text-[11px] font-medium text-fg-muted">
+            推荐开启 · 按你当前配置自动生成
+          </p>
+          {recommendations.length === 0 ? (
+            <p className="px-1 pb-1 text-[11px] text-fg-subtle">
+              该开的都开好了。想让 AI 代劳，直接在下面说需求。
+            </p>
+          ) : (
+            recommendations.map((rec) => (
+              <div
+                key={rec.id}
+                className="flex items-center justify-between gap-2 rounded-lg px-1.5 py-1"
+              >
+                <div className="min-w-0">
+                  <p className="text-[12px] font-medium text-fg">{rec.title}</p>
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-fg-muted">{rec.reason}</p>
+                </div>
+                <Button
+                  size="xs"
+                  variant="secondary"
+                  onClick={() => applyRecommendation(rec)}
+                >
+                  {rec.action.label}
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
       )}
 
       {workbenchTab === 'linter' ? (

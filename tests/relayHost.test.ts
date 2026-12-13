@@ -45,6 +45,23 @@ const KEY_STR = (() => {
 const ROOM_ID = 'ROOMTEST';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * 轮询等待某个条件成立：并行跑全量测试时 CPU 忙，固定 sleep 容易提前醒来，
+ * 这里统一改成「等到条件成立为止」，超时才报错，避免偶发失败。
+ */
+async function waitFor(
+  check: () => boolean,
+  timeoutMs = 3000,
+  stepMs = 10
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await sleep(stepMs);
+  }
+  throw new Error('waitFor 超时：条件在预期时间内没有成立');
+}
+
 async function guestUplink(
   transport: FakeTransport,
   peerId: string,
@@ -115,6 +132,7 @@ test('host 轮询发现成员、上抛指令、剔除离线', async () => {
   });
   await sleep(80);
 
+  await waitFor(() => directives.length === 1 && membersSeen.includes(2));
   assert.deepEqual(directives, ['我检定侦查']);
   assert.ok(membersSeen.some((n) => n === 2), '成员列表应变为 2 人');
 
@@ -122,7 +140,7 @@ test('host 轮询发现成员、上抛指令、剔除离线', async () => {
   await sleep(40);
   assert.deepEqual(directives, ['我检定侦查']);
 
-  await sleep(160);
+  await waitFor(() => host.currentSnapshot.members.length === 1);
   const finalMembers = host.currentSnapshot.members;
   assert.equal(finalMembers.length, 1, '离线成员应被剔除');
   await host.close();
@@ -190,13 +208,12 @@ test('host / guest 端到端：加入、指令上行、公开回合事件下发'
   await peer.start();
 
   // guest 应拉到含 DM 的快照
-  await sleep(80);
-  assert.ok(seenByGuest.length >= 1);
+  await waitFor(() => seenByGuest.length >= 1);
   assert.ok(seenByGuest[0].members.some((m) => m.role === 'dm'));
 
   // guest 发言 → host 收到
   await peer.sendDirective('我推开酒馆的门');
-  await sleep(80);
+  await waitFor(() => guestDirective === '我推开酒馆的门');
   assert.equal(guestDirective, '我推开酒馆的门');
 
   // host 回合结束（公开）→ guest 增量收到 turnEnd
@@ -206,18 +223,22 @@ test('host / guest 端到端：加入、指令上行、公开回合事件下发'
     speakerName: '旁白',
     content: '门轴吱呀作响。',
   });
-  await sleep(100);
+  await waitFor(() =>
+    seenByGuest.at(-1)?.events.some((e) => e.kind === 'turnEnd' && e.messageId === 'msg-9') ===
+    true
+  );
 
   const last = seenByGuest.at(-1);
   assert.ok(last);
   assert.ok(last.seq >= 2);
   const turnEnd = last.events.find((e) => e.kind === 'turnEnd' && e.messageId === 'msg-9');
   assert.ok(turnEnd, 'guest 应看到 host 的公开 turnEnd 事件');
+  await waitFor(() => peer.pendingText === null);
   assert.equal(peer.pendingText, null, '指令被 host 认领后 guest 应清除待发');
 
   // host 关闭 → guest 收到 closed 提示
   await host.close();
-  await sleep(80);
+  await waitFor(() => seenByGuest.at(-1) !== last);
   const afterClose = seenByGuest.at(-1);
   assert.ok(afterClose?.closedAt, 'guest 应感知房间关闭');
 
@@ -240,7 +261,7 @@ test('guest 离线检测：host 快照消失后触发 onHostAway', async () => {
     },
   });
   await peer.start();
-  await sleep(60);
+  await waitFor(() => away);
   assert.equal(away, true);
   peer.stop();
 });
@@ -313,20 +334,25 @@ test('在线状态：心跳变慢先标记 away，超时才移出成员表', asy
     activeSessionId: 'sess-1',
     transport,
     tickIntervalMs: 20,
-    memberTimeoutMs: 150,
+    memberTimeoutMs: 600,
     minPublishIntervalMs: 0,
   });
   await host.start();
   await guestUplink(transport, 'p-guest');
-  await sleep(40);
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence === 'online'
+  );
   assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'online');
 
   // 模拟浏览器后台降频：超过一半超时窗口没有新上行
-  await sleep(85);
+  await waitFor(
+    () => host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence === 'away'
+  );
   assert.equal(host.currentSnapshot.members.find((m) => m.peerId === 'p-guest')?.presence, 'away');
 
   // 超过超时窗口后才移出
-  await sleep(100);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-guest') === false);
   assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-guest'), false);
   await host.stop();
 });

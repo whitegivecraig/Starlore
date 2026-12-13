@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   ChevronRight,
+  Clock,
   Cpu,
   FlaskConical,
   RefreshCw,
@@ -627,22 +628,24 @@ export const ApiPanel: React.FC = () => {
         </SectionCard>
       </div>
 
-      {/* ── 旁路小模型（Sidecar）分流 ─────────────────────────── */}
+      {/* ── 并列：旁路小模型分流 + 进阶参数与自动化 ───────────── */}
       <SidecarConfigSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
+      <ApiAdvancedSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
 
-      {/* ── 峰谷定价（默认折叠） ─────────────────────────── */}
-      <PricingPanel apiConfig={apiConfig} />
-
-      {/* ── 账户余额（默认折叠） ─────────────────────────── */}
-      <details className="group rounded-xl border border-line bg-surface/40">
+      {/* ── 账户余额 + 峰谷定价：合并成一卡，置底 ────────────── */}
+      <details
+        className="group rounded-xl border border-line bg-surface/40 xl:col-span-2"
+        data-setting-anchor="api-balance"
+      >
         <summary className="flex cursor-pointer list-none items-center justify-between px-3.5 py-2.5 text-xs font-medium text-fg hover:bg-hover/60 rounded-xl">
           <span className="inline-flex items-center gap-2">
             <Wallet className="h-3.5 w-3.5 text-success" />
-            账户余额查询
+            账户余额与峰谷定价
           </span>
           <ChevronRight className="h-3.5 w-3.5 text-fg-muted transition-transform group-open:rotate-90" />
         </summary>
         <div className="border-t border-line/60 p-3">
+          <div className="grid gap-3 lg:grid-cols-2">
           <SectionCard
             title="账户余额"
             icon={<Wallet className="h-3.5 w-3.5 text-success" />}
@@ -737,13 +740,12 @@ export const ApiPanel: React.FC = () => {
           </div>
         </details>
       </SectionCard>
+          <SectionCard title="峰谷定价" icon={<Clock className="h-3.5 w-3.5 text-accent" />}>
+            <PricingPanel embedded apiConfig={apiConfig} />
+          </SectionCard>
+          </div>
         </div>
       </details>
-
-      {/* ── 高级参数与自动化（默认折叠） ───────────────────── */}
-      <div className="xl:col-span-2">
-        <ApiAdvancedSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
-      </div>
     </div>
   );
 };

@@ -323,3 +323,245 @@ test('promptBuilder: 世界状态文本块不超过 300 字，脏数据不注入
   const dirtyText = dirty.messages.map((m) => m.content).join('\n');
   assert.equal(dirtyText.includes('【当前世界状态'), false);
 });
+
+// ── promptBuilder：NPC 一行式立场只为在场 / 焦点角色注入 ────────────────
+
+const castChen: Character = {
+  id: 'char-b',
+  name: '陈默',
+  avatar: '🕵️',
+  tagline: '不爱多话的同伴',
+  personality: '冷静',
+  scenario: '',
+  speakingStyle: '',
+  firstMessage: '',
+};
+
+function worldStateBlockOf(worldState: WorldLedger, cast: Character[] = [castChen]): string {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'stance-1', role: 'user', content: '我们坐下。', timestamp: 1 }],
+    apiConfig,
+    cast,
+    worldState,
+  });
+  const systemText = built.messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n');
+  const start = systemText.indexOf('【当前世界状态');
+  return start >= 0 ? systemText.slice(start) : '';
+}
+
+test('promptBuilder: 只为在场角色注入立场，离场配角的立场不回到注意力中心', () => {
+  const block = worldStateBlockOf({
+    location: '旧港酒馆',
+    presentCharacterIds: ['char-a', 'char-b'],
+    stances: {
+      'char-a': '想留住玩家，但嘴上不肯说',
+      'char-b': '暗中提防随行的陌生人',
+      'char-c': '已经离场的人不该出现',
+    },
+  });
+  assert.ok(block.includes('角色当前意图：林晚=想留住玩家，但嘴上不肯说；陈默=暗中提防随行的陌生人'));
+  assert.equal(block.includes('已经离场的人不该出现'), false);
+  assert.equal(block.includes('char-c'), false);
+});
+
+test('promptBuilder: 没在场列表时只注重点名 / 焦点角色，旧账本无立场不受影响', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'stance-2', role: 'user', content: '他挡在门口。', timestamp: 1 }],
+    apiConfig,
+    cast: [castChen],
+    responder: { kind: 'cast', id: 'char-b', name: '陈默' },
+    worldState: { stances: { 'char-a': '想留住玩家', 'char-b': '不想再被当成工具' } },
+  });
+  const systemText = built.messages
+    .filter((m) => m.role === 'system')
+    .map((m) => m.content)
+    .join('\n');
+  // 本轮发言目标是陈默：只给他的立场，主角的意图不泄进别的角色上下文
+  assert.ok(systemText.includes('陈默=不想再被当成工具'));
+  assert.equal(systemText.includes('林晚=想留住玩家'), false);
+
+  const legacy = worldStateBlockOf({ timeLabel: '黄昏', presentCharacterIds: ['char-b'] });
+  assert.ok(legacy.includes('时间：黄昏'));
+  assert.equal(legacy.includes('角色当前意图'), false);
+});
+
+test('promptBuilder: 立场行只占用剩余预算，整块始终不超过 300 字', () => {
+  const longStance = '想'.repeat(40);
+  const block = worldStateBlockOf(
+    {
+      timeLabel: '第2天 23:50',
+      weather: '暴雨',
+      location: '旧港仓库顶层',
+      presentCharacterIds: ['char-a', 'char-b', 'char-c', 'char-d', 'char-e'],
+      flags: { 追兵已到: true, 已锁门: true },
+      stances: {
+        'char-a': longStance,
+        'char-b': longStance,
+        'char-c': longStance,
+        'char-d': longStance,
+        'char-e': longStance,
+      },
+    },
+    [castChen, { ...castChen, id: 'char-c', name: '周行' }]
+  );
+  assert.ok(block.length <= 300, `世界状态块长度 ${block.length} 超过 300`);
+  assert.ok(block.includes('角色当前意图：'));
+});
+
+// ── 收口接线：离队待办注入、主动唤醒信号、记忆措辞 ─────────────────────────
+
+const castMember = (index: number): Character => ({
+  ...castChen,
+  id: `char-${index}`,
+  name: `配角${['零', '一', '二', '三', '四', '五', '六'][index] ?? index}`,
+});
+
+const SEVEN_CAST = Array.from({ length: 7 }, (_, i) => castMember(i));
+
+const systemTextOf = (built: ReturnType<typeof buildPromptMessages>): string =>
+  built.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
+
+function activeCastNames(built: ReturnType<typeof buildPromptMessages>): string[] {
+  const text = systemTextOf(built);
+  const m = text.match(/【已登场的配角[^\]]*】\n([\s\S]*?)\n（这些人物/);
+  if (!m) return [];
+  return m[1]
+    .split('\n')
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice(2).split('｜')[0]);
+}
+
+test('promptBuilder: 离队待办独立成段注入，提示模型自然安排返程', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'pending-1', role: 'user', content: '店里只剩我们俩。', timestamp: 1 }],
+    apiConfig,
+    cast: [castChen],
+    worldState: {
+      location: '旧港',
+      presentCharacterIds: ['char-a'],
+      pendingTasks: [
+        {
+          id: 'task-1',
+          characterId: 'char-b',
+          characterName: '陈默',
+          task: '去北岸接回失踪的货',
+          dueHint: '下次涨潮',
+        },
+      ],
+    },
+  });
+  const sys = systemTextOf(built);
+  assert.ok(sys.includes('【离队去向与返程约定】'));
+  assert.ok(sys.includes('陈默：去北岸接回失踪的货（预计：下次涨潮）'));
+  assert.ok(sys.includes('自然安排该角色带着进展或结果回到现场'));
+});
+
+test('promptBuilder: 完整地点标记立场 + 2 条待办互不挤占，返程引导不被截断', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'pending-2', role: 'user', content: '店里只剩我们俩。', timestamp: 1 }],
+    apiConfig,
+    cast: [castChen],
+    worldState: {
+      timeLabel: '第2天 23:50',
+      weather: '暴雨',
+      location: '旧港仓库顶层',
+      presentCharacterIds: ['char-a', 'char-b'],
+      flags: { 追兵已到: true, 已锁门: true },
+      stances: {
+        'char-a': '想留住玩家但嘴上不肯说',
+        'char-b': '暗中提防随行的陌生人',
+      },
+      pendingTasks: [
+        {
+          id: 'pt-1',
+          characterId: 'char-b',
+          characterName: '陈默',
+          task: '去北岸接回失踪的货',
+          dueHint: '下次涨潮',
+        },
+        {
+          id: 'pt-2',
+          characterId: 'char-c',
+          characterName: '周行',
+          task: '回旧港打听追兵的动向',
+          dueHint: '天亮前',
+        },
+      ],
+    },
+  });
+  const sys = systemTextOf(built);
+  const wsStart = sys.indexOf('【当前世界状态');
+  const pendingStart = sys.indexOf('【离队去向与返程约定】');
+  assert.ok(wsStart >= 0 && pendingStart > wsStart, '待办段应紧跟世界状态之后');
+  const worldBlock = sys.slice(wsStart, pendingStart);
+  assert.ok(worldBlock.length <= 300, `世界状态块 ${worldBlock.length} 字超过 300`);
+  // 立场行完整保留，没有被待办挤出预算
+  assert.ok(
+    worldBlock.includes('角色当前意图：林晚=想留住玩家但嘴上不肯说；陈默=暗中提防随行的陌生人')
+  );
+  // 两条待办与末尾返程引导句都在
+  assert.ok(sys.includes('- 陈默：去北岸接回失踪的货（预计：下次涨潮）'));
+  assert.ok(sys.includes('- 周行：回旧港打听追兵的动向（预计：天亮前）'));
+  assert.ok(sys.includes('自然安排该角色带着进展或结果回到现场'));
+});
+
+test('promptBuilder: 账本在场角色会被优先唤醒进活跃配角', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'wake-1', role: 'user', content: '天亮前都别睡。', timestamp: 1 }],
+    apiConfig,
+    cast: SEVEN_CAST,
+    worldState: { presentCharacterIds: ['char-6'] },
+  });
+  const names = activeCastNames(built);
+  assert.ok(names.includes('配角六'), `活跃配角：${names.join('、')}`);
+  assert.equal(names.includes('配角零'), false, '没有任何信号的角色不该挤掉被点名的在场者');
+});
+
+test('promptBuilder: 本存档记忆的悬念与关系段会唤醒对应配角', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'wake-2', role: 'user', content: '你还记得那批货吗。', timestamp: 1 }],
+    apiConfig,
+    cast: SEVEN_CAST,
+    localMemory: [
+      '【未解决悬念】',
+      '- 配角零答应的回程尚未兑现。',
+      '【关系现状】',
+      '- 众人仍在互相试探。',
+    ].join('\n'),
+  });
+  const names = activeCastNames(built);
+  assert.ok(names.includes('配角零'), `活跃配角：${names.join('、')}`);
+});
+
+test('promptBuilder: 本存档记忆是已发生事实，跨存档记忆有中性容器头', () => {
+  const built = buildPromptMessages({
+    character,
+    persona,
+    history: [{ id: 'mem-1', role: 'user', content: '继续。', timestamp: 1 }],
+    apiConfig,
+    localMemory: '【关键事件】\n- 旧伤在雨夜复发过。',
+    worldMemory:
+      '【世界观共享记忆｜雾港设定】\n引潮者的锚定物不可损毁。',
+  });
+  const sys = systemTextOf(built);
+  assert.ok(sys.includes('【长期记忆｜本存档已发生的事实，不是当前对话】'));
+  // 中性容器：chronicle 开头的整段不再被统一降级成「仅作参考」
+  assert.ok(sys.includes('【世界观与跨存档记忆】\n【世界观共享记忆｜雾港设定】'));
+  assert.equal(sys.includes('【其他存档的共享背景｜仅作参考'), false);
+  assert.equal(sys.includes('以下是已确立的事实'), false);
+});

@@ -1,4 +1,17 @@
 import type { WorldLedger } from '../types/index.ts';
+import {
+  cleanStanceText,
+  derivePendingTaskId,
+  MAX_PENDING_DUE_CHARS,
+  MAX_PENDING_NAME_CHARS,
+  MAX_PENDING_TASKS,
+  MAX_PENDING_TASK_CHARS,
+} from './worldState.ts';
+import type {
+  PendingWorldTask,
+  WorldLedgerWithTasks,
+  WorldStatePatch,
+} from './worldState.ts';
 
 /**
  * 世界账本自动演化 · 纯逻辑层
@@ -41,6 +54,10 @@ const EVOLVE_FIELD_CHARS = 40;
 const EVOLVE_MAX_PRESENT = 8;
 const EVOLVE_MAX_ITEMS = 6;
 const EVOLVE_MAX_FLAGS = 8;
+/** 单次补丁最多保留的 NPC 立场条数（一行式当前意图，只为提醒注意力） */
+const EVOLVE_MAX_STANCES = 8;
+/** 单次补丁最多接受的离队待办新增条数 */
+const EVOLVE_MAX_PENDING_ADDS = 4;
 /** 物品归属「玩家」的固定键，与 worldState 注释保持一致 */
 const PLAYER_INVENTORY_KEY = 'player';
 
@@ -58,12 +75,23 @@ function compactText(value: unknown, limit: number): string {
   return chars.length > limit ? `${chars.slice(0, limit).join('')}…` : flat;
 }
 
+/** 压平空白并按码点硬裁（不加省略号），用于待办字段解析 */
+function clipText(value: unknown, limit: number): string {
+  const flat = cleanText(value).replace(/\s+/g, ' ');
+  if (!flat) return '';
+  const chars = Array.from(flat);
+  return chars.length > limit ? chars.slice(0, limit).join('') : flat;
+}
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 /** 把当前账本压成一句「已知局势」，让模型知道哪些字段不需要重复输出 */
-function buildLedgerBrief(ledger?: WorldLedger | null, cast: readonly WorldCastRef[] = []): string {
+function buildLedgerBrief(
+  ledger?: WorldLedgerWithTasks | null,
+  cast: readonly WorldCastRef[] = []
+): string {
   if (!ledger) return '';
   const nameOf = (id: string): string => {
     const hit = cast.find((c) => c.id === id);
@@ -86,6 +114,32 @@ function buildLedgerBrief(ledger?: WorldLedger | null, cast: readonly WorldCastR
       .slice(0, EVOLVE_MAX_FLAGS)
       .map(([key, value]) => `${key}=${String(value)}`);
     if (flags.length > 0) parts.push(`标记：${flags.join('；')}`);
+  }
+  if (ledger.stances) {
+    const stances = Object.entries(ledger.stances)
+      .filter(([id, stance]) => id.trim() && typeof stance === 'string' && stance.trim())
+      .slice(0, 4)
+      .map(([id, stance]) => `${nameOf(id)}=${stance}`);
+    if (stances.length > 0) parts.push(`立场：${stances.join('；')}`);
+  }
+  // 已派出去、还没回来的角色：提醒模型别把他们当成在场，并记得安排返程
+  if (ledger.pendingTasks && ledger.pendingTasks.length > 0) {
+    const away = ledger.pendingTasks
+      .filter((task) => task && typeof task.task === 'string' && task.task.trim())
+      .slice(0, MAX_PENDING_TASKS)
+      .map((task) => {
+        const id = typeof task.characterId === 'string' ? task.characterId : '';
+        const resolved = id ? nameOf(id) : '';
+        const displayName =
+          resolved && resolved !== id ? resolved : cleanText(task.characterName) || id;
+        const due =
+          typeof task.dueHint === 'string' && task.dueHint.trim()
+            ? `（预计：${task.dueHint.trim()}）`
+            : '';
+        return `${displayName}=${task.task.trim()}${due}`;
+      })
+      .filter(Boolean);
+    if (away.length > 0) parts.push(`离队未归：${away.join('；')}`);
   }
   return parts.join('；');
 }
@@ -133,14 +187,19 @@ export function buildWorldStatePatchPrompt(input: BuildWorldPatchPromptInput): s
     '【输出格式】只输出一个 JSON 对象，不要解释、不要 Markdown 代码块：',
     '{"timeLabel":"新的时间（如 深夜 / 第2天 14:30）","weather":"新的天气","location":"新的地点",' +
       '"presentCharacters":["此刻真正在场的角色名"],"inventory":{"角色名或 player":["新获得的关键物品"]},' +
-      '"flags":{"标记名":"字符串/数字/布尔"}}',
+      '"flags":{"标记名":"字符串/数字/布尔"},"stances":{"角色名":"当前立场/意图（15~30 字）"},' +
+      '"pendingTasksAdd":[{"who":"角色名","task":"去做什么","due":"预计何时/何条件返回"}],' +
+      '"pendingTasksDone":["已归来的角色名"]}',
     '【规则】',
     '1. 只写这一轮明确发生变化、或旧账本缺省的字段；没有变化的字段直接省略，不要复述旧值。',
     '2. 时间只写剧情内时间标签；天气只有明确描写时才写。',
     '3. presentCharacters 写「这一刻」仍在场的角色名（可以移除已经离开的人），只用人名列表里出现过的名字。',
     '4. inventory 只记剧情里明确被拿到的关键物品；玩家持有的用 "player" 作为键。',
     '5. flags 只记会影响后续剧情的事实（如 已锁门 / 追兵已到），不要写文风或好感度。',
-    '6. 没有任何变化时输出 {}。'
+    '6. stances 只写此刻仍在场的 NPC：这一轮他想要什么、在防着谁、打算做什么；一角色一句话，不写旁白或好感度。',
+    '7. stances 只写新增或发生变化的；角色离场不写即可；要清空某个角色的立场时，把它的值写成空字符串。',
+    '8. pendingTasksAdd 仅当本轮有角色被派出去执行任务、暂时离队并约定稍后返回/回报时填写；pendingTasksDone 仅当此前离队的角色本轮已返回现场或任务取消/完结时填写；都没有就省略。',
+    '9. 没有任何变化时输出 {}。'
   );
   return lines.join('\n');
 }
@@ -205,19 +264,22 @@ function cleanFlagValue(value: unknown): string | number | boolean | undefined {
  * - 地点 / 时间 / 天气只在非空时进入补丁；
  * - presentCharacters 按角色名映射成 id，未登记的名字直接丢弃（不擅自建卡）；
  * - inventory 的键支持角色名与 "player"，空物品列表丢弃；
- * - flags 只保留字符串 / 有限数字 / 布尔。
+ * - flags 只保留字符串 / 有限数字 / 布尔；
+ * - stances 的键按在场角色名映射成 id，空串表示删除该角色的立场；
+ * - pendingTasksAdd / pendingTasksDone 是离队待办的增量指令：who 反查 cast 补
+ *   characterId，查不到也保留 characterName；脏数据、非数组、空项一律静默忽略。
  *
  * 任何非法输入都返回 {}，调用方判空即可。
  */
 export function parseWorldStatePatch(
   rawText: string,
   cast: readonly WorldCastRef[] = []
-): Partial<WorldLedger> {
+): WorldStatePatch {
   if (typeof rawText !== 'string') return {};
   const obj = extractJsonObject(rawText);
   if (!obj) return {};
 
-  const patch: Partial<WorldLedger> = {};
+  const patch: WorldStatePatch = {};
 
   const timeLabel = compactText(obj.timeLabel ?? obj.time, EVOLVE_FIELD_CHARS);
   if (timeLabel) patch.timeLabel = timeLabel;
@@ -271,16 +333,70 @@ export function parseWorldStatePatch(
     if (Object.keys(flags).length > 0) patch.flags = flags;
   }
 
+  // 立场表：角色名 → id，空字符串 = 显式删除（由 applyWorldStatePatch 处理）
+  if (isPlainObject(obj.stances)) {
+    const stances: Record<string, string> = {};
+    for (const [rawName, rawValue] of Object.entries(obj.stances)) {
+      if (typeof rawValue !== 'string') continue;
+      const id = resolveCastId(rawName, cast);
+      if (!id || UNSAFE_KEYS.has(id)) continue;
+      const stance = cleanStanceText(rawValue);
+      if (stance) stances[id] = stance;
+      else if (!rawValue.trim()) stances[id] = '';
+      else continue;
+      if (Object.keys(stances).length >= EVOLVE_MAX_STANCES) break;
+    }
+    if (Object.keys(stances).length > 0) patch.stances = stances;
+  }
+
+  // 离队待办增量：who/task/due，反查 cast 补 characterId（查不到保留角色名）
+  if (Array.isArray(obj.pendingTasksAdd)) {
+    const adds: PendingWorldTask[] = [];
+    for (const item of obj.pendingTasksAdd) {
+      if (!isPlainObject(item)) continue;
+      const who = clipText(item.who, MAX_PENDING_NAME_CHARS);
+      const task = clipText(item.task, MAX_PENDING_TASK_CHARS);
+      if (!who || !task) continue;
+      const characterId = resolveCastId(who, cast) ?? undefined;
+      const due = clipText(item.due, MAX_PENDING_DUE_CHARS);
+      adds.push({
+        id: derivePendingTaskId(characterId, who, task),
+        ...(characterId ? { characterId } : {}),
+        characterName: who,
+        task,
+        ...(due ? { dueHint: due } : {}),
+      });
+      if (adds.length >= EVOLVE_MAX_PENDING_ADDS) break;
+    }
+    if (adds.length > 0) patch.pendingTasksAdd = adds;
+  }
+
+  if (Array.isArray(obj.pendingTasksDone)) {
+    const done: string[] = [];
+    for (const item of obj.pendingTasksDone) {
+      if (typeof item !== 'string') continue;
+      const token = clipText(item, EVOLVE_FIELD_CHARS);
+      if (!token) continue;
+      done.push(token);
+      if (done.length >= MAX_PENDING_TASKS) break;
+    }
+    if (done.length > 0) patch.pendingTasksDone = done;
+  }
+
   return patch;
 }
 
 /** 补丁是否有实际内容（调用方据此决定要不要写存档） */
-export function hasWorldStatePatch(patch: Partial<WorldLedger> | null | undefined): boolean {
+export function hasWorldStatePatch(patch: WorldStatePatch | null | undefined): boolean {
   if (!patch || typeof patch !== 'object') return false;
   return (
     Boolean(patch.timeLabel || patch.weather || patch.location) ||
     (patch.presentCharacterIds?.length ?? 0) > 0 ||
+    (patch.pendingTasks?.length ?? 0) > 0 ||
+    (patch.pendingTasksAdd?.length ?? 0) > 0 ||
+    (patch.pendingTasksDone?.length ?? 0) > 0 ||
     Object.keys(patch.inventory ?? {}).length > 0 ||
-    Object.keys(patch.flags ?? {}).length > 0
+    Object.keys(patch.flags ?? {}).length > 0 ||
+    Object.keys(patch.stances ?? {}).length > 0
   );
 }

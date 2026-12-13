@@ -11,6 +11,7 @@ import {
   applyWorldStatePatch,
   composeVisibleTo,
   filterMessagesForSpeaker,
+  MAX_STANCE_CHARS,
   normalizeWorldLedger,
   partitionMessagesByVisibility,
   setCharacterKnown,
@@ -50,6 +51,43 @@ test('世界账本: 缺失或非法输入收敛为空账本', () => {
   for (const raw of brokenInputs) {
     assert.deepEqual(normalizeWorldLedger(raw), {});
   }
+});
+
+test('存档归一化: 脏时间线字段被彻底清除，合法锚点无损保留', () => {
+  const base = makeSession();
+  const dirty = normalizePersistedState({
+    sessions: [
+      {
+        ...base,
+        timelineOrder: 'abc',
+        timelineEra: '   ',
+      } as unknown as ChatSession,
+    ],
+  });
+  const dirtySession = dirty.sessions[0];
+  assert.equal(Object.prototype.hasOwnProperty.call(dirtySession, 'timelineOrder'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(dirtySession, 'timelineEra'), false);
+
+  // NaN / Infinity 这类「是数字但无意义」的值同样不能残留
+  const nan = normalizePersistedState({
+    sessions: [
+      { ...base, timelineOrder: Number.NaN, timelineEra: 42 } as unknown as ChatSession,
+    ],
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(nan.sessions[0], 'timelineOrder'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(nan.sessions[0], 'timelineEra'), false);
+
+  const valid = normalizePersistedState({
+    sessions: [{ ...base, timelineOrder: -20, timelineEra: '二十年前·旧港' }],
+  });
+  assert.equal(valid.sessions[0].timelineOrder, -20);
+  assert.equal(valid.sessions[0].timelineEra, '二十年前·旧港');
+
+  // 超长时期标签按码点截断到 30 字
+  const clipped = normalizePersistedState({
+    sessions: [{ ...base, timelineEra: '界'.repeat(40) }],
+  });
+  assert.equal(clipped.sessions[0].timelineEra?.length, 30);
 });
 
 test('世界账本: 脏字段清洗（去空白、去重、非法值丢弃、原型键过滤）', () => {
@@ -118,6 +156,59 @@ test('存档归一化: 合法 worldState 原样保留（含 JSON 存档解析）
   assert.equal(parsed?.sessions[0].worldState?.timeLabel, '第2天 14:30');
   assert.equal(parsed?.sessions[0].worldState?.location, '旧港');
   assert.deepEqual(parsed?.sessions[0].worldState?.presentCharacterIds, ['char-a', 'char-b']);
+});
+
+// ── NPC 一行式当前立场：归一化 / 合并删除 / 旧存档兼容 ──────────────────
+
+test('世界账本: stances 归一化过滤原型键、空白值与脏类型，并按码点限长', () => {
+  const dirty = JSON.parse(`{
+    "stances": {
+      "  c-a  ": "  想留住玩家，但嘴上不肯说  ",
+      "c-b": "“…”",
+      "": "无人归属",
+      "__proto__": "污染",
+      "constructor": "污染",
+      "c-c": 42,
+      "c-long": "${'意'.repeat(120)}"
+    }
+  }`) as unknown;
+
+  const ledger = normalizeWorldLedger(dirty);
+  const stances = ledger.stances ?? {};
+  assert.equal(stances['c-a'], '想留住玩家，但嘴上不肯说');
+  // 纯标点清洗后为空，不写进账本
+  assert.equal('c-b' in stances, false);
+  assert.equal('c-c' in stances, false);
+  assert.equal(Object.prototype.hasOwnProperty.call(stances, '__proto__'), false);
+  assert.equal(Object.prototype.hasOwnProperty.call(stances, 'constructor'), false);
+  assert.equal(Array.from(stances['c-long']).length, MAX_STANCE_CHARS);
+  assert.equal(Object.keys(stances).length, 2);
+});
+
+test('世界账本: stances 空表不写入，旧存档缺字段完全向后兼容', () => {
+  const base = makeSession({ timeLabel: '黄昏', stances: { 'char-a': '想拖住玩家' } });
+  const state = normalizePersistedState({ sessions: [base] });
+  assert.deepEqual(state.sessions[0].worldState?.stances, { 'char-a': '想拖住玩家' });
+
+  const empty = normalizeWorldLedger({ stances: { '  ': '无效', 'char-b': '   ' } });
+  assert.equal('stances' in empty, false);
+
+  // 旧存档（无 stances）经过一次补丁合并不应凭空多出字段
+  const legacy = makeSession({ timeLabel: '黄昏', presentCharacterIds: ['char-a'] });
+  const patched = applyWorldStatePatch(legacy.worldState ?? {}, { weather: '雨' });
+  assert.equal(patched.weather, '雨');
+  assert.equal('stances' in patched, false);
+});
+
+test('存档归一化: 分角接力开关随存档保存，旧存档缺字段保持默认关闭', () => {
+  const legacy = makeSession();
+  const relay = { ...makeSession(), id: 'sess-relay', relayMode: true };
+  const state = normalizePersistedState({ sessions: [legacy, relay] });
+  const legacyOut = state.sessions.find((s) => s.id === legacy.id);
+  const relayOut = state.sessions.find((s) => s.id === 'sess-relay');
+  assert.equal(legacyOut?.relayMode, undefined);
+  assert.equal(legacyOut?.relayMode === true, false);
+  assert.equal(relayOut?.relayMode, true);
 });
 
 // ── 战争迷雾：按发言角色隔离知情信息 ────────────────────────────────────────

@@ -11,6 +11,17 @@ export interface ActiveCastResponder {
   id: string;
 }
 
+export interface ActiveCastHints {
+  /** 世界账本中当前在场的角色 id 列表 */
+  presentCharacterIds?: readonly string[];
+  /** 离队待返程任务关联的角色 id 列表 */
+  pendingTaskCharacterIds?: readonly string[];
+  /** 离队待返程任务关联的角色名列表（兼容未匹配到 id 的情况） */
+  pendingTaskCharacterNames?: readonly string[];
+  /** 长期记忆提示文本（如最新摘要的【未解决悬念】与【关系现状】） */
+  memoryHintText?: string;
+}
+
 /**
  * 轻量中英文混合 Token 估算器（零外部 Tokenizer 依赖）：
  * - 中文/日文/韩文等 CJK 字符按 ~1.5 token 估算（部分模型 1~2 token）
@@ -33,20 +44,43 @@ export function estimateTokens(text: string): number {
   return Math.ceil(cjkCount * 1.5 + nonCjkCount / 4);
 }
 
+/**
+ * 从登场配角中挑选注入提示词的活跃角色（硬上限 MAX_ACTIVE_CAST）。
+ *
+ * 打分可叠加（基础分仍为登场序号 idx）：
+ * - 本轮指定发言人 +10_000
+ * - 位于 hints.presentCharacterIds（世界账本在场）+3_000
+ * - 名字出现在最近 12 条消息 +1_000
+ * - 位于 hints.pendingTaskCharacterIds / pendingTaskCharacterNames（离队待返程，提前唤醒防 OOC）+600
+ * - 名字（长度 >= 2）出现在 hints.memoryHintText（摘要悬念/关系提及）+300
+ *
+ * 纯函数：不修改任何入参；缺省 hints 时结果与原实现等价。
+ */
 export function pickActiveCast(
   cast: Character[],
   recentMessages: ChatMessage[],
-  responder: ActiveCastResponder
+  responder: ActiveCastResponder,
+  hints?: ActiveCastHints
 ): Character[] {
   if (cast.length <= MAX_ACTIVE_CAST) return cast;
   const recentText = recentMessages
     .slice(-12)
     .map((m) => `${m.speakerName || ''}\n${m.content}`)
     .join('\n');
+  const presentIds = hints?.presentCharacterIds;
+  const pendingIds = hints?.pendingTaskCharacterIds;
+  const pendingNames = hints?.pendingTaskCharacterNames;
+  const memoryHintText = hints?.memoryHintText;
   const scored = cast.map((c, idx) => {
     let score = idx; // 越晚登场的配角基础分越高
     if (responder.kind === 'cast' && responder.id === c.id) score += 10_000;
-    else if (c.name && recentText.includes(c.name)) score += 1_000;
+    if (presentIds?.includes(c.id)) score += 3_000;
+    if (c.name && recentText.includes(c.name)) score += 1_000;
+    if (pendingIds?.includes(c.id)) score += 600;
+    else if (c.name && pendingNames?.includes(c.name)) score += 600;
+    if (memoryHintText && c.name && c.name.length >= 2 && memoryHintText.includes(c.name)) {
+      score += 300;
+    }
     return { c, score };
   });
   scored.sort((a, b) => b.score - a.score);

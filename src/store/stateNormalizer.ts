@@ -30,6 +30,17 @@ export function numOrNow(value: number | undefined, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
+/** 时期标签的最大字数：只用于展示与提示词标注，超长没有意义 */
+const TIMELINE_ERA_MAX_CHARS = 30;
+
+/** 按码点截断时期标签，避免把 emoji / 生僻字劈成半个 */
+function clipTimelineEra(value: string): string {
+  const chars = Array.from(value);
+  return chars.length > TIMELINE_ERA_MAX_CHARS
+    ? chars.slice(0, TIMELINE_ERA_MAX_CHARS).join('')
+    : value;
+}
+
 /** 导入时避免和现有名字撞车：同名就加「（2）」「（3）」 */
 export function uniqueImportedName(
   base: string,
@@ -123,10 +134,26 @@ function mergeNewPresets<T extends { id: string }>(
 /**
  * 存档条目收敛：旧存档没有 worldState，外部工具也可能把它写成字符串/数组，
  * 这里统一归一成合法账本，避免读取剧情上下文时抛错。
+ *
+ * 时间线字段先解构剥离、再按合法性写回：timelineOrder 只收有限数字；
+ * timelineEra 去空白并按 30 字截断。脏类型（字符串 / NaN / 纯空白）一律彻底清除，
+ * 不会以原样残留到存档里。worldState.pendingTasks 由 normalizeWorldLedger 负责。
  */
 function normalizeSessionRecord(session: ChatSession): ChatSession {
   if (!session || typeof session !== 'object') return session;
-  return { ...session, worldState: normalizeWorldLedger(session.worldState) };
+  const { timelineOrder: rawTimelineOrder, timelineEra: rawTimelineEra, ...rest } = session;
+  const timelineOrder =
+    typeof rawTimelineOrder === 'number' && Number.isFinite(rawTimelineOrder)
+      ? rawTimelineOrder
+      : undefined;
+  const eraRaw = typeof rawTimelineEra === 'string' ? rawTimelineEra.trim() : '';
+  const timelineEra = eraRaw ? clipTimelineEra(eraRaw) : undefined;
+  return {
+    ...rest,
+    ...(timelineOrder !== undefined ? { timelineOrder } : {}),
+    ...(timelineEra ? { timelineEra } : {}),
+    worldState: normalizeWorldLedger(rest.worldState),
+  };
 }
 
 export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {

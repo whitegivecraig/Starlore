@@ -68,7 +68,7 @@ export const MediaPanel: React.FC = () => {
   const [backdropErr, setBackdropErr] = useState<string | null>(null);
   const [ambient, setAmbient] = useState<AmbientPrefs>(() => readAmbientPrefs());
 
-  /** 环境白噪音与 BGM 分开控制：改完立刻生效，聊天页会同步跟随 */
+  /** 环境声景与 BGM 分开控制：改完立刻生效，聊天页会同步跟随 */
   const applyAmbient = (patch: Partial<AmbientPrefs>) => {
     const next = saveAmbientPrefs(patch);
     setAmbient(next);
@@ -404,20 +404,20 @@ export const MediaPanel: React.FC = () => {
         {speechError && <Alert tone="warn">{speechError}</Alert>}
       </SectionCard>
 
-      {/* ── 环境声景（白噪音混音） ─────────────────────────── */}
+      {/* ── 环境声景（真实环境音） ─────────────────────────── */}
       <SectionCard
-        title="环境声景（白噪音混音）"
+        title="环境声景（真实录音）"
         icon={<Volume2 className="h-3.5 w-3.5 text-success" />}
         aside={<Badge tone={ambient.enabled ? 'success' : 'neutral'}>{ambient.enabled ? '播放中' : '未启用'}</Badge>}
       >
         <p className="text-[11px] leading-relaxed text-fg-subtle">
-          独立于背景 BGM 的第二条音轨：雨声、壁炉、风声与酒馆都是本地实时合成，零外部音频资源。
-          开启后会按世界状态里的天气 / 地点自动切换，音量与 BGM 互不影响。
+          独立于背景 BGM 的第二条音轨：雨声、壁炉、风声与酒馆都使用真实录制的环境音，
+          双声部无缝循环。开启后会按世界状态里的天气 / 地点自动切换，音量与 BGM 互不影响。
         </p>
         <Switch
           checked={ambient.enabled}
           onChange={(checked) => applyAmbient({ enabled: checked })}
-          label="启用环境白噪音层"
+          label="启用环境声景层"
           description="与 BGM 分开混音；关掉只停环境层，不会影响背景音乐。"
         />
 
@@ -454,7 +454,7 @@ export const MediaPanel: React.FC = () => {
         </Field>
         <Field
           label={`环境层总音量 ${Math.round(ambient.masterVolume * 100)}%`}
-          hint="只作用于白噪音层；BGM 与朗读音量不受影响。"
+          hint="只作用于环境层；BGM 与朗读音量不受影响。"
         >
           <Range
             min="0"

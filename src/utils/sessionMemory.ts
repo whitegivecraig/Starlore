@@ -691,7 +691,8 @@ export async function summarizeSession({
   };
 }
 
-function extractSectionBody(content: string, title: string): string {
+/** 抽取摘要里某个【段落】的正文（到下一个【…】标题或文末为止） */
+export function extractSectionBody(content: string, title: string): string {
   const re = new RegExp(`【${title}】\\s*([\\s\\S]*?)(?=\\n【|$)`);
   const m = re.exec(content);
   return m?.[1]?.trim() || '';
@@ -886,9 +887,14 @@ export function foldOlderSummaries(
 
   const latestFolded = toFold[toFold.length - 1];
   const anchor = extractSectionBody(latestFolded.content, '角色与人设锚点');
+  // 折叠不能静默丢掉最新的关系现状与悬念：它们比早期流水事件更影响后续剧情衔接
+  const relation = extractSectionBody(latestFolded.content, '关系现状');
+  const cliffhanger = extractSectionBody(latestFolded.content, '未解决悬念');
   const contentParts = [
     anchor ? `【角色与人设锚点】\n${anchor}` : '',
+    relation ? `【关系现状】\n${clipSentence(relation, 520)}` : '',
     `【关键事件】\n${(events.length > 0 ? events : [latestFolded.content.slice(0, 500)]).join('\n').slice(0, 1600)}`,
+    cliffhanger ? `【未解决悬念】\n${clipSentence(cliffhanger, 420)}` : '',
     worlds.length > 0 ? `【世界变化】\n${worlds.join('\n').slice(0, 700)}` : '',
   ].filter(Boolean);
 
@@ -900,7 +906,8 @@ export function foldOlderSummaries(
       messageCount: latestFolded.messageCount,
       content: clipSummaryText(contentParts.join('\n\n'), resolveSummaryCharLimit(charLimit)),
       source: 'auto',
-      shareable: toFold.some((s) => s.shareable !== false),
+      // 只要有一份旧摘要不允许共享，折叠出的归档摘要就不能对外共享（与 absorbDuplicateSummary 同口径）
+      shareable: toFold.every((s) => s.shareable !== false),
     },
     removeIds: toFold.map((s) => s.id),
   };
@@ -928,31 +935,260 @@ export function resolvedWorldbookId(session: ChatSession, characters: Character[
 }
 
 /**
- * 跨存档共享记忆摘录：优先提取【世界变化】【关键事件】【未解决悬念】，
+ * 跨存档共享记忆摘录：优先提取【关系现状】【关键事件】【世界变化】【未解决悬念】，
  * 避免前排的单个存档配角人设锚点把最重要的世界观事实挤掉。
+ *
+ * 不再从合并文本头部硬切——硬切会整段丢掉靠后的段落、还把句子劈成两半。
+ * 改为按四段权重分配预算（关系现状 22% / 关键事件 38% / 世界变化 20% / 未解决悬念 20%），
+ * 短段用不完的额度匀给长段，每段各自按句尾/换行裁剪。
  */
+const SHARED_EXCERPT_SECTIONS = ['关系现状', '关键事件', '世界变化', '未解决悬念'] as const;
+const SHARED_EXCERPT_WEIGHTS: Record<string, number> = {
+  关系现状: 0.22,
+  关键事件: 0.38,
+  世界变化: 0.2,
+  未解决悬念: 0.2,
+};
+
 export function extractSharedSummaryExcerpt(
   content: string,
   limit = SHARED_SUMMARY_LIMIT
 ): string {
-  const prioritySections = ['世界变化', '关键事件', '未解决悬念'];
-  const picked: string[] = [];
-  for (const title of prioritySections) {
-    const re = new RegExp(`【${title}】\\s*([\\s\\S]*?)(?=\\n【|$)`);
-    const m = re.exec(content);
-    const body = m?.[1]?.trim();
-    if (body && body !== '无重要变化') {
-      picked.push(`【${title}】\n${body}`);
+  const found = SHARED_EXCERPT_SECTIONS.map((title) => ({
+    title,
+    body: extractSectionBody(content, title).trim(),
+  })).filter((p) => !!p.body && p.body !== '无重要变化');
+  if (found.length === 0) return clipSentence(content.trim(), limit);
+
+  // 先扣掉标题与分隔符，剩余预算才是正文可用额度
+  const overhead =
+    found.reduce((sum, p) => sum + p.title.length + 2, 0) + Math.max(0, found.length - 1);
+  const budget = Math.max(200, limit - overhead);
+  const weights = found.map((p) => SHARED_EXCERPT_WEIGHTS[p.title] ?? 0.2);
+
+  // 按权重分摊；短段用不完的额度回收后重新分给仍不够长的段，直到没有段能提前满足。
+  // 每轮只把「当前剩余预算」分一次，避免同一份富余被反复叠加导致总长超预算。
+  const caps: number[] = new Array(found.length).fill(0);
+  let remainingBudget = budget;
+  let active = found.map((_, i) => i);
+  while (active.length > 0) {
+    const weightSum = active.reduce((sum, i) => sum + weights[i], 0) || 1;
+    const proposed = active.map((i) => Math.floor((weights[i] / weightSum) * remainingBudget));
+    const satisfied: number[] = [];
+    active.forEach((i, pos) => {
+      if (found[i].body.length <= proposed[pos]) satisfied.push(i);
+    });
+    if (satisfied.length === 0) {
+      active.forEach((i, pos) => {
+        caps[i] = proposed[pos];
+      });
+      break;
     }
+    for (const i of satisfied) {
+      caps[i] = found[i].body.length;
+      remainingBudget -= found[i].body.length;
+    }
+    active = active.filter((i) => !satisfied.includes(i));
   }
-  const merged = picked.length > 0 ? picked.join('\n') : content.trim();
-  return merged.slice(0, limit);
+
+  return found
+    .map((p, i) => `【${p.title}】\n${clipSentence(p.body, caps[i])}`)
+    .join('\n');
+}
+
+export type TimelineRelation = 'past' | 'same' | 'future' | 'unknown';
+
+export interface WorldMemoryItem {
+  sessionId: string;
+  title: string;
+  excerpt: string;
+  relation: TimelineRelation;
+}
+
+export type WorldMemorySkipReason =
+  | 'future_timeline'
+  | 'over_budget'
+  | 'over_session_limit'
+  | 'not_shareable'
+  | 'share_memory_off'
+  | 'no_summary';
+
+export interface WorldMemorySkippedItem {
+  sessionId: string;
+  title: string;
+  reason: WorldMemorySkipReason;
+}
+
+/** 玩家手写的共享编年史注入上限，超出会被裁剪并标记 */
+export const CHRONICLE_CHAR_LIMIT = 2400;
+
+function timelineRelation(current: ChatSession | undefined, candidate: ChatSession): TimelineRelation {
+  const a = typeof current?.timelineOrder === 'number' ? current.timelineOrder : NaN;
+  const b = typeof candidate.timelineOrder === 'number' ? candidate.timelineOrder : NaN;
+  // 任一方没有时间锚点时不猜先后，统一按「平行线」软化处理
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 'unknown';
+  if (b > a) return 'future';
+  if (b < a) return 'past';
+  return 'same';
+}
+
+/** 两个存档共同拥有的角色数（主角 + 登场配角，各自去重）：越多越该优先注入 */
+function commonCharacterCount(current: ChatSession | undefined, candidate: ChatSession): number {
+  if (!current) return 0;
+  const mine = new Set([current.characterId, ...(current.castIds ?? [])].filter(Boolean));
+  let hit = 0;
+  const seenCandidate = new Set<string>();
+  for (const id of [candidate.characterId, ...(candidate.castIds ?? [])]) {
+    // 同一角色既在 characterId 又在 castIds 里时只算一次共同角色
+    if (!id || seenCandidate.has(id)) continue;
+    seenCandidate.add(id);
+    if (mine.has(id)) hit += 1;
+  }
+  return hit;
 }
 
 /**
- * 世界观共享记忆 → 提示词段落。
+ * 候选存档排序：共同角色多者优先；都有时间锚点时更贴近当前时间线者优先；最后按最近活跃降序。
+ */
+function rankTimelineCandidates(
+  candidates: ChatSession[],
+  current: ChatSession | undefined
+): ChatSession[] {
+  const currentOrder =
+    typeof current?.timelineOrder === 'number' ? current.timelineOrder : undefined;
+  return candidates.slice().sort((a, b) => {
+    // 共同角色越多越该优先：同一批人物的故事更可能与当前存档衔接
+    const shared = commonCharacterCount(current, b) - commonCharacterCount(current, a);
+    if (shared !== 0) return shared;
+    if (
+      currentOrder !== undefined &&
+      Number.isFinite(currentOrder) &&
+      typeof a.timelineOrder === 'number' &&
+      typeof b.timelineOrder === 'number'
+    ) {
+      const near =
+        Math.abs(a.timelineOrder - currentOrder) - Math.abs(b.timelineOrder - currentOrder);
+      if (near !== 0) return near;
+    }
+    return (b.updatedAt || 0) - (a.updatedAt || 0);
+  });
+}
+
+/** 共享背景的软化标题：明确告知模型这不是本存档已发生的事实 */
+function sharedBlockTitle(session: ChatSession, relation: TimelineRelation): string {
+  const era = session.timelineEra?.trim();
+  const head = `同一世界观下另一存档「${session.title}${era ? `（${era}）` : ''}」`;
+  if (relation === 'past') {
+    return `【${head}｜早于当前时间线的往事（可自然衔接，不要在本存档重演，也不要把该线人物凭空搬来）】`;
+  }
+  return `【${head}｜另一存档的参考背景（时间先后未定/平行线，除非与当前剧情吻合，` +
+    `否则不要当作已发生事实直接剧透，也不要把该线人物凭空搬来）】`;
+}
+
+/**
+ * 世界观共享记忆检测：返回结构化的注入结果，便于 UI 直接展示「注入了什么、跳过了什么」。
+ * worldMemoryText 只是它的一层文本封装，签名与旧版完全一致。
+ */
+export function inspectWorldMemory(params: {
+  worldbook?: Worldbook;
+  sessions: ChatSession[];
+  summaries: SessionSummary[];
+  currentSessionId: string;
+  characters: Character[];
+}): {
+  chronicleText: string;
+  chronicleTruncated: boolean;
+  injected: WorldMemoryItem[];
+  skipped: WorldMemorySkippedItem[];
+  text: string;
+} {
+  const { worldbook, sessions, summaries, currentSessionId, characters } = params;
+  const empty = { chronicleText: '', chronicleTruncated: false, injected: [], skipped: [], text: '' };
+  if (!worldbook) return empty;
+  const book = worldbook;
+
+  const parts: string[] = [];
+  const injected: WorldMemoryItem[] = [];
+  const skipped: WorldMemorySkippedItem[] = [];
+
+  const rawChronicle = book.chronicle?.trim() ?? '';
+  let chronicleText = '';
+  let chronicleTruncated = false;
+  if (rawChronicle) {
+    chronicleTruncated = rawChronicle.length > CHRONICLE_CHAR_LIMIT;
+    chronicleText = chronicleTruncated
+      ? clipSummaryText(rawChronicle, CHRONICLE_CHAR_LIMIT)
+      : rawChronicle;
+    parts.push(`【世界观共享记忆｜${book.name}】\n${chronicleText}`);
+  }
+
+  const current = sessions.find((s) => s.id === currentSessionId);
+  const boundToBook = (s: ChatSession) =>
+    s.id !== currentSessionId && resolvedWorldbookId(s, characters) === book.id;
+
+  if (!book.shareMemory) {
+    for (const session of sessions.filter(boundToBook)) {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'share_memory_off' });
+    }
+    return { chronicleText, chronicleTruncated, injected, skipped, text: parts.join('\n\n') };
+  }
+
+  const ranked = rankTimelineCandidates(sessions.filter(boundToBook), current);
+  let usedChars = 0;
+  let count = 0;
+  for (const session of ranked) {
+    // 未来时间线硬屏蔽：那些「既成事实」在本存档尚未发生，注入即剧透
+    const relation = timelineRelation(current, session);
+    if (relation === 'future') {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'future_timeline' });
+      continue;
+    }
+    if (count >= SHARED_MAX_SESSIONS) {
+      skipped.push({
+        sessionId: session.id,
+        title: session.title,
+        reason: 'over_session_limit',
+      });
+      continue;
+    }
+    const latest = latestSummaryOf(summaries, session.id);
+    if (!latest?.content) {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'no_summary' });
+      continue;
+    }
+    if (!latest.shareable) {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'not_shareable' });
+      continue;
+    }
+    const excerpt = extractSharedSummaryExcerpt(latest.content, SHARED_SUMMARY_LIMIT);
+    if (!excerpt) {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'no_summary' });
+      continue;
+    }
+    // 注入前先算账：超预算的记录原因并跳过，而不是先加进去再让总量超支
+    if (usedChars + excerpt.length > SHARED_TOTAL_BUDGET) {
+      skipped.push({ sessionId: session.id, title: session.title, reason: 'over_budget' });
+      continue;
+    }
+    parts.push(`${sharedBlockTitle(session, relation)}\n${excerpt}`);
+    injected.push({ sessionId: session.id, title: session.title, excerpt, relation });
+    usedChars += excerpt.length;
+    count += 1;
+  }
+
+  return {
+    chronicleText,
+    chronicleTruncated,
+    injected,
+    skipped,
+    text: parts.join('\n\n'),
+  };
+}
+
+/**
+ * 世界观共享记忆 → 提示词段落（worldMemoryText 保持旧签名）。
  * 手写的 chronicle 总是生效；其他存档的摘要只有在世界书开启 shareMemory 后才互相注入，
- * 按最近活跃排序并限制总预算，避免多存档撑爆上下文窗口。
+ * 并经过时间闸、共同角色优先与总预算保护，避免撑爆上下文窗口或剧透未来。
  */
 export function worldMemoryText(params: {
   worldbook?: Worldbook;
@@ -961,34 +1197,5 @@ export function worldMemoryText(params: {
   currentSessionId: string;
   characters: Character[];
 }): string {
-  const { worldbook, sessions, summaries, currentSessionId, characters } = params;
-  if (!worldbook) return '';
-  const parts: string[] = [];
-  if (worldbook.chronicle?.trim()) {
-    parts.push(`【世界观共享记忆｜${worldbook.name}】\n${worldbook.chronicle.trim()}`);
-  }
-  if (worldbook.shareMemory) {
-    const candidates = sessions
-      .filter(
-        (s) => s.id !== currentSessionId && resolvedWorldbookId(s, characters) === worldbook.id
-      )
-      .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-
-    let usedChars = 0;
-    let count = 0;
-    for (const session of candidates) {
-      if (count >= SHARED_MAX_SESSIONS || usedChars >= SHARED_TOTAL_BUDGET) break;
-      const latest = latestSummaryOf(summaries, session.id);
-      if (!latest?.shareable || !latest.content) continue;
-      const excerpt = extractSharedSummaryExcerpt(latest.content, SHARED_SUMMARY_LIMIT);
-      if (!excerpt) continue;
-      parts.push(
-        `【同一世界观下另一存档「${session.title}」的共享背景｜当作已发生的既成事实，` +
-          `不要在本存档重演，也不要把该线人物凭空搬来】\n${excerpt}`
-      );
-      usedChars += excerpt.length;
-      count += 1;
-    }
-  }
-  return parts.join('\n\n');
+  return inspectWorldMemory(params).text;
 }

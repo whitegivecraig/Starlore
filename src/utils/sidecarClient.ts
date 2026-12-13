@@ -9,6 +9,7 @@ export const ALL_SIDECAR_TASKS: SidecarTaskType[] = [
   'mediaDirector',
   'extensionGen',
   'worldEvolve',
+  'spotlight',
   'replySuggest',
 ];
 
@@ -43,6 +44,10 @@ export const SIDECAR_TASK_LABELS: Record<
   worldEvolve: {
     label: '世界账本演化',
     desc: '每轮回复后增量更新地点、时间、天气、在场人物与关键物品',
+  },
+  spotlight: {
+    label: '聚光灯调度',
+    desc: '分角接力前先决定这一轮由哪 1~2 位在场角色开口，避免所有 NPC 挤在同一条回复里抢戏',
   },
   replySuggest: {
     label: '接话选项',

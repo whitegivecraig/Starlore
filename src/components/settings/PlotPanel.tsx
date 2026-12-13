@@ -140,6 +140,19 @@ export const PlotPanel: React.FC = () => {
         description="关闭后完全不注入提示词，回到纯自由对话"
       />
 
+      <Switch
+        checked={activeSession.relayMode === true}
+        onChange={(relayMode) => updateSessionMeta(activeSession.id, { relayMode })}
+        label="分角接力发言（推荐跑团开启）"
+        description="多人同场时先挑出 1~2 位真正需要开口的角色，逐个生成独立短气泡，各自带自己的模型与知情范围；关闭则沿用一条长回复里所有 NPC 一起说话。"
+      />
+      {activeSession.relayMode === true && (activeSession.sceneMode ?? 'multi') !== 'multi' && (
+        <p className="flex gap-1.5 rounded-[var(--radius-control)] border border-line bg-raised px-2.5 py-2 text-[11px] leading-relaxed text-fg-muted">
+          <Info className="mt-px h-3.5 w-3.5 shrink-0 text-accent" />
+          当前是「单线隔离」模式，分角接力只对多人同场生效；需要同场互动请先到「面具」页切到多人同场。
+        </p>
+      )}
+
       <Field
         label="大致剧情"
         hint="只写方向与背景即可，例如「三人要在三天内查明旧港失踪案的真相，线索指向那封没有署名的信」。写得太细会剥夺临场感。"

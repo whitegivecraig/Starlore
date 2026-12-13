@@ -331,3 +331,436 @@ export function resolveTheaterBeat(
     prompt: `【挂机剧场 · ${range} · 阶段：${THEATER_BEAT_LABELS[phase]}】${THEATER_BEAT_GUIDANCE[phase]}`,
   };
 }
+
+/* ───────────────────────── 聚光灯调度 · 沉默轮次统计 ───────────────────────── */
+
+/** 连续沉默多少轮后，聚光灯要主动照顾这位边缘配角 */
+export const SPOTLIGHT_SILENT_THRESHOLD = 3;
+/** 每轮最多让几位角色开口：多人同场时不逼着所有人凑台词 */
+export const MAX_SPOTLIGHT_SPEAKERS = 2;
+/** 默认回看多少条消息统计沉默轮次（保证长对话下也是常数开销） */
+const SILENT_TURN_SCAN_LIMIT = 60;
+
+export interface CastSilentTurnsOptions {
+  /**
+   * 角色 id → 显示名。给出后才能判断「这一轮正文里是否提到过他」；
+   * 也可以直接传 `{ id, name }[]`（WorldCastRef 天然满足）。
+   */
+  castNames?: Readonly<Record<string, string>> | readonly { id: string; name: string }[];
+  /** 最多回看多少条消息，默认 60 */
+  maxScan?: number;
+}
+
+function buildNameMap(
+  castNames?: Readonly<Record<string, string>> | readonly { id: string; name: string }[]
+): Map<string, string> {
+  const map = new Map<string, string>();
+  if (!castNames) return map;
+  if (Array.isArray(castNames)) {
+    for (const ref of castNames as readonly { id?: unknown; name?: unknown }[]) {
+      const id = typeof ref?.id === 'string' ? ref.id.trim() : '';
+      const name = typeof ref?.name === 'string' ? ref.name.trim() : '';
+      if (id && name) map.set(id, name);
+    }
+    return map;
+  }
+  for (const [rawId, rawName] of Object.entries(castNames as Record<string, unknown>)) {
+    const id = rawId.trim();
+    const name = typeof rawName === 'string' ? rawName.trim() : '';
+    if (id && name) map.set(id, name);
+  }
+  return map;
+}
+
+/**
+ * 统计每个在场角色「连续多少轮没有真正参与」：
+ * 从最近一条消息往回数，直到遇到他作为 speakerId 发言、或正文里提到他的名字为止。
+ *
+ * - 系统提示不算一轮戏；旁白 / 导演指令 / 玩家消息都算一轮，提到名字同样算「被看见」；
+ * - 没给名字时退化为只看 speakerId（不会把「被提及」误算成参与）；
+ * - 所有角色都没开口时，返回的计数不超过扫描窗口，避免长对话里出现无意义的巨大数字。
+ */
+export function computeCastSilentTurns(
+  messages: readonly ChatMessage[],
+  presentCharacterIds: readonly string[],
+  options: CastSilentTurnsOptions = {}
+): Record<string, number> {
+  const ids: string[] = [];
+  for (const rawId of Array.isArray(presentCharacterIds) ? presentCharacterIds : []) {
+    const id = typeof rawId === 'string' ? rawId.trim() : '';
+    if (id && !ids.includes(id)) ids.push(id);
+  }
+  const silentTurns: Record<string, number> = {};
+  for (const id of ids) silentTurns[id] = 0;
+  if (ids.length === 0) return silentTurns;
+
+  const names = buildNameMap(options.castNames);
+  const list = Array.isArray(messages) ? messages : [];
+  const rawScan = Math.floor(Number(options.maxScan));
+  const maxScan = Number.isFinite(rawScan) && rawScan > 0 ? rawScan : SILENT_TURN_SCAN_LIMIT;
+
+  const pending = new Set(ids);
+  let scanned = 0;
+  for (let i = list.length - 1; i >= 0 && scanned < maxScan && pending.size > 0; i -= 1) {
+    const message = list[i];
+    if (!message || typeof message !== 'object') continue;
+    if (message.role === 'system') continue;
+    scanned += 1;
+    const content = typeof message.content === 'string' ? message.content : '';
+    for (const id of Array.from(pending)) {
+      const name = names.get(id) ?? '';
+      const spoke =
+        message.speakerId === id || (name !== '' && cleanString(message.speakerName) === name);
+      const mentioned = name !== '' && content.includes(name);
+      if (spoke || mentioned) pending.delete(id);
+      else silentTurns[id] += 1;
+    }
+  }
+  return silentTurns;
+}
+
+/** 聚光灯候选：在场 NPC 的当前状态（silentTurns 由 computeCastSilentTurns 提供） */
+export interface SpotlightCastMember {
+  id: string;
+  name: string;
+  /** 连续多少轮没有发言 / 未被提及 */
+  silentTurns: number;
+  /** 世界账本里的「一次性当前意图」，用于让接话的人知道该角色此刻想要什么 */
+  stance?: string;
+}
+
+export interface SpotlightInput {
+  /** 玩家本轮行动 / 台词 */
+  playerAction: string;
+  /** 当前地点，只作为调度提示 */
+  location?: string;
+  cast: readonly SpotlightCastMember[];
+  /** 本轮最多选几位（默认 2，硬上限 2） */
+  maxSpeakers?: number;
+  /** 玩家手动指定由谁说：优先于规则挑人 */
+  preferredSpeakerIds?: readonly string[];
+}
+
+export type SpotlightSource = 'rule' | 'sidecar';
+
+export interface SpotlightSelection {
+  /** 本轮真正需要开口的角色 id（1~2 位，可能为空 = 本轮不需要 NPC 强行开口） */
+  speakerIds: string[];
+  names: string[];
+  /** 给界面 / 调试看的一句话依据 */
+  reason: string;
+  /** 这次是规则挑的还是旁路小模型挑的 */
+  source: SpotlightSource;
+  /** 被 @点名 / 对话直接指向的角色 */
+  addressedIds: string[];
+  /** 沉默太久、被聚光灯补位的角色 */
+  neglectedIds: string[];
+}
+
+interface NormalizedSpotlightCast extends SpotlightCastMember {
+  silentTurns: number;
+}
+
+function normalizeSpotlightCast(cast: readonly SpotlightCastMember[]): NormalizedSpotlightCast[] {
+  const out: NormalizedSpotlightCast[] = [];
+  const seen = new Set<string>();
+  for (const member of Array.isArray(cast) ? cast : []) {
+    if (!member || typeof member !== 'object') continue;
+    const id = cleanString(member.id);
+    const name = cleanString(member.name);
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const silent = Math.floor(Number(member.silentTurns));
+    out.push({
+      id,
+      name,
+      silentTurns: Number.isFinite(silent) && silent > 0 ? silent : 0,
+      ...(cleanString(member.stance) ? { stance: cleanString(member.stance) } : {}),
+    });
+  }
+  return out;
+}
+
+function normalizeMaxSpeakers(value?: number): number {
+  const raw = Math.floor(Number(value));
+  if (!Number.isFinite(raw) || raw <= 0) return MAX_SPOTLIGHT_SPEAKERS;
+  return Math.min(MAX_SPOTLIGHT_SPEAKERS, Math.max(1, raw));
+}
+
+/** 名字是否出现在玩家本轮行动里（含 @点名 / 直接对话） */
+function isAddressed(action: string, name: string): boolean {
+  if (!action || !name) return false;
+  return action.includes(name);
+}
+
+function assembleSelection(params: {
+  cast: NormalizedSpotlightCast[];
+  ids: string[];
+  source: SpotlightSource;
+  reason: string;
+  addressedIds: string[];
+  neglectedIds: string[];
+}): SpotlightSelection {
+  const picked = params.ids
+    .map((id) => params.cast.find((c) => c.id === id))
+    .filter((c): c is NormalizedSpotlightCast => !!c);
+  return {
+    speakerIds: picked.map((c) => c.id),
+    names: picked.map((c) => c.name),
+    reason: params.reason,
+    source: params.source,
+    addressedIds: params.addressedIds,
+    neglectedIds: params.neglectedIds,
+  };
+}
+
+/**
+ * 确定性规则挑人（没有旁路小模型时的兜底，也是旁路输出非法时的保险）：
+ * 1. 玩家手动指定 / @点名 / 对话直接指向的角色先上，最多 2 位；
+ * 2. 空位优先给 silentTurns >= 3 的边缘配角，沉默越久越先被照顾；
+ * 3. 仍无人需要开口时，只让最久没说话的那一位接一句；全场刚说过话就不硬凑。
+ */
+export function pickSpotlightSpeakersByRule(input: SpotlightInput): SpotlightSelection {
+  const cast = normalizeSpotlightCast(input.cast);
+  if (cast.length === 0) {
+    return assembleSelection({
+      cast,
+      ids: [],
+      source: 'rule',
+      reason: '没有在场 NPC，本轮由主角自然接戏',
+      addressedIds: [],
+      neglectedIds: [],
+    });
+  }
+
+  const max = normalizeMaxSpeakers(input.maxSpeakers);
+  const action = cleanString(input.playerAction);
+  const preferred = (Array.isArray(input.preferredSpeakerIds) ? input.preferredSpeakerIds : [])
+    .map((id) => cleanString(id))
+    .filter((id) => cast.some((c) => c.id === id));
+
+  // 显式指定的人选拥有最高优先级，且不再补位（用户已经决定了让谁说）
+  if (preferred.length > 0) {
+    const ids = preferred.slice(0, max);
+    const names = ids.map((id) => cast.find((c) => c.id === id)?.name).filter(Boolean);
+    return assembleSelection({
+      cast,
+      ids,
+      source: 'rule',
+      reason: `按你指定的人选：${names.join('、')}`,
+      addressedIds: [],
+      neglectedIds: [],
+    });
+  }
+
+  const addressed = cast
+    .filter((c) => isAddressed(action, c.name))
+    .sort((a, b) => action.indexOf(a.name) - action.indexOf(b.name))
+    .map((c) => c.id);
+
+  const neglected = cast
+    .filter((c) => !addressed.includes(c.id) && c.silentTurns >= SPOTLIGHT_SILENT_THRESHOLD)
+    .sort((a, b) => b.silentTurns - a.silentTurns || cast.indexOf(a) - cast.indexOf(b))
+    .map((c) => c.id);
+
+  const ids: string[] = [];
+  for (const id of [...addressed, ...neglected]) {
+    if (ids.length >= max) break;
+    if (!ids.includes(id)) ids.push(id);
+  }
+
+  if (ids.length === 0) {
+    const quietest = [...cast].sort(
+      (a, b) => b.silentTurns - a.silentTurns || cast.indexOf(a) - cast.indexOf(b)
+    )[0];
+    if (!quietest || quietest.silentTurns <= 0) {
+      return assembleSelection({
+        cast,
+        ids: [],
+        source: 'rule',
+        reason: '在场角色刚刚都开过口，本轮不强行安排 NPC 台词',
+        addressedIds: [],
+        neglectedIds: [],
+      });
+    }
+    return assembleSelection({
+      cast,
+      ids: [quietest.id],
+      source: 'rule',
+      reason: `只让最久没开口的「${quietest.name}」接一句`,
+      addressedIds: [],
+      neglectedIds: [],
+    });
+  }
+
+  const parts: string[] = [];
+  if (addressed.length > 0) {
+    const names = addressed
+      .slice(0, max)
+      .map((id) => cast.find((c) => c.id === id)?.name)
+      .filter(Boolean);
+    parts.push(`玩家点名 / 直接对话：${names.join('、')}`);
+  }
+  const pickedNeglected = neglected.filter((id) => ids.includes(id));
+  if (pickedNeglected.length > 0) {
+    const detail = pickedNeglected
+      .map((id) => {
+        const member = cast.find((c) => c.id === id);
+        return member ? `${member.name}（连续 ${member.silentTurns} 轮没开口）` : '';
+      })
+      .filter(Boolean);
+    parts.push(`聚光灯补位：${detail.join('、')}`);
+  }
+  return assembleSelection({
+    cast,
+    ids,
+    source: 'rule',
+    reason: parts.join('；'),
+    addressedIds: addressed,
+    neglectedIds: neglected,
+  });
+}
+
+/**
+ * 组装「聚光灯调度」提示词：只让旁路小模型回答「这一轮该谁开口」，
+ * 输出 JSON，方便解析；不续写任何台词。
+ */
+export function buildSpotlightDispatchPrompt(input: SpotlightInput): string {
+  const cast = normalizeSpotlightCast(input.cast);
+  const max = normalizeMaxSpeakers(input.maxSpeakers);
+  const action = compactText(input.playerAction, 200) || '（玩家没有写具体行动）';
+  const lines: string[] = [
+    '【聚光灯调度】',
+    '你是一场多人剧情里的场记，只决定「这一轮该由在场哪 1~2 位角色开口」，不写台词、不续写剧情。',
+    `【玩家本轮行动】${action}`,
+  ];
+  const location = cleanString(input.location);
+  if (location) lines.push(`【当前地点】${compactText(location, 40)}`);
+  lines.push('【在场 NPC】');
+  for (const member of cast) {
+    const st = member.stance ? `｜当前意图：${member.stance}` : '';
+    lines.push(`- ${member.name}（连续 ${member.silentTurns} 轮没开口${st}）`);
+  }
+  lines.push(
+    '【挑人规则】',
+    `1. 玩家 @点名 或对话直接指向谁，谁先上；总人数不超过 ${max} 位。`,
+    '2. 剩下的位置优先给「连续 3 轮以上没开口」的边缘配角，别让固定几个人霸占整场。',
+    '3. 刚刚才说过话、且玩家也没点到的人不要再安排，避免每位 NPC 都硬凑一句。',
+    '4. 只从【在场 NPC】里挑，用角色名回答；真的不需要 NPC 回应时给空数组。',
+    '【输出格式】只输出一个 JSON 对象，不要解释、不要 Markdown 代码块：',
+    '{"speakers":["角色名"],"reason":"一句话说明为什么是他们"}'
+  );
+  return lines.join('\n');
+}
+
+/** 从模型输出里抠出第一个完整的 JSON 对象（容忍前后解释文字与 ```json 围栏） */
+function extractSpotlightJson(raw: string): Record<string, unknown> | null {
+  const text = raw.replace(/```json/gi, '```').replace(/\r\n?/g, '\n');
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') inString = true;
+    else if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) {
+        try {
+          const parsed: unknown = JSON.parse(text.slice(start, i + 1));
+          return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
+        } catch {
+          return null;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * 解析旁路小模型的挑人结果：名字或 id 都接受，未登记的候选直接丢弃，
+ * 去重后最多 2 位；解析不出合法人选时返回 null，由调用方回退到规则。
+ */
+export function parseSpotlightSelection(
+  rawText: string,
+  cast: readonly SpotlightCastMember[],
+  maxSpeakers?: number
+): { speakerIds: string[]; names: string[]; reason: string } | null {
+  if (typeof rawText !== 'string') return null;
+  const obj = extractSpotlightJson(rawText);
+  if (!obj) return null;
+  const normalized = normalizeSpotlightCast(cast);
+  const max = normalizeMaxSpeakers(maxSpeakers);
+  const rawList = Array.isArray(obj.speakers)
+    ? obj.speakers
+    : Array.isArray(obj.speakerIds)
+      ? obj.speakerIds
+      : typeof obj.speakers === 'string'
+        ? [obj.speakers]
+        : [];
+
+  const ids: string[] = [];
+  for (const item of rawList) {
+    if (typeof item !== 'string') continue;
+    const target = item.trim().toLowerCase();
+    if (!target) continue;
+    const hit = normalized.find(
+      (c) => c.id.toLowerCase() === target || c.name.toLowerCase() === target
+    );
+    if (!hit || ids.includes(hit.id)) continue;
+    ids.push(hit.id);
+    if (ids.length >= max) break;
+  }
+  if (ids.length === 0) return null;
+  return {
+    speakerIds: ids,
+    names: ids.map((id) => normalized.find((c) => c.id === id)?.name ?? id),
+    reason: compactText(obj.reason, 80),
+  };
+}
+
+/**
+ * 聚光灯调度入口：有旁路请求时先问小模型，失败 / 输出非法 / 空选都回退到规则挑人。
+ * 只读输入，不写存档；`request` 由调用方注入，纯逻辑层不直接依赖网络模块。
+ */
+export async function dispatchSpotlightSpeakers(params: {
+  input: SpotlightInput;
+  /** 旁路小模型调用；不传则纯规则挑人 */
+  request?: (prompt: string) => Promise<string>;
+}): Promise<SpotlightSelection> {
+  const rulePick = pickSpotlightSpeakersByRule(params.input);
+  if (!params.request) return rulePick;
+
+  try {
+    const raw = await params.request(buildSpotlightDispatchPrompt(params.input));
+    const parsed = parseSpotlightSelection(raw, params.input.cast, params.input.maxSpeakers);
+    if (!parsed) return rulePick;
+    const cast = normalizeSpotlightCast(params.input.cast);
+    const neglected = cast
+      .filter(
+        (c) => parsed.speakerIds.includes(c.id) && c.silentTurns >= SPOTLIGHT_SILENT_THRESHOLD
+      )
+      .map((c) => c.id);
+    return assembleSelection({
+      cast,
+      ids: parsed.speakerIds,
+      source: 'sidecar',
+      reason: parsed.reason || rulePick.reason,
+      addressedIds: rulePick.addressedIds,
+      neglectedIds: neglected,
+    });
+  } catch {
+    return rulePick;
+  }
+}

@@ -26,6 +26,7 @@ import {
   parseInnerThought,
   resolveCharacterApiConfig,
   resolveInnerThoughtEnabled,
+  dispatchSpotlightSpeakers,
 } from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import {
@@ -34,7 +35,7 @@ import {
   parseWorldStatePatch,
   type WorldCastRef,
 } from '../../utils/worldEvolve.ts';
-import { requestTaskChatCompletion } from '../../utils/sidecarClient.ts';
+import { requestTaskChatCompletion, isSidecarTaskEnabled } from '../../utils/sidecarClient.ts';
 import { resolveVariablesBeforeMessage } from '../../store/domains/sessionActions.ts';
 import {
   inferSpeakerFromBody,
@@ -46,6 +47,8 @@ import type { RagSnippet } from '../../utils/ragMemory.ts';
 import {
   buildAutoResponder,
   buildMainResponder,
+  buildRelaySpeechInstruction,
+  buildSpotlightCastMembers,
   resolveResponderById,
   resolveResponderByName as resolveResponderByNameHelper,
   resolveResponderFromMessage,
@@ -366,7 +369,18 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     targetAssistantMsgId: string,
     addAsSwipe: boolean,
     lastUserText: string,
-    opts?: { prefix?: string; extraUserTurn?: string; responder?: Responder; restoreOnEmpty?: string }
+    opts?: {
+      prefix?: string;
+      extraUserTurn?: string;
+      responder?: Responder;
+      restoreOnEmpty?: string;
+      /** 分角接力：只针对本条气泡的单角色约束（以 system 消息追加到提示词末尾） */
+      relayInstruction?: string;
+      /** 分角接力中间气泡：世界账本演化留到本轮最后一位再说 */
+      skipWorldEvolve?: boolean;
+      /** 落库后的纯文本回调：接力链用它把上一位的气泡接进下一位的上下文 */
+      onFinalText?: (text: string) => void;
+    }
   ) => {
     setIsStreaming(true);
     setErrorMsg(null);
@@ -521,6 +535,11 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       }
     }
 
+    // 分角接力：单角色约束放在最后一条 system，优先于其他排版/风格指令生效
+    if (opts?.relayInstruction?.trim()) {
+      messages.push({ role: 'system', content: opts.relayInstruction.trim() });
+    }
+
     try {
       let finalContent = '';
       if (demoMode) {
@@ -625,8 +644,10 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
             innerThought,
           });
         }
+        // 分角接力：把落库后的纯文本交回接力链，供下一位角色读到本轮已发生的事
+        opts?.onFinalText?.(cleanText);
         // 世界账本自动演化：拿这一轮正文做增量补丁，异步跑，不阻塞语音与 TURN_END 广播
-        if (!demoMode && apiConfig.autoWorldState !== false) {
+        if (!demoMode && apiConfig.autoWorldState !== false && !opts?.skipWorldEvolve) {
           void evolveWorldState({
             history: historyForPrompt,
             latestText: cleanText,
@@ -689,6 +710,131 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   };
 
   /** 发送一条用户发言并请求回复；directive = 作为旁白指令发送 */
+  /**
+   * 分角接力发言：先由聚光灯调度选出本轮 1~2 位焦点角色，再逐位串行生成独立短气泡。
+   * 每位气泡各自挂 speakerId / speakerName / 该角色的接口档位与知情范围；
+   * 任一位失败就停下接力链，已生成的气泡全部保留。
+   */
+  const sendRelay = async (
+    historyWithUser: ChatMessage[],
+    trimmed: string
+  ): Promise<boolean> => {
+    const castMembers = buildSpotlightCastMembers({
+      lead: activeCharacter,
+      cast: activeSessionCast,
+      messages: historyWithUser,
+      presentCharacterIds: activeSession.worldState?.presentCharacterIds,
+      stances: activeSession.worldState?.stances,
+    });
+    const sceneCastIds = castMembers.map((m) => m.id);
+    const preferredSpeakerIds =
+      replyAsId !== AUTO_REPLY && castMembers.some((m) => m.id === replyAsId) ? [replyAsId] : [];
+
+    const sidecarReady = isSidecarTaskEnabled(apiConfig, 'spotlight');
+    // 挑人只是锦上添花：3 秒没回来就直接用规则，不让玩家干等（不支持 timeout 的环境也不报错）
+    const spotlightSignal =
+      typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+        ? AbortSignal.timeout(3000)
+        : undefined;
+    const selection = await dispatchSpotlightSpeakers({
+      input: {
+        playerAction: trimmed,
+        location: activeSession.worldState?.location,
+        cast: castMembers,
+        maxSpeakers: 2,
+        preferredSpeakerIds,
+      },
+      // 旁路小模型只负责挑人；没配置就纯规则，绝不占用主模型额度
+      request: sidecarReady
+        ? (prompt) =>
+            requestTaskChatCompletion({
+              apiConfig,
+              task: 'spotlight',
+              messages: [{ role: 'user', content: prompt }],
+              temperature: 0.2,
+              maxTokens: 120,
+              allowFallback: false,
+              signal: spotlightSignal,
+            })
+        : undefined,
+    });
+
+    const speakers = selection.speakerIds
+      .map((id) => castMembers.find((m) => m.id === id))
+      .filter((m): m is (typeof castMembers)[number] => !!m);
+
+    // 本轮没有角色需要开口：回到单条回复，交给模型自然接戏
+    if (speakers.length === 0) {
+      const visibleTo = visibilityFor(responder.kind === 'auto' ? activeCharacter.id : responder.id);
+      const placeholderAssistant = appendMessage(activeSession.id, {
+        role: 'assistant',
+        content: '...',
+        ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
+        speakerId:
+          responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.id,
+        speakerName:
+          responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.name,
+      });
+      await runGeneration(historyWithUser, placeholderAssistant.id, false, trimmed, { responder });
+      return true;
+    }
+
+    const trpgPreset = activeSession.plot?.enabled
+      ? (activeSession.plot.trpgPreset ?? 'none')
+      : 'none';
+    // 分角接力下每条气泡都只对「此刻在场的人 + 本发言人」可见：离场 / 尚未登场的人不知道这件事
+    const relayVisibilityFor = (speakerId: string): string[] | undefined =>
+      composeVisibleTo({ presentCharacterIds: sceneCastIds, targetCharacterId: speakerId });
+
+    let history = historyWithUser;
+    for (let i = 0; i < speakers.length; i += 1) {
+      const member = speakers[i];
+      const memberResponder = resolveResponderById(member.id, responderCtx);
+      const speakerVisibleTo = relayVisibilityFor(member.id);
+      const placeholderAssistant = appendMessage(activeSession.id, {
+        role: 'assistant',
+        content: '...',
+        ...(speakerVisibleTo ? { visibleToCharacterIds: speakerVisibleTo } : {}),
+        speakerId: memberResponder.kind === 'main' ? undefined : member.id,
+        speakerName: member.name,
+      });
+
+      let generatedText = '';
+      const ok = await runGeneration(history, placeholderAssistant.id, false, trimmed, {
+        responder: memberResponder,
+        relayInstruction: buildRelaySpeechInstruction({
+          speakerName: member.name,
+          silentTurns: member.silentTurns,
+          stance: member.stance,
+          trpgPreset,
+          remainingSpeakers: speakers.length - i - 1,
+        }),
+        // 世界账本的增量演化留到本轮最后一位角色，避免中间气泡把「还没演的」也记进去
+        skipWorldEvolve: i < speakers.length - 1,
+        onFinalText: (text) => {
+          generatedText = text;
+        },
+      });
+      if (!ok) return false;
+      if (generatedText.trim()) {
+        history = [
+          ...history,
+          {
+            id: placeholderAssistant.id,
+            role: 'assistant',
+            content: generatedText,
+            timestamp: Date.now(),
+            speakerId: memberResponder.kind === 'main' ? undefined : member.id,
+            speakerName: member.name,
+            // 带上本气泡的知情范围：下一位接话的角色按同一套迷雾规则看到它
+            ...(speakerVisibleTo ? { visibleToCharacterIds: speakerVisibleTo } : {}),
+          },
+        ];
+      }
+    }
+    return true;
+  };
+
   const send = async (text: string, directive = false) => {
     const trimmed = text.trim();
     if (!trimmed || isStreaming) return false;
@@ -715,6 +861,20 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
     });
 
+    setFailedSend({ sessionId: activeSession.id, userMsgId: userMsg.id, text: trimmed });
+    const history = [...activeSession.messages, userMsg];
+
+    // 分角接力：只在「开启开关 + multi 多人同场 + 不在演示模式」下生效，
+    // 旁白 / 导演指令是玩家自己的镜头，不拆成角色气泡。
+    const relayEnabled =
+      activeSession.relayMode === true &&
+      resolveSceneMode(activeSession) === 'multi' &&
+      !demoMode &&
+      !directive;
+    if (relayEnabled) {
+      return sendRelay(history, trimmed);
+    }
+
     const placeholderAssistant = appendMessage(activeSession.id, {
       role: 'assistant',
       content: '...',
@@ -727,8 +887,6 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
         responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.name,
     });
 
-    setFailedSend({ sessionId: activeSession.id, userMsgId: userMsg.id, text: trimmed });
-    const history = [...activeSession.messages, userMsg];
     await runGeneration(history, placeholderAssistant.id, false, trimmed, { responder });
     return true;
   };

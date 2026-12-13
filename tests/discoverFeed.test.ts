@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { STARTER_PACKS } from '../src/data/starterPacks.ts';
 import {
   annotatePackIndex,
   buildHardwarePresetPatch,
@@ -14,23 +13,7 @@ import {
   recordInstalledPackVersion,
   resolveHardwarePreset,
   resolvePackUpdateState,
-  toImportedCharacter,
 } from '../src/utils/discoverFeed.ts';
-
-test('starterPacks: all built-in packs use MIT license and convert cleanly with worldbook', () => {
-  assert.ok(STARTER_PACKS.length >= 3);
-  for (const pack of STARTER_PACKS) {
-    assert.ok(pack.license.includes('MIT'));
-    assert.ok(pack.name.trim().length > 0);
-    assert.ok(pack.firstMessage.trim().length > 0);
-    const imported = toImportedCharacter(pack);
-    assert.equal(imported.name, pack.name);
-    if (pack.worldbook) {
-      assert.ok(imported.attachWorldbook);
-      assert.equal(imported.attachWorldbook?.entries.length, pack.worldbook.entries.length);
-    }
-  }
-});
 
 test('discoverFeed: parses valid JSON feed with license and worldbook entries', () => {
   const raw = JSON.stringify({

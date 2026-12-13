@@ -13,6 +13,7 @@ import type {
   Character,
   ChatMessage,
   ChatSession,
+  PendingWorldTask,
   PlotPlan,
   SessionSummary,
   UserPersona,
@@ -44,8 +45,16 @@ export interface StoryDraft {
   variables?: Record<string, string | number>;
   /** 整包备份里存档自带的剧情玩法，导入时一并带过来 */
   plot?: PlotPlan;
+  /** 跨存档时间线锚点：原样带过来，避免导入后与其他存档的时间关系丢失 */
+  timelineOrder?: number;
+  timelineEra?: string;
   /** 存档自带的长期摘要，导入时重新分配 id 并指向新存档 */
   summaries?: SessionSummary[];
+  /**
+   * 存档自带的离队待办：导出包里的 characterId 是旧 id，
+   * 整包导入时按 characterName 重新绑定到刚导入的新角色。
+   */
+  pendingTasks?: PendingWorldTask[];
 }
 
 export interface ParsedImport {
@@ -58,6 +67,8 @@ export interface ParsedImport {
 
 export const MAX_IMPORT_CHARS = 10 * 1024 * 1024;
 const STORY_CHUNK_CHARS = 3500;
+/** 时期标签上限与状态归一化保持一致：超长没有意义，且按码点截断避免劈开 emoji */
+const TIMELINE_ERA_MAX_CHARS = 30;
 const WORLDBOOK_CHUNK_CHARS = 2500;
 const MAX_STORY_MESSAGES = 500;
 const MAX_WORLDBOOK_ENTRIES = 300;
@@ -256,9 +267,43 @@ function normalizeStory(
       ? { sceneMode: raw.sceneMode }
       : {}),
     ...(typeof raw.trackAffection === 'boolean' ? { trackAffection: raw.trackAffection } : {}),
+    // 时间线字段只按「有限数字 / 30 字以内的非空标签」保留，旧存档缺省不受影响
+    ...(typeof raw.timelineOrder === 'number' && Number.isFinite(raw.timelineOrder)
+      ? { timelineOrder: raw.timelineOrder }
+      : {}),
+    ...(() => {
+      const era = typeof raw.timelineEra === 'string' ? raw.timelineEra.trim() : '';
+      if (!era) return {};
+      const chars = Array.from(era);
+      return { timelineEra: chars.slice(0, TIMELINE_ERA_MAX_CHARS).join('') };
+    })(),
     ...(variables ? { variables } : {}),
     ...(raw.plot ? { plot: normalizePlotPlan(raw.plot as Partial<PlotPlan>) } : {}),
     ...(mergedSummaries.length > 0 ? { summaries: mergedSummaries } : {}),
+    ...(() => {
+      // 世界账本里的离队待办随包带走；characterId 可能是旧 id，导入时按名字重绑
+      const ws = asRecord(raw.worldState);
+      if (!ws || !Array.isArray(ws.pendingTasks)) return {};
+      const tasks: PendingWorldTask[] = [];
+      for (const [index, item] of ws.pendingTasks.entries()) {
+        const rec = asRecord(item);
+        if (!rec) continue;
+        const characterName = str(rec.characterName).trim();
+        const task = str(rec.task).trim();
+        if (!characterName || !task) continue;
+        const id = str(rec.id).trim();
+        const characterId = str(rec.characterId).trim();
+        const dueHint = str(rec.dueHint).trim();
+        tasks.push({
+          id: id || `pt-import-${index}`,
+          ...(characterId ? { characterId } : {}),
+          characterName,
+          task,
+          ...(dueHint ? { dueHint } : {}),
+        });
+      }
+      return tasks.length > 0 ? { pendingTasks: tasks } : {};
+    })(),
   };
 }
 

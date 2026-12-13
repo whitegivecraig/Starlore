@@ -8,6 +8,7 @@ import {
   ExternalLink,
   FolderCheck,
   FolderOpen,
+  GraduationCap,
   ImageOff,
   Loader2,
   MessageSquare,
@@ -39,6 +40,7 @@ import {
   type FeedbackKind,
 } from '../../utils/feedback.ts';
 import { copyText } from '../../utils/clipboard.ts';
+import { replayOnboarding } from '../../utils/onboarding.ts';
 import {
   exportStateAsBlob,
   getBrowserPersistenceStatus,
@@ -610,6 +612,25 @@ export const SyncAndAboutPanel: React.FC = () => {
           </div>
         </SectionCard>
       </div>
+
+      <SectionCard
+        title="新手教程"
+        icon={<GraduationCap className="h-3.5 w-3.5 text-accent" />}
+        bodyClassName="space-y-2.5"
+      >
+        <p className="text-xs leading-relaxed text-fg-muted">
+          第一次使用建议跟着新手教程走一遍：接模型、选角色、认识世界书与长期记忆、学会导入导出，最后让 AI 管家帮你体检。任何时候都可以重看。
+        </p>
+        <div>
+          <Button
+            size="sm"
+            icon={<GraduationCap className="h-3.5 w-3.5" />}
+            onClick={() => replayOnboarding()}
+          >
+            重看新手教程
+          </Button>
+        </div>
+      </SectionCard>
 
       <SectionCard
         title="版本与更新"

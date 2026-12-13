@@ -5,7 +5,7 @@ import {
   hasWorldStatePatch,
   parseWorldStatePatch,
 } from '../src/utils/worldEvolve.ts';
-import { applyWorldStatePatch, normalizeWorldLedger } from '../src/utils/worldState.ts';
+import { applyWorldStatePatch, MAX_STANCE_CHARS, normalizeWorldLedger } from '../src/utils/worldState.ts';
 import type { WorldLedger } from '../src/types/index.ts';
 
 const CAST = [
@@ -134,4 +134,86 @@ test('worldEvolve: 演化补丁合并时允许在场角色离场（replacePresen
   // 默认仍是并集：不传 replacePresent 时陈默不会被移除
   const union = applyWorldStatePatch(base, patch);
   assert.deepEqual(union.presentCharacterIds, ['char-lin', 'char-chen']);
+});
+
+// ── NPC 一行式当前立场（stances）────────────────────────────────────────────
+
+test('worldEvolve: 提示词允许可选输出 stances，并把旧立场压进当前账本摘要', () => {
+  const prompt = buildWorldStatePatchPrompt({
+    ledger: { presentCharacterIds: ['char-lin'], stances: { 'char-lin': '想留住玩家，但嘴上不肯说' } },
+    recentMessages: [{ role: 'assistant', content: '她挡在门口。', speakerName: '林晚' }],
+    cast: CAST,
+  });
+  assert.match(prompt, /"stances"/);
+  assert.match(prompt, /15~30 字/);
+  assert.match(prompt, /立场：林晚=想留住玩家，但嘴上不肯说/);
+  assert.match(prompt, /【最近剧情】/);
+});
+
+test('worldEvolve: stances 按在场角色名映射 id，空白值表示清空，未登记角色与原型键丢弃', () => {
+  const patch = parseWorldStatePatch(
+    '{"stances":{"林晚":"  想留住玩家，但嘴上不肯说  ","陈默":"","路人甲":"不该出现","__proto__":"污染"}}',
+    CAST
+  );
+  assert.deepEqual(patch.stances, {
+    'char-lin': '想留住玩家，但嘴上不肯说',
+    'char-chen': '',
+  });
+  assert.equal(Object.prototype.hasOwnProperty.call(patch.stances, '__proto__'), false);
+});
+
+test('worldEvolve: stances 数值非法 / 纯标点被丢弃，超长意图按码点限长', () => {
+  const patch = parseWorldStatePatch(
+    JSON.stringify({
+      stances: {
+        林晚: 42,
+        陈默: '“…”',
+        'char-chen': '想'.repeat(MAX_STANCE_CHARS + 30),
+      },
+    }),
+    CAST
+  );
+  const stances = patch.stances ?? {};
+  assert.equal('char-lin' in stances, false);
+  // “…” 清洗后为空但原文非空白，不当成删除
+  assert.equal(Object.keys(stances).length, 1);
+  assert.equal(Array.from(stances['char-chen']).length, MAX_STANCE_CHARS);
+});
+
+test('worldEvolve: stances 增量合并 / 显式删除，不修改入参账本', () => {
+  const base = normalizeWorldLedger({
+    location: '旧城天台',
+    stances: { 'char-lin': '旧意图', 'char-chen': '想撤了' },
+  });
+  const patch = parseWorldStatePatch(
+    '{"stances":{"林晚":"","陈默":"追查那封信的作者"}}',
+    CAST
+  );
+  const merged = applyWorldStatePatch(base, patch);
+  assert.deepEqual(merged.stances, { 'char-chen': '追查那封信的作者' });
+  assert.equal(merged.location, '旧城天台');
+  // 入参不被改写
+  assert.deepEqual(base.stances, { 'char-lin': '旧意图', 'char-chen': '想撤了' });
+
+  // 全部删掉时直接移除字段，避免存档里留下空对象
+  const cleared = applyWorldStatePatch(base, { stances: { 'char-lin': '   ', 'char-chen': '' } });
+  assert.equal('stances' in cleared, false);
+
+  // 原型链键不会被写进账本
+  const polluted = applyWorldStatePatch(base, {
+    stances: JSON.parse('{"__proto__":"污染","constructor":"污染"}') as Record<string, string>,
+  });
+  assert.deepEqual(polluted.stances, base.stances);
+});
+
+test('worldEvolve: hasWorldStatePatch 认 stances（含显式删除），旧账本缺字段不报错', () => {
+  assert.equal(hasWorldStatePatch({ stances: { 'char-lin': '想走' } }), true);
+  assert.equal(hasWorldStatePatch({ stances: { 'char-lin': '' } }), true);
+  assert.equal(hasWorldStatePatch({ stances: {} }), false);
+
+  const legacy = normalizeWorldLedger({ timeLabel: '黄昏' });
+  assert.equal('stances' in legacy, false);
+  const upgraded = applyWorldStatePatch(legacy, { location: '码头' });
+  assert.equal(upgraded.location, '码头');
+  assert.equal('stances' in upgraded, false);
 });

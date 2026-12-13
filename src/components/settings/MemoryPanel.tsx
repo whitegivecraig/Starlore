@@ -10,12 +10,14 @@ import {
 } from '../../utils/hybridMemory.ts';
 import {
   foldOlderSummaries,
-  latestSummaryOf,
+  inspectWorldMemory,
   pendingSummaryStats,
   resolveSummaryCharLimit,
-  resolvedWorldbookId,
   SUMMARY_CHAR_LIMIT_MAX,
   SUMMARY_CHAR_LIMIT_MIN,
+  type WorldMemoryItem,
+  type WorldMemorySkipReason,
+  type WorldMemorySkippedItem,
   summarizeSession,
 } from '../../utils/sessionMemory.ts';
 import { releaseAutoTask, tryAcquireAutoTask } from '../../utils/autoTaskLock.ts';
@@ -31,6 +33,7 @@ export const MemoryPanel: React.FC = () => {
     activeWorldbook,
     sessions,
     characters,
+    worldbooks,
     summaries,
     apiConfig,
     addSummary,
@@ -38,6 +41,7 @@ export const MemoryPanel: React.FC = () => {
     deleteSummary,
     upsertWorldbook,
     updateApiConfig,
+    updateSessionMeta,
   } = useAppStore();
 
   const [busy, setBusy] = useState(false);
@@ -48,6 +52,10 @@ export const MemoryPanel: React.FC = () => {
   const [dbStats, setDbStats] = useState<MemoryDbStats | null>(null);
   const [embTesting, setEmbTesting] = useState(false);
   const [embTestMsg, setEmbTestMsg] = useState<string | null>(null);
+  /** 时间线锚点的本地草稿（按存档 id 存）：输入过程中不写 store，失焦才落库 */
+  const [timelineDraftMap, setTimelineDraftMap] = useState<
+    Record<string, { order: string; era: string }>
+  >({});
 
   const hasNativeDb = isNativeMemoryDbAvailable();
 
@@ -61,6 +69,32 @@ export const MemoryPanel: React.FC = () => {
       alive = false;
     };
   }, [activeSession.id, hasNativeDb]);
+
+  // 切换存档时按 id 取各自的草稿；没有草稿则用存档里的锚点做初值，
+  // 输入过程中只改本地草稿（不同步到 store），失焦才提交。
+  const timelineDraft = timelineDraftMap[activeSession.id] ?? {
+    order: activeSession.timelineOrder != null ? String(activeSession.timelineOrder) : '',
+    era: activeSession.timelineEra ?? '',
+  };
+  const updateTimelineDraft = (patch: Partial<{ order: string; era: string }>) => {
+    setTimelineDraftMap((prev) => ({
+      ...prev,
+      [activeSession.id]: { ...timelineDraft, ...patch },
+    }));
+  };
+
+  const commitTimelineDraft = () => {
+    const orderRaw = timelineDraft.order.trim();
+    const order = orderRaw === '' ? undefined : Number(orderRaw);
+    const eraRaw = timelineDraft.era.trim();
+    const eraChars = Array.from(eraRaw);
+    updateSessionMeta(activeSession.id, {
+      timelineOrder:
+        orderRaw !== '' && Number.isFinite(order) ? (order as number) : undefined,
+      timelineEra:
+        eraChars.length > 30 ? eraChars.slice(0, 30).join('') : eraRaw || undefined,
+    });
+  };
 
   const stats = pendingSummaryStats(activeSession, summaries);
   const own = summaries
@@ -115,7 +149,8 @@ export const MemoryPanel: React.FC = () => {
         messageCount: rangeEnd,
         content: draft.content,
         source: 'manual',
-        shareable: true,
+        // 沿用上一份摘要的共享开关：玩家明确关掉共享的存档，补总结不该偷偷重新开放
+        shareable: fresh.latest ? fresh.latest.shareable : true,
       });
       // 增量：一次只覆盖预算内的剧情，剩下的提示用户再点一次继续
       const remaining = usePending
@@ -142,16 +177,56 @@ export const MemoryPanel: React.FC = () => {
     setEditingId(null);
   };
 
-  const sharedOthers = activeWorldbook
-    ? sessions
-        .filter(
-          (s) =>
-            s.id !== activeSession.id &&
-            resolvedWorldbookId(s, characters) === activeWorldbook.id
-        )
-        .map((s) => ({ session: s, summary: latestSummaryOf(summaries, s.id) }))
-        .filter((x) => x.summary?.shareable && x.summary.content)
-    : [];
+  // 方案 V：直接复用提示词侧的同一套检测，UI 展示的与实际注入的完全一致
+  const worldMemoryInfo = activeWorldbook
+    ? inspectWorldMemory({
+        worldbook: activeWorldbook,
+        sessions,
+        summaries,
+        currentSessionId: activeSession.id,
+        characters,
+      })
+    : null;
+
+  const sessionById = new Map(sessions.map((s) => [s.id, s]));
+  /** 两个存档共同拥有的角色名（候选侧按 id 去重）：用于标注「这段背景里有哪些老熟人」 */
+  const commonCharacterNames = (otherId: string): string[] => {
+    const other = sessionById.get(otherId);
+    if (!other) return [];
+    const mine = new Set(
+      [activeSession.characterId, ...(activeSession.castIds ?? [])].filter(Boolean)
+    );
+    return [...new Set([other.characterId, ...(other.castIds ?? [])])]
+      .filter((id) => !!id && mine.has(id))
+      .map((id) => characters.find((c) => c.id === id)?.name)
+      .filter((name): name is string => !!name);
+  };
+
+  const sessionWorldbook = activeSession.worldbookId
+    ? worldbooks.find((w) => w.id === activeSession.worldbookId)
+    : undefined;
+  const characterWorldbook = main?.worldbookId
+    ? worldbooks.find((w) => w.id === main.worldbookId)
+    : undefined;
+  const crossWorldbook =
+    !!sessionWorldbook &&
+    !!characterWorldbook &&
+    sessionWorldbook.id !== characterWorldbook.id;
+
+  const relationLabel: Record<WorldMemoryItem['relation'], string> = {
+    past: '往事',
+    same: '同时间线',
+    future: '未来',
+    unknown: '时间未定',
+  };
+  const skipReasonLabel: Record<WorldMemorySkipReason, string> = {
+    future_timeline: '未来时间线，已防剧透拦截',
+    over_budget: '超出 2600 字总预算',
+    over_session_limit: '超出 4 个存档上限',
+    not_shareable: '摘要未开启共享',
+    share_memory_off: '世界书总开关未开',
+    no_summary: '没有可用摘要',
+  };
 
   return (
     <div className="space-y-4">
@@ -378,6 +453,13 @@ export const MemoryPanel: React.FC = () => {
           </p>
         ) : (
           <>
+            {crossWorldbook && sessionWorldbook && characterWorldbook && (
+              <Alert tone="info">
+                当前存档绑定了「{sessionWorldbook.name}」，已覆盖角色默认世界书
+                「{characterWorldbook.name}」；本场仅生效「{sessionWorldbook.name}
+                」的设定与共享记忆。
+              </Alert>
+            )}
             <Switch
               checked={activeWorldbook.shareMemory === true}
               onChange={(checked) =>
@@ -396,29 +478,98 @@ export const MemoryPanel: React.FC = () => {
                 onChange={(e) =>
                   upsertWorldbook({ ...activeWorldbook, chronicle: e.target.value })
                 }
-                placeholder="例如：北岸同盟与星港的停火协议已于 2140 年冬签署，任何存档都不能让双方重新开战。"
+                placeholder="例如：引潮者的锚定物一旦损毁便不可复原，任何存档都不能让已写下的潮位结局被改写。"
               />
             </Field>
-            <div className="text-[11px] text-fg-muted">
-              同世界观其他存档可传递的摘要：
-              {sharedOthers.length === 0
-                ? '暂无（对方需要先生成至少一份摘要，并允许共享）'
-                : sharedOthers.map(({ session, summary }) => (
+            {worldMemoryInfo?.chronicleTruncated && (
+              <p className="-mt-1 text-[11px] text-warn-fg">
+                超过 2400 字注入时会自动裁剪，原文保留。
+              </p>
+            )}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-medium text-fg-muted">
+                本轮实际注入的跨存档背景
+              </div>
+              {worldMemoryInfo && worldMemoryInfo.injected.length > 0 ? (
+                worldMemoryInfo.injected.map((item) => {
+                  const common = commonCharacterNames(item.sessionId);
+                  return (
                     <details
-                      key={session.id}
-                      className="mt-1.5 rounded-[var(--radius-control)] border border-line bg-inset px-2 py-1.5"
+                      key={item.sessionId}
+                      className="rounded-[var(--radius-control)] border border-line bg-inset px-2 py-1.5"
                     >
-                      <summary className="cursor-pointer text-[11px] text-fg">
-                        {session.title}（更新至第 {summary!.toIndex} 条）
+                      <summary className="flex cursor-pointer flex-wrap items-center gap-1.5 text-[11px] text-fg">
+                        <Badge
+                          tone={
+                            item.relation === 'past'
+                              ? 'success'
+                              : item.relation === 'same'
+                                ? 'info'
+                                : 'neutral'
+                          }
+                        >
+                          {relationLabel[item.relation]}
+                        </Badge>
+                        <span className="font-medium">{item.title}</span>
+                        {common.length > 0 && (
+                          <span className="text-fg-subtle">共同角色：{common.join('、')}</span>
+                        )}
+                        <span className="text-fg-subtle">摘录 {item.excerpt.length} 字</span>
                       </summary>
                       <pre className="mt-1.5 max-h-28 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-fg-subtle">
-                        {summary!.content}
+                        {item.excerpt}
                       </pre>
                     </details>
-                  ))}
+                  );
+                })
+              ) : (
+                <p className="text-[11px] text-fg-subtle">
+                  暂无注入（对方需要先生成至少一份允许共享的摘要，且不能是更晚的未来时间线）
+                </p>
+              )}
             </div>
+            {worldMemoryInfo && worldMemoryInfo.skipped.length > 0 && (
+              <details className="text-[11px] text-fg-muted">
+                <summary className="cursor-pointer">
+                  未注入 / 已屏蔽的存档（{worldMemoryInfo.skipped.length}）
+                </summary>
+                <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                  {worldMemoryInfo.skipped.map((item: WorldMemorySkippedItem) => (
+                    <li key={item.sessionId}>
+                      {item.title}：{skipReasonLabel[item.reason]}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
           </>
         )}
+      </section>
+
+      <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
+        <div className="text-xs font-medium text-fg">存档时间线锚点（可选）</div>
+        <p className="text-[11px] leading-relaxed text-fg-muted">
+          填写后可防止早年存档剧透未来；留空按平行 / 未定时间处理。
+        </p>
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+          <Field label="本存档纪年序数（数字，如 -20 / 2140）">
+            <Input
+              type="number"
+              value={timelineDraft.order}
+              onChange={(e) => updateTimelineDraft({ order: e.target.value })}
+              onBlur={commitTimelineDraft}
+              placeholder="留空表示时间未定"
+            />
+          </Field>
+          <Field label="时期标签（如 二十年前·旧港）">
+            <Input
+              value={timelineDraft.era}
+              onChange={(e) => updateTimelineDraft({ era: e.target.value })}
+              onBlur={commitTimelineDraft}
+              placeholder="留空表示不设标签"
+            />
+          </Field>
+        </div>
       </section>
 
       <section className="space-y-2.5 rounded-xl border border-line bg-raised p-3">

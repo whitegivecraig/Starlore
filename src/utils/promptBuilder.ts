@@ -30,8 +30,13 @@ import {
   buildSceneRulesSections,
 } from './promptSections.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+import { extractSectionBody } from './sessionMemory.ts';
 import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch.ts';
-import { filterMessagesForSpeaker, normalizeWorldLedger } from './worldState.ts';
+import {
+  filterMessagesForSpeaker,
+  formatPendingTasksSection,
+  normalizeWorldLedger,
+} from './worldState.ts';
 
 export { matchWorldbookEntries };
 
@@ -155,12 +160,76 @@ const SECTION_LABELS: Record<BuiltinPromptKey, string> = {
 
 /** 世界状态文本块的字数上限：精简结构，不挤占世界书预算 */
 const WORLD_STATE_MAX_CHARS = 300;
+/** 立场行最多列几个角色：多角色同场时也只提醒真正需要被看见的那几位 */
+const WORLD_STATE_MAX_STANCES = 5;
+/** 离队待办段独立限长：不挤占世界状态 300 字预算，留一点余量给返程引导句 */
+const PENDING_TASKS_MAX_CHARS = 320;
+
+/**
+ * 待办段落安全截断：只裁中间的任务行，标题与末尾的「返程引导」必须完整保留。
+ * 引导句被切掉会让模型忘记「到点主动带角色回来」，比少一条待办更糟。
+ */
+function clipPendingTasksBlock(block: string): string {
+  if (block.length <= PENDING_TASKS_MAX_CHARS) return block;
+  const lines = block.split('\n');
+  const header = lines[0];
+  const guide = lines[lines.length - 1];
+  const taskBudget = Math.max(
+    40,
+    PENDING_TASKS_MAX_CHARS - header.length - 1 - guide.length - 1
+  );
+  let used = 0;
+  const kept: string[] = [];
+  for (const line of lines.slice(1, -1)) {
+    if (used + line.length + 1 > taskBudget) break;
+    kept.push(line);
+    used += line.length + 1;
+  }
+  return [header, ...kept, guide].join('\n');
+}
+
+/**
+ * 组装「角色当前意图」一行：只为在场 / 焦点角色注入，并按剩余字数预算逐条截断。
+ * 返回空串表示这次不注入（没有候选、或一行都放不下）。
+ */
+function buildStanceLine(params: {
+  ledger?: WorldLedger;
+  nameOf: (id: string) => string;
+  focusCharacterIds: readonly string[];
+  budgetChars: number;
+}): string {
+  const stances = params.ledger?.stances;
+  if (!stances || typeof stances !== 'object') return '';
+  const focus = params.focusCharacterIds.map((id) => id.trim()).filter(Boolean);
+  const focusSet = new Set(focus);
+  const entries = Object.entries(stances).filter(([id, stance]) => {
+    if (typeof stance !== 'string' || !id.trim() || !stance.trim()) return false;
+    // 有在场信息时严格只注入在场 / 焦点角色；旧存档缺 presentCharacterIds 时才退回全表
+    return focusSet.size === 0 || focusSet.has(id);
+  });
+  if (entries.length === 0) return '';
+
+  const prefix = '角色当前意图：';
+  let line = prefix;
+  let used = 0;
+  for (const [id, stance] of entries.slice(0, WORLD_STATE_MAX_STANCES)) {
+    const piece = `${used > 0 ? '；' : ''}${params.nameOf(id) || id}=${stance}`;
+    if (prefix.length + piece.length > params.budgetChars) break;
+    line += piece;
+    used += 1;
+  }
+  return used > 0 ? line : '';
+}
 
 /**
  * 把结构化世界账本压成一段精简的系统提示。
  * 只放当前有效字段；超过上限时截断，避免长篇设定挤掉正文预算。
  */
-function buildWorldStateSection(ledger?: WorldLedger): string {
+function buildWorldStateSection(
+  ledger?: WorldLedger,
+  nameOf: (id: string) => string = (id) => id,
+  focusCharacterIds: readonly string[] = []
+): string {
   if (!ledger) return '';
   const lines: string[] = [];
 
@@ -179,8 +248,19 @@ function buildWorldStateSection(ledger?: WorldLedger): string {
     .map(([key, value]) => `${key.trim()}=${String(value)}`);
   if (flags.length > 0) lines.push(`世界标记：${flags.join('，')}`);
 
+  const header = '【当前世界状态｜结构化事实，叙述需保持一致】';
+  // 立场是「可选提醒」，只占用剩余预算：宁可少写一位，也不能让世界状态块超过 300 字
+  const usedChars = header.length + 1 + lines.join('\n').length;
+  const stanceLine = buildStanceLine({
+    ledger,
+    nameOf,
+    focusCharacterIds,
+    budgetChars: WORLD_STATE_MAX_CHARS - usedChars - 1,
+  });
+  if (stanceLine) lines.push(stanceLine);
+
   if (lines.length === 0) return '';
-  const text = `【当前世界状态｜结构化事实，叙述需保持一致】\n${lines.join('\n')}`;
+  const text = `${header}\n${lines.join('\n')}`;
   return text.length > WORLD_STATE_MAX_CHARS
     ? `${text.slice(0, WORLD_STATE_MAX_CHARS - 1)}…`
     : text;
@@ -429,7 +509,39 @@ export function buildPromptMessages(params: {
   let omittedHistory = countOmitted > 0 ? historyMessages.slice(0, countOmitted) : [];
   let trimmedHistory = historyMessages.slice(-windowSize);
 
-  const activeCast = pickActiveCast(cast, validMessages, responder);
+  // 主动唤醒信号：在场角色、账本里的离队待办、本存档记忆里的关系与悬念。
+  // 只用于「戏份排序」，不改变原有基础分（无这些信号时结果与旧版一致）。
+  const pendingTasks = Array.isArray(worldState?.pendingTasks) ? worldState.pendingTasks : [];
+  const pendingTaskCharacterIds = Array.from(
+    new Set(
+      pendingTasks
+        .map((task) => (typeof task.characterId === 'string' ? task.characterId.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  const pendingTaskCharacterNames = Array.from(
+    new Set(
+      pendingTasks
+        .map((task) =>
+          typeof task.characterName === 'string' ? task.characterName.trim() : ''
+        )
+        .filter(Boolean)
+    )
+  );
+  const memoryHintParts = [
+    extractSectionBody(params.localMemory ?? '', '未解决悬念'),
+    extractSectionBody(params.localMemory ?? '', '关系现状'),
+  ]
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const memoryHintText = memoryHintParts.length > 0 ? memoryHintParts.join('\n') : undefined;
+
+  const activeCast = pickActiveCast(cast, validMessages, responder, {
+    presentCharacterIds: worldState?.presentCharacterIds,
+    pendingTaskCharacterIds,
+    pendingTaskCharacterNames,
+    memoryHintText,
+  });
   const sections: Record<BuiltinPromptKey, string[]> = {
     system_directive: [],
     char_system_prompt: [],
@@ -489,9 +601,28 @@ export function buildPromptMessages(params: {
     chat_history: [],
   };
 
-  // 结构化世界状态：作为场景事实注入系统提示，独立统计，不占用世界书预算
-  const worldStateSection = buildWorldStateSection(worldState);
+  // 结构化世界状态：作为场景事实注入系统提示，独立统计，不占用世界书预算。
+  // 立场行只为在场 / 焦点角色注入：在场列表 + 本轮发言目标，避免把已经离场的人塞回注意力中心。
+  const stanceNameOf = (id: string): string => {
+    if (id === character.id) return character.name;
+    return cast.find((c) => c.id === id)?.name ?? id;
+  };
+  const stanceFocusIds = Array.from(
+    new Set(
+      [
+        ...(worldState?.presentCharacterIds ?? []),
+        params.targetCharacterId ?? '',
+        responder.id ?? '',
+      ]
+        .map((id) => (typeof id === 'string' ? id.trim() : ''))
+        .filter(Boolean)
+    )
+  );
+  const worldStateSection = buildWorldStateSection(worldState, stanceNameOf, stanceFocusIds);
   if (worldStateSection) sections.scene_rules.push(worldStateSection);
+  // 离队待办独立成段，紧跟世界状态之后：不挤占 300 字预算与角色立场行。
+  const pendingSection = formatPendingTasksSection(worldState, stanceNameOf);
+  if (pendingSection) sections.scene_rules.push(clipPendingTasksBlock(pendingSection));
 
   if (apiConfig.systemDirective.trim()) {
     sections.system_directive.push(rp(apiConfig.systemDirective.trim()));
@@ -503,12 +634,20 @@ export function buildPromptMessages(params: {
   let ragHitCount = 0;
   let ragEnabled = false;
 
-  const memoryParts = [params.localMemory?.trim(), params.worldMemory?.trim()].filter(Boolean);
-  if (memoryParts.length > 0) {
+  // 本存档记忆是「已经发生的事实」；跨存档共享记忆由 worldMemoryText 自行按往事 / 平行线软化，
+  // 这里不再统一扣上「已确立事实、不要推翻」的帽子。
+  const localMemory = params.localMemory?.trim();
+  const worldMemory = params.worldMemory?.trim();
+  if (localMemory) {
     sections.memory.push(
-      `【长期记忆｜以下是已确立的事实，不是当前对话】\n${memoryParts.join('\n\n')}` +
-        `\n（按这些事实接续剧情：不要推翻、不要重复演一遍；也不要把其他存档的人物直接搬进本场。）`
+      `【长期记忆｜本存档已发生的事实，不是当前对话】\n${localMemory}` +
+        `\n（按这些事实接续剧情：不要推翻、不要重复演一遍。）`
     );
+  }
+  // 跨存档记忆由 worldMemoryText 内部按「世界观共享记忆 / 往事 / 平行线」各自声明语气，
+  // 这里只给一个中性容器头：整段扣上「仅作参考」会把开头的编年史一起降级。
+  if (worldMemory) {
+    sections.memory.push(`【世界观与跨存档记忆】\n${worldMemory}`);
   }
   if (apiConfig.enableRag !== false && omittedHistory.length > 0) {
     const ragHits =

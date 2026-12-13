@@ -245,7 +245,7 @@ export const WorldbooksPanel: React.FC = () => {
               rows={3}
               value={editing.chronicle ?? ''}
               onChange={(e) => setEditing({ ...editing, chronicle: e.target.value })}
-              placeholder="例如：北岸同盟与星港的停火协议不可推翻。"
+              placeholder="例如：锚定物丢失或损毁会导致引潮失控，此设定不可推翻。"
             />
           </Field>
         </div>

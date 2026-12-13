@@ -1,0 +1,264 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>分角接力 · 真实链路验证</title>
+<style>
+  :root {
+    --bg: #0e1116; --panel: #161b22; --panel-2: #1c232c; --line: #2a3340;
+    --text: #e6edf3; --dim: #9aa7b4; --accent: #6ea8fe; --ok: #3fb950;
+    --warn: #d29922; --fail: #f85149; --bubble: #1f2a37;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 28px 34px 40px; background: var(--bg); color: var(--text);
+    font-family: "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; font-size: 14px; line-height: 1.6;
+  }
+  h1 { font-size: 22px; margin: 0 0 6px; letter-spacing: .3px; }
+  h1 .sub { color: var(--accent); }
+  .lede { color: var(--dim); margin: 0 0 4px; }
+  .pipe { font-family: Consolas, monospace; font-size: 12px; color: #7d8b9a; margin: 0 0 18px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 20px; }
+  .chip { background: var(--panel-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 11px; font-size: 12px; color: var(--dim); }
+  .chip b { color: var(--text); font-weight: 600; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px 18px; margin: 0 0 18px; }
+  .card h2 { font-size: 16px; margin: 0 0 4px; }
+  .note { color: var(--dim); font-size: 13px; margin: 0 0 12px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  th { color: var(--dim); font-weight: 500; font-size: 12px; letter-spacing: .4px; }
+  td.name { white-space: nowrap; font-weight: 600; }
+  td.mono { font-family: Consolas, monospace; color: var(--accent); font-size: 15px; }
+  td.stance { color: var(--dim); }
+  .av { display: inline-block; margin-right: 6px; }
+  .tag { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); color: var(--dim); margin-left: 6px; }
+  .tag.warn { color: var(--warn); border-color: rgba(210,153,34,.5); background: rgba(210,153,34,.1); }
+  .tag.ok { color: var(--ok); border-color: rgba(63,185,80,.4); background: rgba(63,185,80,.08); }
+  .player { display: flex; gap: 10px; align-items: flex-start; background: var(--panel-2); border: 1px solid var(--line);
+    border-left: 3px solid var(--accent); border-radius: 8px; padding: 9px 12px; margin: 0 0 12px; font-size: 13px; }
+  .pick { display: flex; flex-direction: column; gap: 6px; margin: 0 0 14px; font-size: 13px; }
+  .pick-row { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+  .pick .label { color: var(--dim); min-width: 62px; font-size: 12px; }
+  .badge { background: rgba(110,168,254,.14); border: 1px solid rgba(110,168,254,.45); color: #cfe0ff;
+    border-radius: 6px; padding: 2px 9px; font-weight: 600; }
+  .badge i { font-style: normal; color: var(--dim); font-weight: 400; margin-left: 5px; font-size: 11px; }
+  .arrow { color: var(--dim); }
+  .skip { color: #7d8b9a; font-size: 12px; }
+  .reason { color: #b9c6d3; }
+  .bubbles { display: grid; gap: 12px; }
+  .bubble-wrap { border-left: 2px solid var(--line); padding-left: 12px; }
+  .bubble { background: var(--bubble); border: 1px solid var(--line); border-radius: 10px; padding: 10px 13px; }
+  .bubble-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+  .who { font-weight: 600; }
+  .bubble-head .meta { color: #7d8b9a; font-size: 11px; font-family: Consolas, monospace; }
+  .bubble-body { font-size: 14px; }
+  .wire { color: #6b7785; font-size: 11px; margin-top: 6px; }
+  .instr { margin-top: 6px; }
+  .instr summary { cursor: pointer; color: var(--accent); font-size: 12px; }
+  .instr pre { white-space: pre-wrap; background: #0b0f14; border: 1px solid var(--line); border-radius: 8px;
+    padding: 10px 12px; color: #c8d4e0; font-size: 11.5px; line-height: 1.55; font-family: Consolas, monospace; margin: 6px 0 0; }
+  .checks { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+  .checks li { display: flex; align-items: baseline; gap: 8px; font-size: 13px; padding: 5px 10px;
+    border: 1px solid var(--line); border-radius: 8px; background: var(--panel-2); }
+  .checks .mark { font-weight: 700; }
+  .checks li.pass .mark { color: var(--ok); }
+  .checks li.fail { border-color: rgba(248,81,73,.5); background: rgba(248,81,73,.08); }
+  .checks li.fail .mark { color: var(--fail); }
+  .checks .detail { color: var(--dim); font-size: 12px; margin-left: auto; text-align: right; }
+  .block { background: #0b0f14; border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px;
+    font-family: Consolas, monospace; font-size: 12px; color: #c8d4e0; white-space: pre-wrap; }
+  .foot { color: #6b7785; font-size: 12px; margin-top: 4px; }
+</style>
+</head>
+<body>
+  <h1>分角接力 · 真实链路验证 <span class="sub">（3 NPC + 主角同场）</span></h1>
+  <p class="lede">真跑现有模块，不接模型：沉默轮次、聚光灯选人、单角色指令、世界状态预算都是真实计算值。</p>
+  <p class="pipe">computeCastSilentTurns → buildSpotlightCastMembers → pickSpotlightSpeakersByRule → buildRelaySpeechInstruction → buildPromptMessages</p>
+  <div class="chips">
+    <span class="chip">存档 <b>假存档（演示用）</b></span>
+    <span class="chip">场景 <b>旧港码头 · 深夜 · 浓雾</b></span>
+    <span class="chip">在场 <b>4 人</b></span>
+    <span class="chip">沉默阈值 <b>3 轮</b></span>
+    <span class="chip">上限 <b>2 位/轮</b></span>
+    <span class="chip">断言 <b>10/10 通过</b></span>
+  </div>
+
+  <section class="card">
+    <h2>在场角色 · 沉默轮次与账本立场</h2>
+    <p class="note">沉默轮次从最近一条消息往回数，遇到“他发言”或“正文提到他名字”即停止（场景 A 的时间线）。</p>
+    <table>
+      <thead><tr><th>角色</th><th>连续沉默</th><th>是否触发聚光灯</th><th>账本 stances（当前意图）</th></tr></thead>
+      <tbody><tr>
+      <td class="name"><span class="av">🕯️</span>沈砚</td>
+      <td class="mono">8</td>
+      <td><span class="tag warn">需照顾</span></td>
+      <td class="stance">护着队伍，但不愿暴露自己的旧身份</td>
+    </tr><tr>
+      <td class="name"><span class="av">🌧️</span>林晚</td>
+      <td class="mono">6</td>
+      <td><span class="tag warn">需照顾</span></td>
+      <td class="stance">想甩开尾随者，又不愿让旅人冒险</td>
+    </tr><tr>
+      <td class="name"><span class="av">🔍</span>陈默</td>
+      <td class="mono">1</td>
+      <td><span class="tag ok">刚开过口</span></td>
+      <td class="stance">怀疑旅人隐瞒了货的事</td>
+    </tr><tr>
+      <td class="name"><span class="av">🎭</span>周岚</td>
+      <td class="mono">3</td>
+      <td><span class="tag warn">需照顾</span></td>
+      <td class="stance">只想拿到尾款走人</td>
+    </tr></tbody>
+    </table>
+    <p class="foot">世界状态块实际长度：177 / 300 字（只为本轮焦点角色注入立场）</p>
+    <div class="block">【当前世界状态｜结构化事实，叙述需保持一致】
+时间：深夜
+天气：浓雾
+地点：旧港码头
+在场角色：char-shen、char-lin、char-chen、char-zhou
+世界标记：尾随者=未甩开，尾款=未付
+角色当前意图：沈砚=护着队伍，但不愿暴露自己的旧身份；林晚=想甩开尾随者，又不愿让旅人冒险；陈默=怀疑旅人隐瞒了货的事；周岚=只想拿到尾款走人</div>
+  </section>
+
+  <section class="card">
+      <h2>场景 A · 无人点名，谁该开口？</h2>
+      <p class="note">玩家把话头交回给队伍：规则应照顾“沉默最久”的人，而不是让四个人轮流凑台词。</p>
+      <div class="player"><span class="av">🧳</span><div><b>旅人</b><br>……那我们继续赶路吧，谁带路？</div></div>
+      <div class="pick">
+        <div class="pick-row"><span class="label">聚光灯选人</span><span class="badge">🕯️ 沈砚<i>#1</i></span><span class="arrow">→</span><span class="badge">🌧️ 林晚<i>#2</i></span></div>
+        <div class="pick-row"><span class="label">依据</span><span class="reason">聚光灯补位：沈砚（连续 8 轮没开口）、林晚（连续 6 轮没开口）</span><span class="tag">source=rule</span></div>
+        <div class="pick-row"><span class="label">未上台</span><span class="skip">陈默（沉默 1 轮，本轮不安排）</span><span class="skip">周岚（沉默 3 轮，本轮不安排）</span></div>
+      </div>
+      <div class="bubbles"><div class="bubble-wrap">
+          <div class="bubble">
+            <div class="bubble-head">
+              <span class="av">🕯️</span>
+              <span class="who">沈砚</span>
+              <span class="meta">独立气泡 #1｜speakerId=char-shen｜沉默 8 轮｜知情 3 人</span>
+            </div>
+            <div class="bubble-body">往西，走运货的那条道。<br>别回头，脚下别停。</div>
+            <div class="wire">示意台词（模拟模型输出，非真实调用）</div>
+          </div>
+          <details class="instr">
+            <summary>本条气泡实际注入的 system 指令（真实输出）</summary>
+            <pre>【分角接力 · 本条回复只扮演「沈砚」一人】
+1. 只写「沈砚」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。
+2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。
+3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。
+4. 不要用「沈砚：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。
+5. 【聚光灯】「沈砚」已连续 8 轮没有真正参与，这次先给一个能推动关系或局势的真实回应，不要再把话头让给别人。
+【此刻的立场/意图】护着队伍，但不愿暴露自己的旧身份（自然的顺着它演，不要把这句话直接念出来）
+【接力提示】本轮后面还有 1 位角色要接话，不要一次把整场戏讲完。
+【规则驱动】若本轮触发检定，停在需要掷骰的时刻：按规则输出【检定：技能或属性|DC数字】或【检定：技能|技能数字】，等待玩家投骰，不要替玩家结算结果。</pre>
+          </details>
+        </div><div class="bubble-wrap">
+          <div class="bubble">
+            <div class="bubble-head">
+              <span class="av">🌧️</span>
+              <span class="who">林晚</span>
+              <span class="meta">独立气泡 #2｜speakerId=char-lin｜沉默 6 轮｜知情 3 人</span>
+            </div>
+            <div class="bubble-body">……我带路。<br>你们的脚步声太响，跟着我踩的地方走。</div>
+            <div class="wire">示意台词（模拟模型输出，非真实调用）</div>
+          </div>
+          <details class="instr">
+            <summary>本条气泡实际注入的 system 指令（真实输出）</summary>
+            <pre>【分角接力 · 本条回复只扮演「林晚」一人】
+1. 只写「林晚」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。
+2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。
+3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。
+4. 不要用「林晚：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。
+5. 【聚光灯】「林晚」已连续 6 轮没有真正参与，这次先给一个能推动关系或局势的真实回应，不要再把话头让给别人。
+【此刻的立场/意图】想甩开尾随者，又不愿让旅人冒险（自然的顺着它演，不要把这句话直接念出来）
+【规则驱动】若本轮触发检定，停在需要掷骰的时刻：按规则输出【检定：技能或属性|DC数字】或【检定：技能|技能数字】，等待玩家投骰，不要替玩家结算结果。</pre>
+          </details>
+        </div></div>
+    </section><section class="card">
+      <h2>场景 B · 玩家直接点名</h2>
+      <p class="note">被点名的人先上，剩下的空位再补给沉默最久的那位——每轮仍然最多 2 位。</p>
+      <div class="player"><span class="av">🧳</span><div><b>旅人</b><br>@周岚 你收的钱是谁给的？</div></div>
+      <div class="pick">
+        <div class="pick-row"><span class="label">聚光灯选人</span><span class="badge">🎭 周岚<i>#1</i></span><span class="arrow">→</span><span class="badge">🕯️ 沈砚<i>#2</i></span></div>
+        <div class="pick-row"><span class="label">依据</span><span class="reason">玩家点名 / 直接对话：周岚；聚光灯补位：沈砚（连续 8 轮没开口）</span><span class="tag">source=rule</span></div>
+        <div class="pick-row"><span class="label">未上台</span><span class="skip">林晚（沉默 6 轮，本轮不安排）</span><span class="skip">陈默（沉默 1 轮，本轮不安排）</span></div>
+      </div>
+      <div class="bubbles"><div class="bubble-wrap">
+          <div class="bubble">
+            <div class="bubble-head">
+              <span class="av">🎭</span>
+              <span class="who">周岚</span>
+              <span class="meta">独立气泡 #1｜speakerId=char-zhou｜沉默 0 轮｜知情 3 人</span>
+            </div>
+            <div class="bubble-body">哎哟，这就问上了？<br>雇我的人只说一句话——把你们的船拦在岸上。</div>
+            <div class="wire">示意台词（模拟模型输出，非真实调用）</div>
+          </div>
+          <details class="instr">
+            <summary>本条气泡实际注入的 system 指令（真实输出）</summary>
+            <pre>【分角接力 · 本条回复只扮演「周岚」一人】
+1. 只写「周岚」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。
+2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。
+3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。
+4. 不要用「周岚：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。
+【此刻的立场/意图】只想拿到尾款走人（自然的顺着它演，不要把这句话直接念出来）
+【接力提示】本轮后面还有 1 位角色要接话，不要一次把整场戏讲完。</pre>
+          </details>
+        </div><div class="bubble-wrap">
+          <div class="bubble">
+            <div class="bubble-head">
+              <span class="av">🕯️</span>
+              <span class="who">沈砚</span>
+              <span class="meta">独立气泡 #2｜speakerId=char-shen｜沉默 8 轮｜知情 3 人</span>
+            </div>
+            <div class="bubble-body">手别抖。<br>说清楚，钱是谁给的，你还能站着走出这码头。</div>
+            <div class="wire">示意台词（模拟模型输出，非真实调用）</div>
+          </div>
+          <details class="instr">
+            <summary>本条气泡实际注入的 system 指令（真实输出）</summary>
+            <pre>【分角接力 · 本条回复只扮演「沈砚」一人】
+1. 只写「沈砚」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。
+2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。
+3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。
+4. 不要用「沈砚：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。
+5. 【聚光灯】「沈砚」已连续 8 轮没有真正参与，这次先给一个能推动关系或局势的真实回应，不要再把话头让给别人。
+【此刻的立场/意图】护着队伍，但不愿暴露自己的旧身份（自然的顺着它演，不要把这句话直接念出来）</pre>
+          </details>
+        </div></div>
+    </section><section class="card">
+      <h2>场景 C · 只剩两人在场</h2>
+      <p class="note">同场只剩两人、都没沉默到阈值时，只让最久没开口的一位接一句；不硬凑，也不把旁白拉进来抢戏。</p>
+      <div class="player"><span class="av">🧳</span><div><b>旅人</b><br>先别吵，看看货。</div></div>
+      <div class="pick">
+        <div class="pick-row"><span class="label">聚光灯选人</span><span class="badge">🕯️ 沈砚<i>#1</i></span></div>
+        <div class="pick-row"><span class="label">依据</span><span class="reason">只让最久没开口的「沈砚」接一句</span><span class="tag">source=rule</span></div>
+        <div class="pick-row"><span class="label">未上台</span><span class="skip">陈默（沉默 1 轮，本轮不安排）</span></div>
+      </div>
+      <div class="bubbles"><div class="bubble-wrap">
+          <div class="bubble">
+            <div class="bubble-head">
+              <span class="av">🕯️</span>
+              <span class="who">沈砚</span>
+              <span class="meta">独立气泡 #1｜speakerId=char-shen｜沉默 2 轮｜知情 1 人</span>
+            </div>
+            <div class="bubble-body">箱子先别开。<br>让陈默先看蜡印，你站我身后。</div>
+            <div class="wire">示意台词（模拟模型输出，非真实调用）</div>
+          </div>
+          <details class="instr">
+            <summary>本条气泡实际注入的 system 指令（真实输出）</summary>
+            <pre>【分角接力 · 本条回复只扮演「沈砚」一人】
+1. 只写「沈砚」自己的台词、动作与视角内的观察，控制在 2~4 句，保持该角色的人设与说话风格。
+2. 严禁替玩家做决定、代写玩家的台词、行动或内心活动。
+3. 严禁替其他在场 NPC 发言，也不要代写他们的反应、表情或心理；没轮到的角色只保持沉默。
+4. 不要用「沈砚：」这类姓名前缀开头，不要写旁白总结，也不要复述上一轮已经说过的内容。
+【此刻的立场/意图】护着队伍，但不愿暴露自己的旧身份（自然的顺着它演，不要把这句话直接念出来）</pre>
+          </details>
+        </div></div>
+    </section>
+
+  <section class="card">
+    <h2>断言核对（脚本内实时计算）</h2>
+    <ul class="checks"><li class="pass"><span class="mark">✓</span><b>每轮发言人数 ≤ 2</b><span class="detail">2 位 / 2 位 / 1 位</span></li><li class="pass"><span class="mark">✓</span><b>场景 A 优先照顾沉默最久的人</b><span class="detail">沈砚、林晚（沉默 8 / 6 轮）</span></li><li class="pass"><span class="mark">✓</span><b>场景 A 刚说完的陈默不被重复点名</b><span class="detail">陈默沉默 1 轮，本轮跳过</span></li><li class="pass"><span class="mark">✓</span><b>场景 B 被 @点名者排第一位</b><span class="detail">addressed = char-zhou</span></li><li class="pass"><span class="mark">✓</span><b>场景 C 未达阈值只安排 1 位</b><span class="detail">沈砚｜只让最久没开口的「沈砚」接一句</span></li><li class="pass"><span class="mark">✓</span><b>所有气泡都带「只扮演一人 / 禁止替玩家发言」</b><span class="detail">逐条检查 6 个气泡的指令正文</span></li><li class="pass"><span class="mark">✓</span><b>沉默过阈值的角色附带聚光灯提醒</b><span class="detail">阈值 3 轮</span></li><li class="pass"><span class="mark">✓</span><b>TRPG 场景停在待掷骰时刻</b><span class="detail">仅场景 A 开启 CoC 7 版</span></li><li class="pass"><span class="mark">✓</span><b>每位气泡的知情范围排除自己</b><span class="detail">例如林晚可见 3 人</span></li><li class="pass"><span class="mark">✓</span><b>世界状态块 ≤ 300 字且只为在场角色注入立场</b><span class="detail">177 字</span></li></ul>
+  </section>
+
+  <p class="foot">示意台词仅用于展示气泡形态，未调用任何模型；角色、选人结果、指令正文、字数为真实输出。</p>
+</body>
+</html>

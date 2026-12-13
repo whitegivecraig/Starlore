@@ -4,6 +4,8 @@ import { extractVariableUpdates, replaceMacros } from '../src/utils/macroEngine.
 import { exportSessionBundleJson, parseImportText } from '../src/utils/importAssets.ts';
 import { splitContentSegments, tokenizeInline } from '../src/utils/messageParser.ts';
 import { buildPromptMessages } from '../src/utils/promptBuilder.ts';
+import { importSessionBundleInState } from '../src/store/domains/sessionActions.ts';
+import { normalizePersistedState } from '../src/store/stateNormalizer.ts';
 import { buildPresetFromTemplate, parsePromptPresetJson } from '../src/utils/promptPreset.ts';
 import { retrieveRelevantHistory } from '../src/utils/ragMemory.ts';
 
@@ -184,6 +186,13 @@ test('importAssets: exports and parses single-session bundle with characters, wo
       castIds: ['c2'],
       sceneMode: 'multi',
       variables: { gold: 50 },
+      timelineOrder: -20,
+      timelineEra: '二十年前·旧港',
+      worldState: {
+        pendingTasks: [
+          { id: 't1', characterId: 'c2', characterName: '老约翰', task: '去北境要塞接人', dueHint: '下次降雪' },
+        ],
+      },
       messages: [
         { id: 'm1', role: 'assistant', content: '风雪夜，酒馆门被推开。', timestamp: 1 },
         { id: 'm2', role: 'user', personaId: 'p1', personaName: '旅人', content: '来一杯麦酒。', timestamp: 2 },
@@ -245,4 +254,85 @@ test('importAssets: exports and parses single-session bundle with characters, wo
   assert.deepEqual(parsed.stories[0].sourceCastNames, ['老约翰']);
   assert.equal(parsed.stories[0].variables?.gold, 50);
   assert.equal(parsed.stories[0].summaries?.length, 1);
+  assert.equal(parsed.stories[0].timelineOrder, -20);
+  assert.equal(parsed.stories[0].timelineEra, '二十年前·旧港');
+  assert.deepEqual(parsed.stories[0].pendingTasks, [
+    { id: 't1', characterId: 'c2', characterName: '老约翰', task: '去北境要塞接人', dueHint: '下次降雪' },
+  ]);
+});
+
+test('importAssets: 整包导入把离队待办按角色名重绑到新 id', () => {
+  const json = exportSessionBundleJson({
+    session: {
+      id: 's2',
+      title: '旧港往事',
+      characterId: 'c1',
+      personaId: 'p1',
+      worldbookId: 'w1',
+      castIds: ['c2'],
+      timelineOrder: -20,
+      timelineEra: '二十年前·旧港',
+      worldState: {
+        pendingTasks: [
+          { id: 't1', characterId: 'c2', characterName: '老约翰', task: '去北境要塞接人' },
+        ],
+      },
+      messages: [
+        { id: 'm1', role: 'assistant', content: '雪停了。', timestamp: 1 },
+        { id: 'm2', role: 'user', personaId: 'p1', personaName: '旅人', content: '走吧。', timestamp: 2 },
+      ],
+      updatedAt: 2,
+    },
+    characters: [
+      {
+        id: 'c1',
+        name: '艾琳',
+        avatar: '🍺',
+        tagline: '',
+        personality: '',
+        scenario: '',
+        speakingStyle: '',
+        firstMessage: '',
+        exampleDialogue: '',
+        createdAt: 1,
+      },
+      {
+        id: 'c2',
+        name: '老约翰',
+        avatar: '🧔',
+        tagline: '',
+        personality: '',
+        scenario: '',
+        speakingStyle: '',
+        firstMessage: '',
+        exampleDialogue: '',
+        createdAt: 1,
+        origin: 'story',
+      },
+    ],
+    worldbooks: [
+      {
+        id: 'w1',
+        name: '北境行省',
+        description: '',
+        globalLore: '',
+        entries: [],
+      },
+    ],
+    personas: [{ id: 'p1', name: '旅人', avatar: '🧭', description: '' }],
+    summaries: [],
+  });
+  const parsed = parseImportText(json, '旧港往事.starlore.json');
+  const res = importSessionBundleInState(normalizePersistedState({}), { parsed });
+  const session = res.result.session;
+  const tasks = session.worldState?.pendingTasks ?? [];
+  assert.equal(tasks.length, 1);
+  assert.equal(tasks[0].characterName, '老约翰');
+  assert.notEqual(tasks[0].characterId, 'c2');
+  assert.equal(
+    tasks[0].characterId,
+    res.state.characters.find((c) => c.name === '老约翰')?.id
+  );
+  assert.equal(session.timelineOrder, -20);
+  assert.equal(session.timelineEra, '二十年前·旧港');
 });
