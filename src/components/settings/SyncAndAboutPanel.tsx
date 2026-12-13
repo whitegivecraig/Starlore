@@ -15,12 +15,14 @@ import {
   RefreshCw,
   ShieldCheck,
   Sparkles,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import type { ModulePackMode } from './ModulePackModal.tsx';
 import type { SyncModalMode } from '../SyncModal.tsx';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
 import { useAppStore } from '../../store/useAppStore.ts';
+import { clearAllSnapshots } from '../../utils/persistStore.ts';
 import {
   checkForAppUpdate,
   getAppVersion,
@@ -90,6 +92,8 @@ export const SyncAndAboutPanel: React.FC = () => {
   const [importingBackup, setImportingBackup] = useState(false);
   const [pendingBackup, setPendingBackup] = useState<{ name: string; json: string } | null>(null);
   const [confirmClearImages, setConfirmClearImages] = useState(false);
+  const [confirmResetAll, setConfirmResetAll] = useState(false);
+  const [resettingAll, setResettingAll] = useState(false);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateMsg, setUpdateMsg] = useState<string | null>(null);
   const [manualUpdateInfo, setManualUpdateInfo] = useState<UpdateInfo | null>(null);
@@ -515,6 +519,28 @@ export const SyncAndAboutPanel: React.FC = () => {
             }}
           >
             {confirmClearImages ? '确认清空所有剧情配图？' : '清空剧情配图'}
+          </Button>
+          <Button
+            size="sm"
+            variant={confirmResetAll ? 'danger' : undefined}
+            loading={resettingAll}
+            icon={<Trash2 className="h-3.5 w-3.5" />}
+            onClick={async () => {
+              if (!confirmResetAll) {
+                setConfirmResetAll(true);
+                return;
+              }
+              setResettingAll(true);
+              try {
+                await clearAllSnapshots();
+                window.location.reload();
+              } finally {
+                setResettingAll(false);
+                setConfirmResetAll(false);
+              }
+            }}
+          >
+            {confirmResetAll ? '再点一次彻底清空全部本地数据' : '清空全部本地数据'}
           </Button>
           <input
             ref={fileInputRef}

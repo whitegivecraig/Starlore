@@ -1,0 +1,163 @@
+[
+  {
+    "name": "A 聊天检索（真实输入）",
+    "result": {
+      "typed": true,
+      "summary": null,
+      "marks": 1
+    },
+    "errors": []
+  },
+  {
+    "name": "B 存档搜索（真实输入）",
+    "result": {
+      "typed": true,
+      "fogRows": 0
+    },
+    "errors": []
+  },
+  {
+    "name": "C 主题切换持久化",
+    "result": {
+      "before": "|",
+      "after": "|"
+    },
+    "errors": []
+  },
+  {
+    "name": "D 导出 Markdown",
+    "result": {
+      "created": [],
+      "head": ""
+    },
+    "errors": []
+  },
+  {
+    "name": "E 生成同步码",
+    "result": {
+      "ok": true,
+      "has": true,
+      "excerpt": "同步码\n导入同步码\n同步中转服务地址\n局域网中转\n测试连接\n留空或点「局域网中转」即可直接同 Wi-Fi 互传（密文仅在本地内存暂存 24 小时）；也支持自建 sync-relay.py 或 Cloudflare Worker。\n包含剧情配图\n关"
+    },
+    "errors": []
+  },
+  {
+    "name": "F 导入非法同步码",
+    "result": {
+      "ok": true,
+      "confirm": false,
+      "msg": null,
+      "tail": "多端数据互通（设置与剧情同步）\n\n支持端到端加密短码跨 APP / Web 一键同步全部设置、角色、世界书与剧情存档\n\n导出同步码\n导入同步码\n同步中转服务地址\n局域网中转\n测试连接\n留空或点「局域网中转」即可直接同 Wi-Fi 互传（密文仅在本地内存暂存 24 小时）；也支持自建 sync-relay.py 或 Cloudflare Worker。\n包含剧情配图\n关闭后仅同步设置、角色卡、世界书与文字剧情，体积大幅减小（推荐纯文字迁移时关闭）。\n强制全量同步\n默认会在本机已有同步基准时只传变化的会话；勾选后忽略基准，重新上传整包（换设备排障时用）。\n生成云端加密短码\n生成离线压缩码"
+    },
+    "errors": []
+  },
+  {
+    "name": "G 世界书导入非法 JSON",
+    "result": {
+      "injected": true,
+      "toast": "JSON 解析失败：Expected property name or '}' in JSON at position 2 (line 1 column 3)",
+      "hasError": true
+    },
+    "errors": []
+  },
+  {
+    "name": "H 角色卡导入非法文件",
+    "result": {
+      "injected": false,
+      "toast": "",
+      "tail": "工坊与配置\n角色与面具\n剧本与世界\n模型与引擎\n同步与关于\n登场角色\n我的面具\n\n自定义角色性格、说话风格、初始场景与开场白；开启自动优化后会按新剧情微调角色卡\n\n导入\n示例库\nAI 生成\n新建角色\n🍸\n艾琳\n星尘酒馆老板娘 · 见多识广的倾听者\n优化\n开聊\n📷\n林夏\n雾凇镇向导 · 热爱记录小镇光影的同桌\n优化\n开聊\n🥃\n艾尔德里奇\n沉锚酒馆独眼老板 · 收藏秘密与理智的观察者\n优化\n开聊"
+    },
+    "errors": []
+  },
+  {
+    "name": "I 新建第二个存档",
+    "result": {
+      "ok": true,
+      "before": 1,
+      "hasPicker": true
+    },
+    "errors": []
+  },
+  {
+    "name": "J 移动端设置面板溢出",
+    "result": [
+      {
+        "name": "登场角色",
+        "rootOverflow": 0,
+        "maxInner": 29,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "我的面具",
+        "rootOverflow": 0,
+        "maxInner": 635,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "世界书",
+        "rootOverflow": 0,
+        "maxInner": 367,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "剧情玩法",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "剧情记忆",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "接口与模型",
+        "rootOverflow": 0,
+        "maxInner": 29,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "生图与语音",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "预设编排",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "界面与正文",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "扩展面板",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      },
+      {
+        "name": "同步与关于",
+        "rootOverflow": 0,
+        "maxInner": 0,
+        "w": 375,
+        "bad": false
+      }
+    ]
+  }
+]

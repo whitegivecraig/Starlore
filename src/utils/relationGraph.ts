@@ -42,6 +42,12 @@ export interface RelationEdge {
   mutual?: boolean;
 }
 
+export interface UnlinkedSettingItem {
+  characterId: string;
+  characterName: string;
+  text: string;
+}
+
 export interface RelationGraph {
   nodes: RelationNode[];
   edges: RelationEdge[];
@@ -49,6 +55,8 @@ export interface RelationGraph {
   skippedCount: number;
   /** 未匹配到任何已知角色名的设定文本条数（原文仍留在角色卡里，不入图） */
   unlinkedSettingCount: number;
+  /** 未匹配到已知角色名的具体设定原文列表，供界面展开排查 */
+  unlinkedSettings?: UnlinkedSettingItem[];
 }
 
 export function clampRelationWeight(value: number): number {
@@ -84,6 +92,7 @@ export function buildRelationGraph(input: BuildInput): RelationGraph {
   const nodes = new Map<string, RelationNode>();
   let skippedCount = 0;
   let unlinkedSettingCount = 0;
+  const unlinkedSettings: UnlinkedSettingItem[] = [];
 
   const bumpSkip = () => {
     skippedCount += 1;
@@ -197,6 +206,11 @@ export function buildRelationGraph(input: BuildInput): RelationGraph {
     }
     if (matched.length === 0) {
       unlinkedSettingCount += 1;
+      unlinkedSettings.push({
+        characterId: c.id,
+        characterName: c.name,
+        text: truncate(text, SETTING_LABEL_LIMIT),
+      });
       continue;
     }
     for (const target of matched) {
@@ -296,6 +310,7 @@ export function buildRelationGraph(input: BuildInput): RelationGraph {
     edges,
     skippedCount,
     unlinkedSettingCount,
+    unlinkedSettings,
   };
 }
 

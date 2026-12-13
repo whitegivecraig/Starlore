@@ -157,6 +157,7 @@ export function useAutoCardRefine({
           const { refineCharacterCard } = await import('../utils/cardRefiner.ts');
           const { patch, usedDialogue } = await refineCharacterCard({
             character,
+            session,
             apiConfig: s.apiConfig,
             newMessages: relevant,
             signal: controller.signal,

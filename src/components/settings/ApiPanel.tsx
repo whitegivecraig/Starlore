@@ -151,9 +151,9 @@ export const ApiPanel: React.FC = () => {
   };
 
   return (
-    <div className="space-y-3">
+    <div className="grid grid-cols-1 gap-3 xl:grid-cols-2 xl:items-start">
       {wizardOpen && (
-        <>
+        <div className="space-y-3 xl:col-span-2">
           <SetupWizard
             onApply={(patch, message) => {
               updateApiConfig(patch);
@@ -168,7 +168,7 @@ export const ApiPanel: React.FC = () => {
           >
             <ScenePresetPicker />
           </SectionCard>
-        </>
+        </div>
       )}
       {/* ── 接口连接 ─────────────────────────────────────── */}
       <div data-setting-anchor="api-connection">
@@ -741,7 +741,9 @@ export const ApiPanel: React.FC = () => {
       </details>
 
       {/* ── 高级参数与自动化（默认折叠） ───────────────────── */}
-      <ApiAdvancedSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
+      <div className="xl:col-span-2">
+        <ApiAdvancedSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />
+      </div>
     </div>
   );
 };

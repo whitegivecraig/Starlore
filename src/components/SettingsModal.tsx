@@ -184,7 +184,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       onClose={onClose}
       title="设定工坊与配置"
       closeLabel="关闭设置"
-      maxWidthClass="max-w-4xl"
+      maxWidthClass="max-w-4xl xl:max-w-6xl 2xl:max-w-7xl"
       bodyClassName="flex min-h-0 flex-1 overflow-hidden p-0"
     >
       <div className="flex min-h-0 w-full flex-col lg:flex-row">

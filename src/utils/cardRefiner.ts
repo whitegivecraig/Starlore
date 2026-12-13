@@ -316,6 +316,7 @@ export function sanitizeCardRefinementPatch(
 
 export async function refineCharacterCard({
   character,
+  session,
   apiConfig,
   newMessages,
   signal,
@@ -331,11 +332,24 @@ export async function refineCharacterCard({
     .filter(Boolean)
     .join('\n');
 
+  const sessionNotes = session
+    ? [
+        session.plot?.premise?.trim() && `前提：${session.plot.premise.trim().slice(0, 160)}`,
+        session.plot?.rules?.trim() && `规则：${session.plot.rules.trim().slice(0, 120)}`,
+        session.worldState?.location?.trim() && `当前地点：${session.worldState.location.trim()}`,
+      ]
+        .filter(Boolean)
+        .join('\n')
+    : '';
+
   const dialogue = formatDialogue(newMessages ?? []);
   const usedDialogue = dialogue.split('\n').filter(Boolean).length;
   const userContent = [
     `角色名：${character.name}`,
     known || '（这张卡还没什么设定，请按剧情合理补全）',
+    ...(sessionNotes
+      ? ['', '【当前剧本背景（仅供参考，勿把剧情事件写死进性格）】', sessionNotes]
+      : []),
     '',
     dialogue
       ? `【上次优化之后的新剧情】\n${dialogue}`

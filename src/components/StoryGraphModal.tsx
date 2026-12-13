@@ -164,6 +164,7 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
   onJumpToMessage,
   onClose,
 }) => {
+  const [showUnlinked, setShowUnlinked] = useState(false);
   const filterNode = filterId ? graph.nodes.find((n) => n.id === filterId) : undefined;
   const neighborIds = filterNode
     ? new Set([
@@ -343,12 +344,39 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
         </span>
       </div>
       {(graph.skippedCount > 0 || graph.unlinkedSettingCount > 0) && (
-        <span className="text-[11px] text-fg-subtle">
-          跳过孤儿引用 {graph.skippedCount} · 未匹配设定 {graph.unlinkedSettingCount}
+        <span className="flex items-center gap-1.5 text-[11px] text-fg-subtle">
+          <span>跳过孤儿引用 {graph.skippedCount}</span>
+          <span>·</span>
+          {graph.unlinkedSettingCount > 0 && (graph.unlinkedSettings?.length ?? 0) > 0 ? (
+            <button
+              type="button"
+              onClick={() => setShowUnlinked((v) => !v)}
+              className="cursor-pointer underline decoration-dotted hover:text-fg"
+            >
+              未匹配设定 {graph.unlinkedSettingCount}（{showUnlinked ? '收起' : '展开'}）
+            </button>
+          ) : (
+            <span>未匹配设定 {graph.unlinkedSettingCount}</span>
+          )}
         </span>
       )}
     </div>
   );
+
+  const unlinkedBox =
+    showUnlinked && (graph.unlinkedSettings?.length ?? 0) > 0 ? (
+      <div className="space-y-1 rounded-xl border border-line bg-inset/60 p-2.5 text-[11px]">
+        <div className="font-medium text-fg-muted">
+          以下角色的人际关系原文未提及当前已知角色名，因此未生成设定连线：
+        </div>
+        {graph.unlinkedSettings!.map((item) => (
+          <div key={item.characterId} className="text-fg-subtle">
+            <span className="font-medium text-fg">{item.characterName}：</span>
+            <span>{item.text}</span>
+          </div>
+        ))}
+      </div>
+    ) : null;
 
   if (graph.nodes.length === 0) {
     return (
@@ -413,8 +441,14 @@ const RelationGraphView: React.FC<RelationGraphViewProps> = ({
   return (
     <div className="space-y-3">
       {toolbar}
+      {unlinkedBox}
       <div className="flex flex-col gap-3 sm:flex-row">
         <div className="min-w-0 flex-1 rounded-xl border border-line bg-inset/50 p-2">
+          {visibleEdges.length === 0 && (
+            <div className="mb-2 rounded-lg border border-dashed border-line bg-raised/60 px-2.5 py-1.5 text-[11px] text-fg-muted">
+              当前关系边不足（仅 1 条消息或角色间尚未产生共现、好感变化与互相点名），暂显示为独立节点；继续对话或补充角色关系原文后会自动连线。
+            </div>
+          )}
           <svg
             data-testid="relation-canvas"
             viewBox={`0 0 ${RELATION_VIEWBOX_WIDTH} ${RELATION_VIEWBOX_HEIGHT}`}

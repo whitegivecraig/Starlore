@@ -105,6 +105,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   highlightActive = false,
   speakerLabel,
   isolated,
+  isOpening = false,
   isPending,
   streaming = false,
   thinkingChars = 0,
@@ -352,6 +353,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       {/* 说话人 */}
       <div className="mb-1 flex items-center gap-1.5 px-1">
         <span className="text-[11px] font-medium text-fg-muted">{speakerLabel}</span>
+        {isOpening && <Badge tone="neutral">开场白</Badge>}
         {variant === 'cast' && <Badge tone="cast">AI 扮演</Badge>}
         {variant === 'directive' && <Badge tone="success">旁白指令</Badge>}
         {isPrivate && (onToggleVisibility || canPick) && (

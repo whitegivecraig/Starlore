@@ -5,7 +5,7 @@ import { detectEmotion, type EmotionTag } from '../utils/emotionSprite.ts';
 import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge.ts';
 import { isStageAssetAvailable, toStageAssetUrl } from '../utils/stageAssets.ts';
 import { AvatarInline } from './Avatar.tsx';
-import { Badge, IconButton } from './ui/index.ts';
+import { Badge, Button, IconButton } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
 
 interface StageDockProps {
@@ -190,7 +190,17 @@ export const StageDock: React.FC<StageDockProps> = ({
             <p className="line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
               {character.tagline || '随剧情对话自动感应角色情绪；可在「角色与面具」导入/AI 生成情绪立绘，或绑定 VRM/Live2D 模型。'}
             </p>
-            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+              {emotionCount === 0 && onEditStage && (
+                <Button
+                  size="xs"
+                  variant="accent-soft"
+                  icon={<SlidersHorizontal className="h-3 w-3" />}
+                  onClick={onEditStage}
+                >
+                  配置差分立绘 / 3D 模型
+                </Button>
+              )}
               <span className="text-[11px] text-fg-subtle">试看：</span>
               {EMOTION_OPTIONS.map((opt) => {
                 const active = previewEmotion === opt.id;

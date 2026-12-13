@@ -166,6 +166,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                       : msg.speakerName || characterName
                 }
                 isolated={isIsolated(msg)}
+                isOpening={messageRange.start === 0 && index === 0 && msg.role === 'assistant'}
                 isPending={isPending}
                 streaming={isStreamingThis}
                 thinkingChars={isPending ? stream.thinkingChars : 0}

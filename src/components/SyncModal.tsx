@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Check,
   Cloud,
@@ -79,8 +79,10 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const [importInput, setImportInput] = useState(initialCode);
   const [resolving, setResolving] = useState(false);
   const [previewPayload, setPreviewPayload] = useState<SyncPayload | null>(null);
-  const [importMode, setImportMode] = useState<SyncImportMode>('overwrite');
-  const [keepLocalConfig, setKeepLocalConfig] = useState(false);
+  const [importMode, setImportMode] = useState<SyncImportMode>('merge');
+  const [keepLocalConfig, setKeepLocalConfig] = useState(true);
+  const [confirmOverwrite, setConfirmOverwrite] = useState(false);
+  const syncFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [doneMsg, setDoneMsg] = useState<string | null>(null);
@@ -200,8 +202,47 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     };
   }, [open, initialMode, initialCode, relayUrl]);
 
+  const handleDownloadExportedCode = () => {
+    if (!exportedCode) return;
+    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    const blob = new Blob([exportedCode], { type: 'text/plain;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `starlore-sync-${stamp}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    setDoneMsg('已将同步码保存为本地文本文件，跨端传文件后可直接「从文件读取」导入。');
+  };
+
+  const handleImportSyncFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const text = (await file.text()).trim();
+      if (!text) {
+        setErrorMsg('所选文件内容为空');
+        return;
+      }
+      setImportInput(text);
+      setPreviewPayload(null);
+      setConfirmOverwrite(false);
+      setErrorMsg(null);
+      setDoneMsg(`已读取文件「${file.name}」，点击「解析并预览内容」即可继续。`);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : '读取同步文件失败');
+    }
+  };
+
   const handleConfirmImport = async () => {
     if (!previewPayload) return;
+    if (!isSyncDeltaPayload(previewPayload) && importMode === 'overwrite' && !confirmOverwrite) {
+      setConfirmOverwrite(true);
+      return;
+    }
     if (isSyncDeltaPayload(previewPayload)) {
       await applySyncDeltaToStore(previewPayload);
       setDoneMsg('增量变更已合并到本机，本地未改动的存档与 API 设置保持不变。');
@@ -213,6 +254,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       setDoneMsg('全部设置与剧情已成功导入！');
     }
     setPreviewPayload(null);
+    setConfirmOverwrite(false);
   };
 
   const previewBundle =
@@ -432,6 +474,13 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   >
                     {copiedType === 'code' ? '已复制' : '复制同步码'}
                   </Button>
+                  <Button
+                    size="xs"
+                    icon={<Download className="h-3.5 w-3.5" />}
+                    onClick={handleDownloadExportedCode}
+                  >
+                    存为文件
+                  </Button>
                   {shareUrl && (
                     <Button
                       size="xs"
@@ -448,6 +497,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                     </Button>
                   )}
                 </div>
+                {exportedCode.length > 2900 && !exportedCode.startsWith('SL-') && (
+                  <p className="text-[11px] leading-relaxed text-fg-subtle">
+                    提示：当前离线压缩码共 {exportedCode.length} 字符，已超出二维码物理容量上限（约 2900 字节），跨设备建议直接点「存为文件」发送文件或改用云端加密短码。
+                  </p>
+                )}
               </div>
             )}
           </div>
@@ -460,27 +514,44 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                 onChange={(e) => {
                   setImportInput(e.target.value);
                   setPreviewPayload(null);
+                  setConfirmOverwrite(false);
                 }}
                 placeholder="支持 SL-XXXX.YYYY 短码、包含 #sync= 的链接、SL1:... 离线码或 JSON"
                 className="font-mono text-xs"
               />
             </Field>
 
-            <Button
-              variant="primary"
-              size="sm"
-              icon={
-                resolving ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Download className="h-3.5 w-3.5" />
-                )
-              }
-              disabled={resolving || !importInput.trim()}
-              onClick={() => void handleResolveImport()}
-            >
-              {resolving ? '正在拉取并解密…' : '解析并预览内容'}
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                icon={
+                  resolving ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Download className="h-3.5 w-3.5" />
+                  )
+                }
+                disabled={resolving || !importInput.trim()}
+                onClick={() => void handleResolveImport()}
+              >
+                {resolving ? '正在拉取并解密…' : '解析并预览内容'}
+              </Button>
+              <Button
+                size="sm"
+                icon={<Upload className="h-3.5 w-3.5" />}
+                onClick={() => syncFileInputRef.current?.click()}
+              >
+                从文件读取
+              </Button>
+              <input
+                ref={syncFileInputRef}
+                type="file"
+                accept=".txt,.json,.starlore,text/plain,application/json"
+                onChange={(e) => void handleImportSyncFile(e)}
+                className="hidden"
+              />
+            </div>
 
             {deltaSummary && previewDelta && (
               <div className="space-y-3 rounded-xl border border-line-strong bg-surface p-3">
@@ -572,50 +643,74 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   <div className="grid grid-cols-2 gap-2">
                     <button
                       type="button"
-                      onClick={() => setImportMode('overwrite')}
-                      className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
-                        importMode === 'overwrite'
-                          ? 'border-accent bg-accent/10 text-fg'
-                          : 'border-line text-fg-muted hover:border-line-strong'
-                      }`}
-                    >
-                      <div className="font-medium">全量覆盖（新设备引继）</div>
-                      <div className="mt-0.5 text-[11px] opacity-80">
-                        用同步包完整替换本机设置与剧情
-                      </div>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setImportMode('merge')}
+                      onClick={() => {
+                        setImportMode('merge');
+                        setConfirmOverwrite(false);
+                      }}
                       className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
                         importMode === 'merge'
                           ? 'border-accent bg-accent/10 text-fg'
                           : 'border-line text-fg-muted hover:border-line-strong'
                       }`}
                     >
-                      <div className="font-medium">智能合并（双端同步）</div>
+                      <div className="font-medium">智能合并（默认推荐）</div>
                       <div className="mt-0.5 text-[11px] opacity-80">
                         按 ID 合并，有分歧的存档自动保留副本
                       </div>
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setImportMode('overwrite');
+                        setConfirmOverwrite(false);
+                      }}
+                      className={`rounded-lg border px-2.5 py-2 text-left text-xs transition ${
+                        importMode === 'overwrite'
+                          ? 'border-danger bg-danger/10 text-fg'
+                          : 'border-line text-fg-muted hover:border-line-strong'
+                      }`}
+                    >
+                      <div className="font-medium">全量覆盖（新设备引继）</div>
+                      <div className="mt-0.5 text-[11px] opacity-80">
+                        用同步包完整替换本机设置、API 与剧情
+                      </div>
+                    </button>
                   </div>
 
-                  {importMode === 'merge' && (
+                  {importMode === 'merge' ? (
                     <Switch
                       checked={keepLocalConfig}
                       onChange={setKeepLocalConfig}
                       label="保留本机 API 与生图/语音设置"
                       description="适合电脑用本地模型、手机用云端接口的多端日常同步。"
                     />
+                  ) : (
+                    <Alert tone="warn">
+                      全量覆盖会替换本机所有剧情存档、API Key 与生图/语音配置，且无法自动撤销。如只想同步剧情，请改选「智能合并」。
+                    </Alert>
                   )}
                 </div>
 
                 <div className="flex justify-end gap-2 pt-1">
-                  <Button size="sm" onClick={() => setPreviewPayload(null)}>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      setPreviewPayload(null);
+                      setConfirmOverwrite(false);
+                    }}
+                  >
                     取消
                   </Button>
-                  <Button size="sm" variant="primary" onClick={handleConfirmImport}>
-                    确认导入
+                  <Button
+                    size="sm"
+                    variant={importMode === 'overwrite' && confirmOverwrite ? 'danger' : 'primary'}
+                    onClick={handleConfirmImport}
+                  >
+                    {importMode === 'overwrite'
+                      ? confirmOverwrite
+                        ? '再点一次确认覆盖本机数据'
+                        : '确认全量覆盖'
+                      : '确认智能合并'}
                   </Button>
                 </div>
               </div>
