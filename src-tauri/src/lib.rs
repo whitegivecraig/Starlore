@@ -319,22 +319,23 @@ pub fn run() {
     Ok(app) => app.run(|_app, _event| {}),
     Err(err) => {
       eprintln!("Starlore failed to initialize webview: {err}");
-      let title = "星语剧场启动失败\0".encode_utf16().collect::<Vec<_>>();
-      let message = format!(
-        "无法初始化应用窗口或 WebView2 渲染组件。\n\n请更新 Microsoft Edge WebView2 Runtime，并确认没有残留的 Starlore / WebView2 进程后重试。\n\n技术详情：{err}\0"
-      )
-      .encode_utf16()
-      .collect::<Vec<_>>();
-
       #[cfg(target_os = "windows")]
-      unsafe {
-        use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
-        MessageBoxW(
-          std::ptr::null_mut(),
-          message.as_ptr(),
-          title.as_ptr(),
-          MB_OK | MB_ICONERROR,
-        );
+      {
+        let title = "星语剧场启动失败\0".encode_utf16().collect::<Vec<_>>();
+        let message = format!(
+          "无法初始化应用窗口或 WebView2 渲染组件。\n\n请更新 Microsoft Edge WebView2 Runtime，并确认没有残留的 Starlore / WebView2 进程后重试。\n\n技术详情：{err}\0"
+        )
+        .encode_utf16()
+        .collect::<Vec<_>>();
+        unsafe {
+          use windows_sys::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+          MessageBoxW(
+            std::ptr::null_mut(),
+            message.as_ptr(),
+            title.as_ptr(),
+            MB_OK | MB_ICONERROR,
+          );
+        }
       }
     }
   }
