@@ -30,6 +30,7 @@ import {
   type VaultMetaPayload,
 } from '../utils/localVault.ts';
 import {
+  gcOpfsMedia,
   getOpfsVaultInfo,
   isOpfsAvailable,
   listOpfsMediaHashes,
@@ -73,6 +74,13 @@ export interface StorePersistence {
   /** 把最新状态写进 ref：Provider 的同步提交语义靠它保持同 tick 可见 */
   writeState: (next: PersistedState) => void;
 }
+
+/** 启动后首次 GC 的延迟：等首屏水合与首轮落盘都忙完再清磁盘 */
+const MEDIA_GC_STARTUP_DELAY_MS = 8000;
+/** 日常写盘后的防抖窗口：多次连续保存只合并成一次后台扫描 */
+const MEDIA_GC_DEBOUNCE_MS = 30_000;
+/** 两次 GC 的最小间隔：低频后台任务，绝不每次写盘就扫全盘 */
+const MEDIA_GC_MIN_INTERVAL_MS = 60_000;
 
 function defaultState(): PersistedState {
   const firstSession = buildInitialSession(PRESET_CHARACTERS[0], PRESET_PERSONAS[0]);
@@ -125,6 +133,13 @@ export function useStorePersistence(
   const vaultWriteQueue = useRef<Promise<void>>(Promise.resolve());
   /** 已确认落在 OPFS media 分片里的哈希：只有这些引用才能安全剥离 */
   const confirmedMedia = useRef<Set<string>>(new Set());
+  /** 水合是否完成（GC 的硬前置条件，用 ref 供回调读取最新值） */
+  const hydratedRef = useRef(false);
+  /** 正在异步写入 OPFS 的媒体哈希：写盘窗口内视为受保护，避免「已落盘但状态还没换引用」被 GC 误删 */
+  const pendingMediaWrites = useRef<Set<string>>(new Set());
+  const gcTimer = useRef<number | null>(null);
+  const gcInFlight = useRef(false);
+  const lastGcAt = useRef(0);
 
   const writeState = useCallback((next: PersistedState) => {
     latestState.current = next;
@@ -154,13 +169,66 @@ export function useStorePersistence(
     });
     const newHashes = Object.keys(result.discovered);
     if (newHashes.length > 0) {
+      for (const hash of newHashes) pendingMediaWrites.current.add(hash);
       void saveOpfsMedia(result.discovered).then((ok) => {
+        for (const hash of newHashes) pendingMediaWrites.current.delete(hash);
         if (!ok) return;
         for (const hash of newHashes) confirmedMedia.current.add(hash);
       });
     }
     return result.state;
   }, []);
+
+  /**
+   * 保守 GC：只删「当前态与上一次稳定快照都不引用、也不在写盘窗口」的孤立分片。
+   * prevPersistedState 的引用并入保护集，保证删除撤销窗口（6 秒 pendingDelete）内
+   * 仍能还原的消息配图不会被清掉。
+   */
+  const runMediaGc = useCallback(async () => {
+    if (gcInFlight.current || !hydratedRef.current) return;
+    if (isTauriVaultAvailable() || !isOpfsAvailable()) return;
+
+    gcInFlight.current = true;
+    lastGcAt.current = Date.now();
+    try {
+      const protectedHashes = new Set<string>();
+      for (const hash of collectMediaRefs(latestState.current)) protectedHashes.add(hash);
+      const prev = prevPersistedState.current;
+      if (prev) {
+        for (const hash of collectMediaRefs(prev)) protectedHashes.add(hash);
+      }
+
+      await gcOpfsMedia(protectedHashes, {
+        protectHashes: pendingMediaWrites.current,
+      });
+
+      // 索引读回真实存在的哈希，顺带剔除「已被 GC 清掉」的确认记录：
+      // 否则后续沉降会把内容剥离成一个已不存在的引用（有引用没内容）。
+      const live = new Set(await listOpfsMediaHashes());
+      for (const hash of pendingMediaWrites.current) live.add(hash);
+      confirmedMedia.current = live;
+    } finally {
+      gcInFlight.current = false;
+    }
+  }, []);
+
+  /** 低频 / 防抖调度：写盘成功、删除会话后空闲时触发，而不是每次写盘都扫全盘 */
+  const scheduleMediaGc = useCallback(
+    (options?: { startup?: boolean }) => {
+      if (typeof window === 'undefined') return;
+      if (gcTimer.current !== null) window.clearTimeout(gcTimer.current);
+
+      let wait = options?.startup ? MEDIA_GC_STARTUP_DELAY_MS : MEDIA_GC_DEBOUNCE_MS;
+      if (lastGcAt.current > 0) {
+        wait = Math.max(wait, MEDIA_GC_MIN_INTERVAL_MS - (Date.now() - lastGcAt.current));
+      }
+      gcTimer.current = window.setTimeout(() => {
+        gcTimer.current = null;
+        void runMediaGc();
+      }, wait);
+    },
+    [runMediaGc]
+  );
 
   const persist = useCallback(
     (snapshot: PersistedState) => {
@@ -249,19 +317,19 @@ export function useStorePersistence(
         });
       }
 
-      if (localOverflowed.current) {
-        void shardedPromise.then((idbOk) => {
+      void shardedPromise.then((idbOk) => {
+        // 全量分片稳定落盘成功后才有资格做后台 GC；失败则保留旧基准等下轮重试
+        if (idbOk) scheduleMediaGc();
+        if (localOverflowed.current) {
           setStorageError(
             idbOk
               ? null
               : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
           );
-        });
-      } else {
-        void shardedPromise;
-      }
+        }
+      });
     },
-    [sinkForPersist]
+    [sinkForPersist, scheduleMediaGc]
   );
 
   /** 从保险库恢复后把状态写回 IndexedDB 时也要先沉降，否则大存档又整包塞回去 */
@@ -469,14 +537,27 @@ export function useStorePersistence(
       } finally {
         if (alive) {
           persistEnabled.current = true;
+          hydratedRef.current = true;
           setHydrated(true);
+          // 启动后延迟跑一次：清掉历史遗留的孤立分片，不与首屏读盘抢带宽
+          scheduleMediaGc({ startup: true });
         }
       }
     })();
     return () => {
       alive = false;
     };
-  }, [boot.hadLocal, inflateState, reseedSharded, setState]);
+  }, [boot.hadLocal, inflateState, reseedSharded, scheduleMediaGc, setState]);
+
+  // 卸载时撤掉未触发的 GC 定时器，避免组件已销毁还在后台扫盘
+  useEffect(() => {
+    return () => {
+      if (gcTimer.current !== null) {
+        window.clearTimeout(gcTimer.current);
+        gcTimer.current = null;
+      }
+    };
+  }, []);
 
   // 600ms 防抖 + 空闲帧落盘，避免流式输出或打字时主线程频繁序列化卡顿 Web
   useEffect(() => {

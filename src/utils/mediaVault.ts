@@ -19,6 +19,7 @@ import type {
   ChatSession,
   ChatMessage,
   Worldbook,
+  WorldLedger,
   UserPersona,
 } from '../types/index.ts';
 import type { PersistedState } from '../store/useAppStore.ts';
@@ -111,9 +112,35 @@ function transformMessage(message: ChatMessage, transform: MediaTransform): Chat
   return nextUrl === url ? message : { ...message, image: { ...message.image!, url: nextUrl } };
 }
 
+/**
+ * 世界账本 flags 是模型 / 用户都能写的开放键值表，场景 BGM 就存在这里
+ * （见 `bgmPlayer.resolveSceneBgmUrl` 读 sceneBgmUrl / sceneBgm / bgmUrl / bgm）。
+ * 其中的字符串同样可能持有媒体引用 / data URL，必须和顶层字段一起沉降与收集。
+ */
+function transformWorldLedger(ledger: WorldLedger, transform: MediaTransform): WorldLedger {
+  const flags = ledger.flags;
+  if (!flags) return ledger;
+  let changed = false;
+  const nextFlags: Record<string, string | number | boolean> = {};
+  for (const [key, value] of Object.entries(flags)) {
+    if (typeof value === 'string') {
+      const mapped = transform(value);
+      if (mapped !== value) changed = true;
+      nextFlags[key] = mapped;
+    } else {
+      nextFlags[key] = value;
+    }
+  }
+  return changed ? { ...ledger, flags: nextFlags } : ledger;
+}
+
 function transformSession(session: ChatSession, transform: MediaTransform): ChatSession {
   const messages = transformList(session.messages, (msg) => transformMessage(msg, transform));
-  return messages === session.messages ? session : { ...session, messages };
+  const worldState = session.worldState
+    ? transformWorldLedger(session.worldState, transform)
+    : session.worldState;
+  if (messages === session.messages && worldState === session.worldState) return session;
+  return { ...session, messages, ...(worldState !== session.worldState ? { worldState } : {}) };
 }
 
 function transformWorldbook(worldbook: Worldbook, transform: MediaTransform): Worldbook {
@@ -161,15 +188,129 @@ export function collectMediaValues(
   return [...seen];
 }
 
+/**
+ * ── 引用收集（带对象级 WeakMap 缓存）─────────────────────
+ * 大存档每次落盘都全量遍历一遍太贵；未变更的角色 / 会话 / 消息在不可变更新里
+ * 仍是同一个对象引用，按对象缓存后，重复收集（当前态 + 上一次快照、多次回填）
+ * 只扫真正变化过的那部分。缓存是 WeakMap，对象被回收时条目自动消失。
+ */
+const characterRefsCache = new WeakMap<Character, string[]>();
+const worldbookRefsCache = new WeakMap<Worldbook, string[]>();
+const personaRefsCache = new WeakMap<UserPersona, string[]>();
+const sessionRefsCache = new WeakMap<ChatSession, string[]>();
+const messageRefsCache = new WeakMap<ChatMessage, string[]>();
+const worldLedgerRefsCache = new WeakMap<WorldLedger, string[]>();
+const stateRefsCache = new WeakMap<Partial<PersistedState>, string[]>();
+
+function pushMediaHash(hashes: string[], value: unknown): void {
+  if (typeof value !== 'string') return;
+  const hash = mediaRefHash(value);
+  if (hash) hashes.push(hash);
+}
+
+function dedupeMediaHashes(hashes: string[]): string[] {
+  return [...new Set(hashes)];
+}
+
+function cacheMediaRefs<T extends object>(
+  cache: WeakMap<T, string[]>,
+  key: T,
+  hashes: string[]
+): string[] {
+  const refs = Object.freeze(dedupeMediaHashes(hashes)) as string[];
+  cache.set(key, refs);
+  return refs;
+}
+
+function collectCharacterMediaRefs(character: Character): string[] {
+  const cached = characterRefsCache.get(character);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  pushMediaHash(hashes, character.avatar);
+  pushMediaHash(hashes, character.bgmUrl);
+  pushMediaHash(hashes, character.stageModel?.modelUrl);
+  for (const value of Object.values(character.emotionAvatars ?? {})) {
+    pushMediaHash(hashes, value);
+  }
+  return cacheMediaRefs(characterRefsCache, character, hashes);
+}
+
+function collectWorldbookMediaRefs(worldbook: Worldbook): string[] {
+  const cached = worldbookRefsCache.get(worldbook);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  pushMediaHash(hashes, worldbook.bgmUrl);
+  return cacheMediaRefs(worldbookRefsCache, worldbook, hashes);
+}
+
+function collectPersonaMediaRefs(persona: UserPersona): string[] {
+  const cached = personaRefsCache.get(persona);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  pushMediaHash(hashes, persona.avatar);
+  return cacheMediaRefs(personaRefsCache, persona, hashes);
+}
+
+function collectMessageMediaRefs(message: ChatMessage): string[] {
+  const cached = messageRefsCache.get(message);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  pushMediaHash(hashes, message.image?.url);
+  return cacheMediaRefs(messageRefsCache, message, hashes);
+}
+
+function collectWorldLedgerMediaRefs(ledger?: WorldLedger | null): string[] {
+  // 账本缺失时没有可扫字段；返回普通空数组即可（调用方只读取 / 展开）
+  if (!ledger) return [];
+  const cached = worldLedgerRefsCache.get(ledger);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  for (const value of Object.values(ledger.flags ?? {})) {
+    pushMediaHash(hashes, value);
+  }
+  return cacheMediaRefs(worldLedgerRefsCache, ledger, hashes);
+}
+
+function collectSessionMediaRefs(session: ChatSession): string[] {
+  const cached = sessionRefsCache.get(session);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  for (const message of session.messages ?? []) {
+    hashes.push(...collectMessageMediaRefs(message));
+  }
+  // 场景 BGM 等嵌套媒体字段：漏扫这里会让 GC 误删仍可播放的分片
+  hashes.push(...collectWorldLedgerMediaRefs(session.worldState));
+  return cacheMediaRefs(sessionRefsCache, session, hashes);
+}
+
 /** 存档里已写成引用的媒体哈希（去重），用于冷启动按需回填 */
 export function collectMediaRefs(state: Partial<PersistedState>): string[] {
-  const refs = new Set<string>();
-  mapStateMedia(state, (value) => {
-    const hash = mediaRefHash(value);
-    if (hash) refs.add(hash);
-    return value;
-  });
-  return [...refs];
+  const cached = stateRefsCache.get(state);
+  if (cached) return cached;
+
+  const hashes: string[] = [];
+  for (const character of state.characters ?? []) {
+    hashes.push(...collectCharacterMediaRefs(character));
+  }
+  for (const worldbook of state.worldbooks ?? []) {
+    hashes.push(...collectWorldbookMediaRefs(worldbook));
+  }
+  for (const persona of state.personas ?? []) {
+    hashes.push(...collectPersonaMediaRefs(persona));
+  }
+  for (const session of state.sessions ?? []) {
+    hashes.push(...collectSessionMediaRefs(session));
+  }
+
+  const refs = Object.freeze(dedupeMediaHashes(hashes)) as string[];
+  stateRefsCache.set(state, refs);
+  return refs;
 }
 
 export interface MediaSinkOptions {

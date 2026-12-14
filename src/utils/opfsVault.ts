@@ -14,7 +14,33 @@ const OPFS_SESSIONS_DIR = 'sessions';
 /** 立绘差分 / BGM / 配图等大体积媒体的内容寻址分片目录 */
 const OPFS_MEDIA_DIR = 'media';
 const MEDIA_INDEX_FILE = 'index.json';
+const MEDIA_SHARD_SUFFIX = '.media';
 const MEDIA_HASH_RE = /^[a-f0-9]{64}$/;
+
+/** 单次 GC 默认最多删除的分片数：避免一次扫盘 + 批量删文件阻塞主线程 */
+export const DEFAULT_GC_MAX_DELETE_PER_RUN = 50;
+
+export interface GcOpfsMediaOptions {
+  customRoot?: OpfsDirectoryLike;
+  /**
+   * 额外保护集合：正在写盘 / 刚沉降 / 尚未确认的哈希。
+   * 这些分片本轮一律跳过，绝不删除。
+   */
+  protectHashes?: ReadonlySet<string>;
+  /** 单次运行最多删除多少个孤立分片；<=0 表示本轮只扫描不删除 */
+  maxDeletePerRun?: number;
+}
+
+export interface GcOpfsMediaResult {
+  /** 扫描到的合法媒体分片总数 */
+  scanned: number;
+  /** 成功删除的孤立分片数 */
+  deleted: number;
+  /** 因被引用 / 被保护 / 触发限流而保留的分片数 */
+  kept: number;
+  /** 删除失败（已容错跳过）的分片数 */
+  failed: number;
+}
 
 export interface OpfsVaultInfo {
   supported: boolean;
@@ -318,6 +344,164 @@ export async function listOpfsMediaHashes(customRoot?: OpfsDirectoryLike): Promi
   const dir = await getOpfsMediaDir(customRoot, false);
   if (!dir) return [];
   return readMediaIndex(dir);
+}
+
+function mediaHashFromShardName(name: string): string | null {
+  if (!name.endsWith(MEDIA_SHARD_SUFFIX)) return null;
+  const hash = name.slice(0, -MEDIA_SHARD_SUFFIX.length);
+  return MEDIA_HASH_RE.test(hash) ? hash : null;
+}
+
+/**
+ * 枚举媒体目录里**真实存在**的合法分片。
+ * 优先用目录句柄的 keys()（物理事实），并合并索引兜底；
+ * 非法文件名 / 悬空索引项一律不进结果，避免 GC 误删或空报失败。
+ */
+async function listExistingMediaShards(
+  dir: OpfsDirectoryLike
+): Promise<Array<{ hash: string; name: string }>> {
+  const candidates = new Map<string, string>();
+  if (typeof dir.keys === 'function') {
+    try {
+      for await (const key of dir.keys()) {
+        if (typeof key !== 'string') continue;
+        const hash = mediaHashFromShardName(key);
+        if (hash && !candidates.has(hash)) candidates.set(hash, key);
+      }
+    } catch {
+      /* keys 不可用时退回索引 */
+    }
+  }
+  for (const hash of await readMediaIndex(dir)) {
+    if (!candidates.has(hash)) candidates.set(hash, `${hash}${MEDIA_SHARD_SUFFIX}`);
+  }
+
+  const existing: Array<{ hash: string; name: string }> = [];
+  for (const [hash, name] of candidates) {
+    try {
+      await dir.getFileHandle(name, { create: false });
+      existing.push({ hash, name });
+    } catch {
+      /* 索引里的悬空项：不是物理文件，跳过且不计入扫描数 */
+    }
+  }
+  return existing;
+}
+
+/**
+ * 删除单个媒体分片（内容寻址）。仅接受合法 64 位小写 hex；
+ * 文件不存在返回 `false`，任何异常都吞掉不抛给调用方。
+ */
+export async function deleteOpfsMedia(
+  hash: string,
+  customRoot?: OpfsDirectoryLike
+): Promise<boolean> {
+  if (!MEDIA_HASH_RE.test(hash)) return false;
+  if (!customRoot && !isOpfsAvailable()) return false;
+
+  const task = writeQueue.then(async () => {
+    const dir = await getOpfsMediaDir(customRoot, false);
+    if (!dir) return false;
+    const name = `${hash}${MEDIA_SHARD_SUFFIX}`;
+    try {
+      await dir.getFileHandle(name, { create: false });
+    } catch {
+      return false;
+    }
+    try {
+      await dir.removeEntry(name);
+    } catch {
+      return false;
+    }
+
+    // 索引同步收敛（尽力而为）：失败不影响删除结果，下次 GC 还会再扫到
+    try {
+      const index = await readMediaIndex(dir);
+      if (index.includes(hash)) {
+        await writeTextFile(
+          dir,
+          MEDIA_INDEX_FILE,
+          JSON.stringify(index.filter((item) => item !== hash))
+        );
+      }
+    } catch {
+      /* best effort */
+    }
+    return true;
+  });
+
+  writeQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task.catch(() => false);
+}
+
+/**
+ * 保守 GC：只清理「确认为 64 位 hex 文件名、且既未被引用也未被保护」的孤立分片。
+ *
+ * - referencedHashes / protectHashes 命中即保留；
+ * - maxDeletePerRun 限流，剩下的孤立分片留到下一轮；
+ * - 单个文件删除失败只记 failed++ 然后继续，绝不中断整体流程；
+ * - 全程走全局写队列，与 saveOpfsMedia / deleteOpfsMedia 串行，避免索引竞态。
+ */
+export async function gcOpfsMedia(
+  referencedHashes: ReadonlySet<string>,
+  options: GcOpfsMediaOptions = {}
+): Promise<GcOpfsMediaResult> {
+  const result: GcOpfsMediaResult = { scanned: 0, deleted: 0, kept: 0, failed: 0 };
+  if (!options.customRoot && !isOpfsAvailable()) return result;
+
+  const limit = Math.max(0, Math.floor(options.maxDeletePerRun ?? DEFAULT_GC_MAX_DELETE_PER_RUN));
+  const protect = options.protectHashes ?? new Set<string>();
+
+  const task = writeQueue.then(async () => {
+    const dir = await getOpfsMediaDir(options.customRoot, false);
+    if (!dir) return result;
+
+    const shards = await listExistingMediaShards(dir);
+    const removedHashes: string[] = [];
+
+    for (const { hash, name } of shards) {
+      result.scanned += 1;
+      if (referencedHashes.has(hash) || protect.has(hash)) {
+        result.kept += 1;
+        continue;
+      }
+      if (result.deleted >= limit) {
+        // 触发限流：本轮先不删，计入保留，下一轮再处理
+        result.kept += 1;
+        continue;
+      }
+      try {
+        await dir.removeEntry(name);
+        result.deleted += 1;
+        removedHashes.push(hash);
+      } catch {
+        result.failed += 1;
+      }
+    }
+
+    if (removedHashes.length > 0) {
+      try {
+        const removed = new Set(removedHashes);
+        const index = await readMediaIndex(dir);
+        const nextIndex = index.filter((hash) => !removed.has(hash));
+        if (nextIndex.length !== index.length) {
+          await writeTextFile(dir, MEDIA_INDEX_FILE, JSON.stringify(nextIndex));
+        }
+      } catch {
+        /* 索引更新失败不影响本次删除结果 */
+      }
+    }
+    return result;
+  });
+
+  writeQueue = task.then(
+    () => undefined,
+    () => undefined
+  );
+  return task.catch(() => result);
 }
 
 /** 按需读取指定哈希的媒体内容，缺失或损坏的直接跳过 */
