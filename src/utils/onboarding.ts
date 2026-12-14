@@ -31,6 +31,20 @@ export function markOnboardingSeen(): void {
   }
 }
 
+/**
+ * 首启是否自动弹出教程的纯判定。
+ *
+ * 只有「没看过 && 没有联机/同步深链 && 当前没有顶层弹窗」三者同时成立才弹出；
+ * 任一条件不满足就跳过本次，避免教程盖在用户正在处理的入房/同步流程或已开弹层之上。
+ */
+export function shouldAutoOpenOnboarding(ctx: {
+  seen: boolean;
+  hasDeepLink?: boolean;
+  hasOpenOverlay?: boolean;
+}): boolean {
+  return ctx.seen === false && !ctx.hasDeepLink && !ctx.hasOpenOverlay;
+}
+
 /** 请求重新播放新手教程：App 监听该事件并打开向导 */
 export function replayOnboarding(): void {
   if (typeof window === 'undefined') return;

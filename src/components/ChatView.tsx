@@ -1,69 +1,22 @@
-import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { ScrollText, X } from 'lucide-react';
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { matchWorldbookEntries, replacePlaceholders } from '../utils/promptBuilder.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
-import { parseCheckRequests, parseRollCommand, rollDiceExpression } from '../utils/trpgEngine.ts';
-import { detectEmotion, resolveEmotionAvatar } from '../utils/emotionSprite.ts';
+import { parseRollCommand } from '../utils/trpgEngine.ts';
+import { resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat.ts';
 import { copyText } from '../utils/clipboard.ts';
 import { useSpeech } from '../hooks/useSpeech.ts';
 import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
-import { useVoiceInput } from '../hooks/useVoiceInput.ts';
-import { useAutoCardRefine } from '../hooks/useAutoCardRefine.ts';
-import { useAutoSummary } from '../hooks/useAutoSummary.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
 import { buildPeakOffPeakChip } from '../utils/pricingClock.ts';
-import { ImageLightbox } from './MessageImage.tsx';
-import { ImageJobDock } from './ImageJobDock.tsx';
-import { PanelErrorBoundary } from './ErrorBoundary.tsx';
-import { lazyWithRetry } from '../utils/lazyRetry.ts';
-
-const ImageStudio = lazyWithRetry(() =>
-  import('./ImageStudio.tsx').then((m) => ({ default: m.ImageStudio }))
-);
-const StageDock = lazyWithRetry(() =>
-  import('./StageDock.tsx').then((m) => ({ default: m.StageDock }))
-);
-const StageVnView = lazyWithRetry(() =>
-  import('./StageVnView.tsx').then((m) => ({ default: m.StageVnView }))
-);
-const StoryGraphModal = lazyWithRetry(() =>
-  import('./StoryGraphModal.tsx').then((m) => ({ default: m.StoryGraphModal }))
-);
-const ContextInspectorModal = lazyWithRetry(() =>
-  import('./ContextInspectorModal.tsx').then((m) => ({ default: m.ContextInspectorModal }))
-);
-// 跑团条：只有出现待判定检定或打开骰盘时才渲染
-const TrpgBar = lazyWithRetry(() =>
-  import('./chat/TrpgBar.tsx').then((m) => ({ default: m.TrpgBar }))
-);
-// 剧场导演条：只在挂机剧场打开时才渲染
-const TheaterBar = lazyWithRetry(() =>
-  import('./chat/TheaterBar.tsx').then((m) => ({ default: m.TheaterBar }))
-);
-// 场景档案抽屉带着沙盒扩展面板（SandboxFrame + extensionRegistry），只在点开时才需要
-const SceneStatusDrawer = lazyWithRetry(() =>
-  import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusDrawer }))
-);
-// PC 右侧停靠栏复用同一份内容，只是外壳从抽屉换成常驻列
-const SceneStatusBody = lazyWithRetry(() =>
-  import('./SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusBody }))
-);
 import { TopBar } from './chat/TopBar.tsx';
 import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
-import {
-  DemoBanner,
-  LiveWorldbookStrip,
-  NoticeStack,
-} from './chat/Banners.tsx';
-import { getSidecarHintReason } from '../utils/sidecarHint.ts';
+import { DemoBanner } from './chat/Banners.tsx';
 import type { BubbleVariant } from './chat/MessageItem.tsx';
-import { Composer } from './chat/Composer.tsx';
 import { LocationCard } from './chat/LocationCard.tsx';
 import { MessageList } from './chat/MessageList.tsx';
 import { ChatFindBar } from './chat/ChatFindBar.tsx';
@@ -75,7 +28,6 @@ import { useTheaterAutoPlay } from './chat/useTheaterAutoPlay.ts';
 import { useMessageActions } from './chat/useMessageActions.ts';
 import { useMessageDisplay } from './chat/useMessageDisplay.ts';
 import { useReplySuggestions } from './chat/useReplySuggestions.ts';
-import { ReplySuggestBar } from './chat/ReplySuggestBar.tsx';
 import { resolveVisibleActions } from '../utils/messageActionBar.ts';
 import { useAnchorScrollEffect, useMessageHistoryWindow } from './chat/useMessageHistoryWindow.ts';
 import { useSceneAudio } from './chat/useSceneAudio.ts';
@@ -84,19 +36,10 @@ import { resolveMessageSpeaker } from './chat/messageSpeaker.ts';
 import { RECENT_MESSAGE_LIMIT } from '../utils/chatHistoryView.ts';
 import type { SettingsTab } from './chat/types.ts';
 import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
-import {
-  CHAT_FIND_REQUEST_EVENT,
-  ROOM_DIRECTIVE_EVENT,
-  TOGGLE_VIEW_EVENT,
-  type RoomDirectiveDetail,
-} from '../utils/workbenchEvents.ts';
 import { composeVisibleTo } from '../utils/worldState.ts';
-import {
-  BACKDROP_CHANGE_EVENT,
-  readBackdropConfig,
-  resolveBackdropUrl,
-  type BackdropConfig,
-} from '../utils/backdropPrefs.ts';
+import { resolveBackdropUrl } from '../utils/backdropPrefs.ts';
+import { useChatWorkbenchEvents } from './chat/useChatWorkbenchEvents.ts';
+import { ChatOverlays, ChatStageLayer } from './chat/ChatOverlays.tsx';
 
 interface ChatViewProps {
   onOpenSessions: () => void;
@@ -157,7 +100,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     branchSessionFromMessage,
     updateSessionMeta,
     balance,
-    storageError,
     textRules,
     actionBarPrefs,
   } = useAppStore();
@@ -171,33 +113,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (onToggleArchive) onToggleArchive();
     else setInternalArchiveOpen((v) => !v);
   }, [onToggleArchive]);
-  // 停靠列与 ChatView 同批提交，容器元素由 App 通过 ref 回调直接传入，渲染期即可拿到
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
-  const [diceTrayOpen, setDiceTrayOpen] = useState(false);
-  const [backdrop, setBackdrop] = useState<BackdropConfig>(() => readBackdropConfig());
-  const [viewport, setViewport] = useState(() =>
-    typeof window !== 'undefined'
-      ? { w: window.innerWidth, h: window.innerHeight }
-      : { w: 1024, h: 768 }
-  );
-  useEffect(() => {
-    const onResize = () => setViewport({ w: window.innerWidth, h: window.innerHeight });
-    const onBackdrop = () => setBackdrop(readBackdropConfig());
-    window.addEventListener('resize', onResize);
-    window.addEventListener(BACKDROP_CHANGE_EVENT, onBackdrop);
-    return () => {
-      window.removeEventListener('resize', onResize);
-      window.removeEventListener(BACKDROP_CHANGE_EVENT, onBackdrop);
-    };
-  }, []);
-  const activeBackdropUrl = useMemo(
-    () => resolveBackdropUrl(backdrop, viewport.w, viewport.h),
-    [backdrop, viewport.w, viewport.h]
-  );
-  const [failedBackdropUrl, setFailedBackdropUrl] = useState<string | null>(null);
-  const visibleBackdropUrl =
-    activeBackdropUrl && activeBackdropUrl !== failedBackdropUrl ? activeBackdropUrl : undefined;
+
   const [locationCardOpen, setLocationCardOpen] = useState<boolean>(() => {
     try {
       return window.localStorage.getItem('starlore-location-card-open') === 'true';
@@ -205,21 +123,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
       return false;
     }
   });
-  const [sidecarHintDismissed, setSidecarHintDismissed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('starlore-sidecar-hint-dismissed') === 'true';
-    } catch {
-      return false;
-    }
-  });
-  const dismissSidecarHint = useCallback(() => {
-    setSidecarHintDismissed(true);
-    try {
-      window.localStorage.setItem('starlore-sidecar-hint-dismissed', 'true');
-    } catch {
-      /* ignore */
-    }
-  }, []);
   const toggleLocationCard = useCallback((next?: boolean) => {
     setLocationCardOpen((prev) => {
       const target = typeof next === 'boolean' ? next : !prev;
@@ -282,16 +185,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   /** 当前存档内的聊天记录检索：展开状态与查询词 */
   const [findOpen, setFindOpen] = useState(false);
   const [findQuery, setFindQuery] = useState('');
-  const {
-    imageTarget,
-    setImageTarget,
-    imageJobs,
-    startImageJob,
-    openImageStudio,
-    adoptImageJob,
-    retryImageJob,
-    dismissImageJob,
-  } = useChatImageJobs({
+  const imageJobs = useChatImageJobs({
     activeSession,
     activeCharacter,
     activeSessionCast,
@@ -340,34 +234,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     inputRef.current = input;
   }, [input]);
-  const voiceInput = useVoiceInput({
-    voice: mediaConfig.voice,
-    apiConfig,
-    onText: (text) => {
-      const current = inputRef.current;
-      const joiner = !current || /[\s\n]$/.test(current) ? '' : ' ';
-      setInput(`${current}${joiner}${text}`);
-    },
-  });
-
-  // 联机房间：host 收到 guest 指令后填进输入框待 DM 编辑（不自动发送）
-  useEffect(() => {
-    const onDirective = (e: Event) => {
-      const detail = (e as CustomEvent<RoomDirectiveDetail>).detail;
-      if (!detail?.text) return;
-      const text = detail.characterName
-        ? `[${detail.characterName}] ${detail.text}`
-        : detail.authorName
-          ? `${detail.authorName}：${detail.text}`
-          : detail.text;
-      const current = inputRef.current;
-      const joiner = !current || /[\s\n]$/.test(current) ? '' : '\n';
-      const next = `${current}${joiner}${text}`;
-      setDrafts((prev) => (prev[activeSession.id] === next ? prev : { ...prev, [activeSession.id]: next }));
-    };
-    window.addEventListener(ROOM_DIRECTIVE_EVENT, onDirective);
-    return () => window.removeEventListener(ROOM_DIRECTIVE_EVENT, onDirective);
-  }, [activeSession.id]);
 
   const theater = useTheaterAutoPlay({
     sessionId: activeSession.id,
@@ -377,26 +243,32 @@ export const ChatView: React.FC<ChatViewProps> = ({
     stepTheaterTurn: gen.stepTheaterTurn,
   });
 
-  // 自动优化角色卡：空闲后 / 剧情累积较长时，按新对话微调当前角色与登场人物
-  const autoPaused =
-    paused ||
-    !!editingMsgId ||
-    !!imageTarget ||
-    !!lightbox ||
-    voiceInput.recording ||
-    theater.remaining !== 0;
-  const autoCard = useAutoCardRefine({
-    isStreaming: gen.isStreaming,
-    paused: autoPaused,
-    demoMode: gen.demoMode,
-    input,
+  const handleToggleView = useCallback(
+    (view: string) => {
+      if (view === 'storyGraph') setStoryGraphOpen(true);
+      else if (view === 'theater') theater.setOpen((v) => !v);
+    },
+    [theater]
+  );
+  const handleChatFindRequest = useCallback((query: string) => {
+    setFindQuery(query);
+    setFindOpen(true);
+  }, []);
+
+  const { backdrop, viewport } = useChatWorkbenchEvents({
+    sessionId: activeSession.id,
+    setDraft: setDrafts,
+    inputRef,
+    onToggleView: handleToggleView,
+    onChatFindRequest: handleChatFindRequest,
   });
-  const autoMemory = useAutoSummary({
-    isStreaming: gen.isStreaming,
-    paused: autoPaused,
-    demoMode: gen.demoMode,
-    input,
-  });
+  const activeBackdropUrl = useMemo(
+    () => resolveBackdropUrl(backdrop, viewport.w, viewport.h),
+    [backdrop, viewport.w, viewport.h]
+  );
+  const [failedBackdropUrl, setFailedBackdropUrl] = useState<string | null>(null);
+  const visibleBackdropUrl =
+    activeBackdropUrl && activeBackdropUrl !== failedBackdropUrl ? activeBackdropUrl : undefined;
 
   const lastMessageContent =
     activeSession.messages[activeSession.messages.length - 1]?.content ?? '';
@@ -458,17 +330,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
   useEffect(() => {
     stopSpeech();
   }, [activeSession.id, stopSpeech]);
-
-  // AI 管家在 App 层发起视图开关，这里接住并落到本地状态上
-  useEffect(() => {
-    const onToggleView = (e: Event) => {
-      const view = (e as CustomEvent<string>).detail;
-      if (view === 'storyGraph') setStoryGraphOpen(true);
-      else if (view === 'theater') theater.setOpen((v) => !v);
-    };
-    window.addEventListener(TOGGLE_VIEW_EVENT, onToggleView);
-    return () => window.removeEventListener(TOGGLE_VIEW_EVENT, onToggleView);
-  }, [theater]);
 
   // 边打字边预览会激活哪些世界书条目：用 useDeferredValue 延迟低优先级匹配，避免大世界书卡顿打字与流式渲染
   const recentForLive = activeSession.messages.slice(-6).map((m) => m.content).join('\n');
@@ -573,7 +434,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const messageActions = useMessageActions({
     sessionId: activeSession.id,
     saveEdit,
-    openImageStudio,
+    openImageStudio: imageJobs.openImageStudio,
     handleSpeak,
     pinToBottom,
     resetHistoryView,
@@ -634,10 +495,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   );
 
   // 顶栏余额速览：只显示与当前接口匹配、且不是本地服务的查询结果
-  const balanceChip =
-    balance && balance.baseUrl === apiConfig.baseUrl && !isLocalBaseUrl(apiConfig.baseUrl)
-      ? balance.items[0]
-      : null;
+  const balanceChip = balance && balance.baseUrl === apiConfig.baseUrl && !isLocalBaseUrl(apiConfig.baseUrl) ? balance.items[0] : null;
 
   const { pricing, phase } = usePricingPhase(apiConfig);
 
@@ -677,40 +535,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     jumpToMessage,
     releaseFollow,
   });
-
-  // 存档面板点击「消息正文命中」的会话时，带着查询词过来直接开搜
-  useEffect(() => {
-    const onRequest = (e: Event) => {
-      const q = (e as CustomEvent<string>).detail;
-      if (typeof q !== 'string' || !q.trim()) return;
-      setFindQuery(q.trim());
-      setFindOpen(true);
-    };
-    window.addEventListener(CHAT_FIND_REQUEST_EVENT, onRequest);
-    return () => window.removeEventListener(CHAT_FIND_REQUEST_EVENT, onRequest);
-  }, []);
-
-  const pendingChecks = useMemo(() => {
-    if (gen.isStreaming) return [];
-    const preset = activeSession.plot?.enabled ? activeSession.plot.trpgPreset : 'none';
-    if (!preset || preset === 'none') return [];
-    return parseCheckRequests(lastAssistantText);
-  }, [gen.isStreaming, activeSession.plot, lastAssistantText]);
-
-  const handleQuickCheck = (label: string, target: number, mode: 'dc' | 'coc') => {
-    if (gen.isStreaming) return;
-    const roll =
-      mode === 'coc'
-        ? rollDiceExpression(`coc ${target}`)
-        : rollDiceExpression('1d20');
-    if (!roll) return;
-    const resultLine =
-      mode === 'dc'
-        ? `${roll.summaryText}（检定「${label}」DC ${target} → ${roll.total >= target ? '成功' : '失败'}）`
-        : `${roll.summaryText}（检定「${label}」）`;
-    pinToBottom();
-    void gen.send(resultLine, true);
-  };
 
   /** 开场白后的一键破冰：跑团模式下多给一条「搜寻线索」 */
   const icebreakers = useMemo(
@@ -867,44 +691,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenInspector={() => setInspectorOpen(true)}
       />
 
-      {stageOpen && stageCharacter.stageModel?.type !== 'none' && (
-        <div className="relative z-10 shrink-0">
-          <Suspense fallback={null}>
-            <StageDock
-              character={stageCharacter}
-              lastAssistantText={lastAssistantText}
-              mood={mainAffection.mood}
-              isSpeaking={speakingId !== null}
-              onClose={() => setStageOpen(false)}
-              onEditStage={() => onOpenSettings('characters')}
-            />
-          </Suspense>
-        </div>
-      )}
-
-      {activeSession.stageMode === 'vn' && (
-        <Suspense fallback={null}>
-          <StageVnView
-            presentCharacters={(() => {
-              const allCast = [activeCharacter, ...activeSessionCast];
-              const presentIds = activeSession.worldState?.presentCharacterIds;
-              if (presentIds && presentIds.length > 0) {
-                const matched = presentIds
-                  .map((id) => allCast.find((c) => c.id === id))
-                  .filter((c): c is NonNullable<typeof c> => Boolean(c));
-                if (matched.length > 0) return matched;
-              }
-              return allCast;
-            })()}
-            activeSpeakerId={stageCharacter.id}
-            currentEmotion={detectEmotion(lastAssistantText, mainAffection.mood)}
-            latestMessage={
-              lastAssistantMsg ?? activeSession.messages[activeSession.messages.length - 1] ?? null
-            }
-            onSwitchToChat={() => updateSessionMeta(activeSession.id, { stageMode: 'chat' })}
-          />
-        </Suspense>
-      )}
+      <ChatStageLayer
+        stageOpen={stageOpen}
+        onCloseStage={() => setStageOpen(false)}
+        stageCharacter={stageCharacter}
+        lastAssistantText={lastAssistantText}
+        mainAffectionMood={mainAffection.mood}
+        speakingId={speakingId}
+        onOpenSettings={onOpenSettings}
+      />
 
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
@@ -968,280 +763,38 @@ export const ChatView: React.FC<ChatViewProps> = ({
         />
       </div>
 
-      <NoticeStack
-        castNotice={gen.castNotice}
-        onDismissCast={gen.dismissCastNotice}
-        onViewCast={() => {
-          onOpenSettings('characters');
-          gen.dismissCastNotice();
-        }}
-        placeNotice={gen.placeNotice}
-        onDismissPlace={gen.dismissPlaceNotice}
-        onViewPlace={() => {
-          onOpenSettings('worldbooks');
-          gen.dismissPlaceNotice();
-        }}
-        cardNotice={autoCard.cardNotice}
-        onDismissCard={autoCard.dismissCardNotice}
-        onViewCard={() => {
-          onOpenSettings('characters');
-          autoCard.dismissCardNotice();
-        }}
-        plotNotice={gen.plotNotice}
-        onDismissPlot={gen.dismissPlotNotice}
-        onViewPlot={() => {
-          onOpenSettings('plot');
-          gen.dismissPlotNotice();
-        }}
-        summaryNotice={autoMemory.summaryNotice}
-        onDismissSummary={autoMemory.dismissSummaryNotice}
-        onViewSummary={() => {
-          onOpenSettings('memory');
-          autoMemory.dismissSummaryNotice();
-        }}
-        sidecarHint={getSidecarHintReason({
-          demoMode: gen.demoMode,
-          sidecarEnabled: apiConfig.sidecar?.enabled,
-          autoSummary: apiConfig.autoSummary,
-          messageCount: activeSession.messages.length,
-          dismissed: sidecarHintDismissed,
-        })}
-        onDismissSidecarHint={dismissSidecarHint}
-        onConfigureSidecar={() => onOpenSettings('api')}
-        storageError={storageError}
-        onExport={() => onOpenSettings('api')}
-        error={gen.errorMsg?.sessionId === activeSession.id ? gen.errorMsg : null}
-        onDismissError={gen.dismissError}
-        canRetry={gen.canRetry}
-        onRetry={() => void gen.retry()}
-        canEditResend={gen.canEditResend}
-        onEditResend={() => {
-          const text = gen.popFailedSendForEdit();
-          if (text !== null) setInput(text);
-        }}
-        isStreaming={gen.isStreaming}
-      />
-
-      {(liveEntries.length > 0 || gen.omittedCount > 0) && (
-        <LiveWorldbookStrip
-          titles={liveEntries}
-          omittedCount={gen.omittedCount}
-          onOpenInspector={() => setInspectorOpen(true)}
-        />
-      )}
-
-      {(pendingChecks.length > 0 || diceTrayOpen) && (
-        <div className="relative z-10 shrink-0">
-          <PanelErrorBoundary>
-            <Suspense fallback={null}>
-              <TrpgBar
-                pendingChecks={pendingChecks}
-                diceTrayOpen={diceTrayOpen}
-                isStreaming={gen.isStreaming}
-                onQuickCheck={handleQuickCheck}
-                onSendRollSummary={(summaryText) => {
-                  theater.stopIfRunning();
-                  pinToBottom();
-                  void gen.send(summaryText, true);
-                }}
-                onCloseTray={() => setDiceTrayOpen(false)}
-              />
-            </Suspense>
-          </PanelErrorBoundary>
-        </div>
-      )}
-
-      {(theater.open || theater.remaining !== 0) && (
-        <div className="relative z-10 shrink-0">
-          <PanelErrorBoundary>
-            <Suspense fallback={null}>
-              <TheaterBar
-              open={theater.open}
-              remaining={theater.remaining}
-              goal={theater.goal}
-              total={theater.total}
-              delaySec={theater.delaySec}
-              speakerId={theater.speakerId}
-              autoRead={mediaConfig.voice.autoRead}
-              isStreaming={gen.isStreaming}
-              mainCharacter={activeCharacter}
-              cast={activeSessionCast}
-              onChangeGoal={theater.setGoal}
-              onChangeTotal={theater.setTotal}
-              onChangeDelaySec={theater.setDelaySec}
-              onChangeSpeakerId={theater.setSpeakerId}
-              onStart={theater.start}
-              onStop={() => {
-                theater.stop();
-                gen.stop();
-              }}
-              onClose={() => theater.setOpen(false)}
-              />
-            </Suspense>
-          </PanelErrorBoundary>
-        </div>
-      )}
-
-      <ReplySuggestBar
-        open={replySuggest.open}
-        loading={replySuggest.loading}
-        items={replySuggest.items}
-        error={replySuggest.error}
-        demoFallback={replySuggest.demoFallback}
-        onPick={(text) => {
-          setInput(text);
-          replySuggest.close();
-        }}
-        onRetry={() => void replySuggest.request()}
-        onClose={replySuggest.close}
-        fullWidth={contentFullWidth}
-      />
-
-      <Composer
-        value={input}
-        onChange={setInput}
-        onSend={handleSend}
-        isStreaming={gen.isStreaming}
-        onStop={gen.stop}
-        directiveMode={directiveMode}
-        onToggleDirective={() => setDirectiveMode((v) => !v)}
-        privateMode={gen.privateMode}
-        onTogglePrivate={() => gen.setPrivateMode(!gen.privateMode)}
-        diceTrayOpen={diceTrayOpen}
-        onToggleDiceTray={() => setDiceTrayOpen((v) => !v)}
-        personas={personas}
-        activePersona={activePersona}
-        onSwitchPersona={(personaId) => updateSessionMeta(activeSession.id, { personaId })}
-        character={activeCharacter}
-        cast={activeSessionCast}
-        replyAsId={gen.replyAsId}
-        onChangeReplyAs={gen.setReplyAsId}
-        responderName={gen.responder.name}
-        voiceInput={voiceInput}
+      <ChatOverlays
+        gen={gen}
+        theater={theater}
+        replySuggest={replySuggest}
+        imageJobs={imageJobs}
         speechError={speechError}
         onDismissSpeechError={dismissSpeechError}
-        fullWidth={contentFullWidth}
+        input={input}
+        setInput={setInput}
+        onSend={handleSend}
+        directiveMode={directiveMode}
+        onToggleDirective={() => setDirectiveMode((v) => !v)}
+        lightbox={lightbox}
+        onCloseLightbox={() => setLightbox(null)}
+        onPreviewImage={setLightbox}
+        archiveOpen={archiveOpen}
+        toggleArchive={toggleArchive}
+        dockSlotEl={dockSlotEl}
+        dockHeaderExtra={dockHeaderExtra}
+        storyGraphOpen={storyGraphOpen}
+        onCloseStoryGraph={() => setStoryGraphOpen(false)}
+        onJumpToMessage={handleJumpToMessage}
+        inspectorOpen={inspectorOpen}
+        onCloseInspector={() => setInspectorOpen(false)}
+        onOpenInspector={() => setInspectorOpen(true)}
+        paused={paused}
+        isEditing={!!editingMsgId}
+        liveEntries={liveEntries}
+        pinToBottom={pinToBottom}
+        onOpenSettings={onOpenSettings}
+        contentFullWidth={contentFullWidth}
       />
-
-      {imageTarget && (
-        <Suspense fallback={null}>
-          <ImageStudio
-            open
-            title="为这段剧情配图"
-            hint={
-              imageTarget.direct
-                ? 'AI 正在读角色卡和这段剧情来决定镜头、构图与光线；不满意可以自己改，或让它重新分镜。'
-                : '已按当前角色外观与这段正文拼好提示词，可以改成你想要的镜头。'
-            }
-            initialPrompt={imageTarget.prompt}
-            direct={imageTarget.direct}
-            onSubmit={startImageJob}
-            onClose={() => setImageTarget(null)}
-            onPick={(image) => {
-              setMessageImage(activeSession.id, imageTarget.messageId, image);
-              setImageTarget(null);
-            }}
-          />
-        </Suspense>
-      )}
-
-      <ImageJobDock
-        jobs={imageJobs}
-        onAdopt={adoptImageJob}
-        onRetry={retryImageJob}
-        onDismiss={dismissImageJob}
-        onPreview={(image) => setLightbox(image)}
-      />
-
-      {lightbox && <ImageLightbox image={lightbox} onClose={() => setLightbox(null)} />}
-
-      {archiveOpen && !dockSlotEl && (
-        <PanelErrorBoundary>
-          <Suspense fallback={null}>
-            <SceneStatusDrawer
-              open={archiveOpen}
-              matchedEntries={liveEntries}
-              onClose={toggleArchive}
-              onOpenSettings={(tab) => {
-                toggleArchive();
-                onOpenSettings(tab);
-              }}
-              onSendDirective={(text) => {
-                if (gen.isStreaming) return;
-                toggleArchive();
-                void gen.send(text, true);
-              }}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-
-      {/* PC 右侧停靠：内容portal 进 App 提供的列，头尾固定、中间自己滚 */}
-      {archiveOpen && dockSlotEl &&
-        createPortal(
-          <div className="flex h-full min-h-0 flex-col bg-surface">
-            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-              <h2 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
-                {dockHeaderExtra}
-                <ScrollText className="h-4 w-4 text-accent" />
-                本场剧场档案
-              </h2>
-              <button
-                type="button"
-                onClick={toggleArchive}
-                aria-label="收起本场档案"
-                className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </header>
-            <div className="min-h-0 flex-1 overflow-y-auto p-4">
-              <PanelErrorBoundary>
-                <Suspense fallback={null}>
-                  <SceneStatusBody
-                    matchedEntries={liveEntries}
-                    onClose={() => {
-                      /* 停靠模式下跳到设置页时保持档案栏打开 */
-                    }}
-                    onOpenSettings={(tab) => onOpenSettings(tab)}
-                    onSendDirective={(text) => {
-                      if (gen.isStreaming) return;
-                      void gen.send(text, true);
-                    }}
-                  />
-                </Suspense>
-              </PanelErrorBoundary>
-            </div>
-          </div>,
-          dockSlotEl,
-        )}
-
-      {storyGraphOpen && (
-        <PanelErrorBoundary>
-          <Suspense fallback={null}>
-            <StoryGraphModal
-              open
-              onClose={() => setStoryGraphOpen(false)}
-              onJumpToMessage={handleJumpToMessage}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
-
-      {inspectorOpen && (
-        <PanelErrorBoundary>
-          <Suspense fallback={null}>
-            <ContextInspectorModal
-              open
-              onClose={() => setInspectorOpen(false)}
-              onOpenSettings={(tab) => {
-                setInspectorOpen(false);
-                onOpenSettings(tab);
-              }}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      )}
     </div>
   );
 };

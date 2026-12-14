@@ -1,4 +1,4 @@
-import { Fragment, Suspense, useCallback, useEffect, useState } from 'react';
+import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, GripVertical, Undo2, X } from 'lucide-react';
 import { useAppStore } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
@@ -10,7 +10,11 @@ import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './utils/lazyRetry.ts';
 import { OnboardingTour } from './components/OnboardingTour.tsx';
-import { hasSeenOnboarding, ONBOARDING_REPLAY_EVENT } from './utils/onboarding.ts';
+import {
+  hasSeenOnboarding,
+  ONBOARDING_REPLAY_EVENT,
+  shouldAutoOpenOnboarding,
+} from './utils/onboarding.ts';
 // 更新检查在启动 2 秒后才跑；appUpdater 已被 feedback/UpdateModal 静态引用，必然在主包内
 import {
   checkForAppUpdate,
@@ -181,6 +185,30 @@ export function App() {
   const [roomOpen, setRoomOpen] = useState(() =>
     Boolean(extractRoomInviteFromUrl(window.location.href))
   );
+
+  /**
+   * 首启是否带联机 / 同步深链：必须在首次渲染时快照。
+   * 挂载后的清理 effect 会立刻把 #room= / #sync= / #pair= 从地址栏抹掉，
+   * 等到 600ms 再读 URL 就检测不到了。
+   */
+  const [bootHasDeepLink] = useState(() => /#(room|sync|pair)=/.test(window.location.href));
+  /** 顶层弹窗快照：延迟触发时读「此刻」状态，而不是闭包里的旧值 */
+  const overlayOpenRef = useRef({
+    roomOpen,
+    syncOpen: Boolean(urlSyncCode || urlPairInvite),
+    settingsOpen,
+    workbenchOpen,
+    hasUpdate: Boolean(updateInfo),
+  });
+  useEffect(() => {
+    overlayOpenRef.current = {
+      roomOpen,
+      syncOpen: Boolean(urlSyncCode || urlPairInvite),
+      settingsOpen,
+      workbenchOpen,
+      hasUpdate: Boolean(updateInfo),
+    };
+  }, [roomOpen, urlSyncCode, urlPairInvite, settingsOpen, workbenchOpen, updateInfo]);
 
   useEffect(() => {
     if (!urlPairInvite) return;
@@ -454,12 +482,29 @@ export function App() {
     setSettingsOpen(true);
   };
 
-  // 新手教程：首次启动自动弹一次（延后 600ms，避开更新弹窗抢焦点）；之后靠设置页按钮重看
+  // 新手教程：首次启动自动弹一次（延后 600ms）；若带了联机/同步深链或此刻已有
+  // 顶层弹窗打开，则跳过本次，避免教程盖死用户正在处理的入房/同步流程。之后靠设置页按钮重看。
   useEffect(() => {
-    if (hasSeenOnboarding()) return;
-    const timer = window.setTimeout(openOnboarding, 600);
+    const timer = window.setTimeout(() => {
+      const snap = overlayOpenRef.current;
+      if (
+        !shouldAutoOpenOnboarding({
+          seen: hasSeenOnboarding(),
+          hasDeepLink: bootHasDeepLink,
+          hasOpenOverlay:
+            snap.roomOpen ||
+            snap.syncOpen ||
+            snap.settingsOpen ||
+            snap.workbenchOpen ||
+            snap.hasUpdate,
+        })
+      ) {
+        return;
+      }
+      openOnboarding();
+    }, 600);
     return () => window.clearTimeout(timer);
-  }, [openOnboarding]);
+  }, [bootHasDeepLink, openOnboarding]);
 
   useEffect(() => {
     const onReplay = () => openOnboarding();
