@@ -9,6 +9,13 @@ import type {
 } from '../types/index.ts';
 import type { TextRule } from './regexRules.ts';
 import { sha256Hex } from './starlorePack.ts';
+import { collectMediaRefs } from './mediaVault.ts';
+import {
+  buildSyncMediaPool,
+  dedupeStateMedia,
+  loadOpfsMediaPool,
+  restoreMediaRefs,
+} from './syncMediaDedup.ts';
 
 export interface SessionFingerprint {
   updatedAt: number;
@@ -26,6 +33,11 @@ export interface SyncManifest {
   summaries: Record<string, string>;
   textRules: Record<string, string>;
   extensions: Record<string, string>;
+  /**
+   * 本设备已持有（OPFS 媒体池）的 `media://sha256/<hash>` 哈希清单。
+   * 旧版清单没有该字段：对端据此判断可否只发引用，缺省即「未知」按原样传输。
+   */
+  mediaHashes?: string[];
 }
 
 export interface SyncDelta {
@@ -49,6 +61,8 @@ export interface SyncDelta {
   extensions: StarloreExtension[];
   deletedExtensionIds: string[];
   activeSessionId?: string;
+  /** 仅附带对端缺失的媒体分片（hash → data URL）；旧包无此字段 */
+  mediaPool?: Record<string, string>;
 }
 
 async function fingerprintMap<T extends { id: string }>(
@@ -96,6 +110,7 @@ export async function buildSyncManifest(
     summaries: await fingerprintMap(state.summaries),
     textRules: await fingerprintMap(state.textRules),
     extensions: await fingerprintMap(state.extensions ?? []),
+    mediaHashes: collectMediaRefs(state),
   };
 }
 
@@ -113,14 +128,25 @@ function diffCollection<T extends { id: string }>(
   return { changed, deletedIds };
 }
 
+export interface ComputeSyncDeltaOptions {
+  /**
+   * 本机媒体池（hash → data URL），用于给对端补传它缺失的引用分片；
+   * 缺省时动态读取本机 OPFS 媒体池（无 OPFS 环境返回空）。
+   */
+  localMediaPool?: Record<string, string>;
+}
+
 /**
  * 增量同步 2.0：对比本地状态与上次同步清单，只打包发生变更或删除的会话、角色、世界书与规则，
  * 避免百轮长存档每次多端同步重复传输整包历史与媒体。
+ * 对端清单带 `mediaHashes` 时，已持有的大媒体只发 `media://sha256/<hash>` 引用，
+ * 另用 `mediaPool` 只补传对端缺失的分片；旧版对端（无该字段）按原样全量内嵌。
  */
 export async function computeSyncDelta(
   localState: PersistedState,
   baseManifest: SyncManifest | null,
-  includeImages = true
+  includeImages = true,
+  options: ComputeSyncDeltaOptions = {}
 ): Promise<{ delta: SyncDelta; nextManifest: SyncManifest }> {
   const nextManifest = await buildSyncManifest(localState, includeImages);
 
@@ -172,31 +198,47 @@ export async function computeSyncDelta(
     baseManifest?.extensions
   );
 
-  return {
-    delta: {
-      schemaVersion: 2,
-      format: 'starlore-sync-delta',
-      exportedAt: Date.now(),
-      baseCreatedAt: baseManifest?.createdAt ?? null,
-      includesImages: includeImages,
-      sessions: changedSessions,
-      deletedSessionIds,
-      characters: charDiff.changed,
-      deletedCharacterIds: charDiff.deletedIds,
-      worldbooks: wbDiff.changed,
-      deletedWorldbookIds: wbDiff.deletedIds,
-      personas: personaDiff.changed,
-      deletedPersonaIds: personaDiff.deletedIds,
-      summaries: summaryDiff.changed,
-      deletedSummaryIds: summaryDiff.deletedIds,
-      textRules: ruleDiff.changed,
-      deletedTextRuleIds: ruleDiff.deletedIds,
-      extensions: extDiff.changed,
-      deletedExtensionIds: extDiff.deletedIds,
-      activeSessionId: localState.activeSessionId,
-    },
-    nextManifest,
+  const deltaPayload: SyncDelta = {
+    schemaVersion: 2,
+    format: 'starlore-sync-delta',
+    exportedAt: Date.now(),
+    baseCreatedAt: baseManifest?.createdAt ?? null,
+    includesImages: includeImages,
+    sessions: changedSessions,
+    deletedSessionIds,
+    characters: charDiff.changed,
+    deletedCharacterIds: charDiff.deletedIds,
+    worldbooks: wbDiff.changed,
+    deletedWorldbookIds: wbDiff.deletedIds,
+    personas: personaDiff.changed,
+    deletedPersonaIds: personaDiff.deletedIds,
+    summaries: summaryDiff.changed,
+    deletedSummaryIds: summaryDiff.deletedIds,
+    textRules: ruleDiff.changed,
+    deletedTextRuleIds: ruleDiff.deletedIds,
+    extensions: extDiff.changed,
+    deletedExtensionIds: extDiff.deletedIds,
+    activeSessionId: localState.activeSessionId,
   };
+
+  // 对端清单声明了媒体哈希：只发引用 + 补传缺失分片；旧版对端（无该字段）原样内嵌
+  const remoteHashes = baseManifest?.mediaHashes ? new Set(baseManifest.mediaHashes) : undefined;
+  let delta = deltaPayload;
+  if (remoteHashes) {
+    const deduped = dedupeStateMedia(deltaPayload, remoteHashes);
+    delta = deduped.state;
+    if (deduped.mediaHashes.length > 0) {
+      const pool = await buildSyncMediaPool(
+        deduped.mediaHashes,
+        remoteHashes,
+        loadOpfsMediaPool,
+        options.localMediaPool ?? {}
+      );
+      if (Object.keys(pool).length > 0) delta = { ...delta, mediaPool: pool };
+    }
+  }
+
+  return { delta, nextManifest };
 }
 
 function mergeById<T extends { id: string }>(
@@ -223,37 +265,48 @@ function mergeById<T extends { id: string }>(
   return Array.from(map.values());
 }
 
+export interface ApplySyncDeltaOptions {
+  /** 本机已有媒体池（hash → data URL）；命中的引用直接复用，不依赖对端补传 */
+  localMediaPool?: Record<string, string>;
+}
+
 /** 将增量同步包安全合并到本地状态（保留本地未变更会话与凭据） */
-export function applySyncDelta(localState: PersistedState, delta: SyncDelta): PersistedState {
+export function applySyncDelta(
+  localState: PersistedState,
+  delta: SyncDelta,
+  options: ApplySyncDeltaOptions = {}
+): PersistedState {
+  // 先还原媒体：对端补传的 mediaPool 优先落回 data URL；本机已有的哈希保留引用复用
+  const restored = restoreMediaRefs(delta, delta.mediaPool ?? {}, options.localMediaPool ?? {});
   const sessions = mergeById(
     localState.sessions,
-    delta.sessions,
-    delta.deletedSessionIds,
+    restored.sessions,
+    restored.deletedSessionIds,
     (localSess, remoteSess) =>
       (remoteSess.updatedAt || 0) >= (localSess.updatedAt || 0) ? remoteSess : localSess,
-    (localSess) => (localSess.updatedAt || 0) <= (delta.baseCreatedAt || 0)
+    (localSess) => (localSess.updatedAt || 0) <= (restored.baseCreatedAt || 0)
   );
 
   const nextActiveId =
     sessions.some((s) => s.id === localState.activeSessionId)
       ? localState.activeSessionId
-      : delta.activeSessionId && sessions.some((s) => s.id === delta.activeSessionId)
-        ? delta.activeSessionId
+      : restored.activeSessionId && sessions.some((s) => s.id === restored.activeSessionId)
+        ? restored.activeSessionId
         : sessions[0]?.id ?? localState.activeSessionId;
 
   return {
     ...localState,
     sessions,
     activeSessionId: nextActiveId,
-    characters: mergeById(localState.characters, delta.characters, delta.deletedCharacterIds),
-    worldbooks: mergeById(localState.worldbooks, delta.worldbooks, delta.deletedWorldbookIds),
-    personas: mergeById(localState.personas, delta.personas, delta.deletedPersonaIds),
-    summaries: mergeById(localState.summaries, delta.summaries, delta.deletedSummaryIds),
-    textRules: mergeById(localState.textRules, delta.textRules, delta.deletedTextRuleIds),
+    characters: mergeById(localState.characters, restored.characters, restored.deletedCharacterIds),
+    worldbooks: mergeById(localState.worldbooks, restored.worldbooks, restored.deletedWorldbookIds),
+    personas: mergeById(localState.personas, restored.personas, restored.deletedPersonaIds),
+    summaries: mergeById(localState.summaries, restored.summaries, restored.deletedSummaryIds),
+    textRules: mergeById(localState.textRules, restored.textRules, restored.deletedTextRuleIds),
     extensions: mergeById(
       localState.extensions ?? [],
-      delta.extensions,
-      delta.deletedExtensionIds
+      restored.extensions,
+      restored.deletedExtensionIds
     ),
   };
 }

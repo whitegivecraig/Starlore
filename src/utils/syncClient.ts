@@ -181,13 +181,20 @@ export interface PrepareSyncPayloadOptions {
   includeImages?: boolean;
   /** 用户勾选「强制全量同步」时跳过错开基准 */
   forceFull?: boolean;
+  /**
+   * 对端已持有的媒体哈希（来自对端清单 / 配对信封）：命中部分只发 `media://sha256/<hash>`
+   * 引用，缺失分片自动从本机 OPFS 补进 `mediaPool`。旧版对端场景不传即可。
+   */
+  remoteMediaHashes?: ReadonlySet<string>;
 }
 
 /**
  * 按本地基准决定本次发送形态：
  * - 有可用基准 → 只算差异，产出 starlore-sync-delta（会话级最小差异 + 删除集）
  * - 首次同步 / 用户勾选强制全量 / 无可用存储 → 走原有全量 SyncBundle
- * 两种载荷共用同一条 ChaCha20-Poly1305 加密通道，中转端只见到密文。
+ * 两种载荷共用同一条 ChaCha20-Poly1305 加密通道，中转端只见到密文；
+ * 加解密经 `workerBridge` 的异步包装（`aeadSealAsync` / `aeadOpenAsync`）完成：
+ * 大密文走 Worker 不阻塞 UI，小载荷在 bridge 内同步直算，密文格式与旧版完全一致。
  */
 export async function prepareSyncPayload(
   state: PersistedState,
@@ -212,11 +219,16 @@ export async function prepareSyncPayload(
     };
   }
 
-  const [{ buildSyncBundle }, { buildSyncManifest }] = await Promise.all([
+  const [{ buildSyncBundle }, { buildSyncManifest }, { dedupeSyncBundleMedia }] = await Promise.all([
     import('./syncBundle.ts'),
     import('./syncDelta.ts'),
+    import('./syncMediaDedup.ts'),
   ]);
-  const bundle = buildSyncBundle(state, includeImages);
+  // 已知对端媒体哈希时按引用发送，缺失分片从本机 OPFS 补传；否则保持原全量内嵌
+  const base = buildSyncBundle(state, includeImages);
+  const bundle = options.remoteMediaHashes
+    ? await dedupeSyncBundleMedia(base, options.remoteMediaHashes)
+    : base;
   const nextManifest = await buildSyncManifest(state, includeImages);
   return {
     payload: bundle,

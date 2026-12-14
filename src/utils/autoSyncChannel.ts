@@ -18,6 +18,12 @@ import {
 } from './roomProtocol.ts';
 import type { RoomTransport } from './roomTransport.ts';
 import { buildSyncBundle, type SyncBundle } from './syncBundle.ts';
+import { collectMediaRefs } from './mediaVault.ts';
+import {
+  dedupeSyncBundleMedia,
+  loadOpfsMediaPool,
+  restoreMediaRefs,
+} from './syncMediaDedup.ts';
 
 export const PAIR_INVITATION_PREFIX = 'SLP-';
 export const DEVICE_SLOT_PREFIX = '#d/';
@@ -36,6 +42,8 @@ export interface AutoSyncPairRecord {
   lastPushedSig?: string;
   /** 每个对端设备最近一次已合并的 envelope.updatedAt */
   peerWatermarks: Record<string, number>;
+  /** 每个对端设备最近一次声明持有的媒体哈希（用于裁剪重复媒体） */
+  peerMediaHashes?: Record<string, string[]>;
 }
 
 export interface AutoSyncEnvelope {
@@ -46,6 +54,8 @@ export interface AutoSyncEnvelope {
   deviceName: string;
   updatedAt: number;
   bundle: SyncBundle;
+  /** 发送端当前持有的 `media://sha256/<hash>` 清单，供对端去重 */
+  mediaHashes?: string[];
 }
 
 export interface PulledPeerSlot {
@@ -53,6 +63,8 @@ export interface PulledPeerSlot {
   peerDeviceName: string;
   updatedAt: number;
   bundle: SyncBundle;
+  /** 对端本次声明的媒体哈希清单（旧版对端没有该字段） */
+  mediaHashes?: string[];
 }
 
 export function createPairInvitation(): { pairId: string; keyStr: string; code: string } {
@@ -168,6 +180,11 @@ export function loadAutoSyncPair(): AutoSyncPairRecord | null {
       peerWatermarks: rec.peerWatermarks && typeof rec.peerWatermarks === 'object'
         ? rec.peerWatermarks
         : {},
+      peerMediaHashes:
+        rec.peerMediaHashes && typeof rec.peerMediaHashes === 'object' &&
+        Object.values(rec.peerMediaHashes).every((v) => Array.isArray(v))
+          ? rec.peerMediaHashes
+          : undefined,
     };
     return cachedPairObj;
   } catch {
@@ -218,6 +235,19 @@ export function createPairRecord(input: {
   };
 }
 
+/** 汇总所有对端已声明的媒体哈希；旧记录没有任何条目时返回 null（按原样全量内嵌） */
+function mergeKnownPeerMediaHashes(record?: Record<string, string[]>): Set<string> | null {
+  if (!record) return null;
+  const union = new Set<string>();
+  let found = false;
+  for (const hashes of Object.values(record)) {
+    if (!Array.isArray(hashes)) continue;
+    found = true;
+    for (const hash of hashes) if (typeof hash === 'string' && hash) union.add(hash);
+  }
+  return found ? union : null;
+}
+
 /** 把本机最新快照密封写入自己的 `#d/<deviceId>` 槽位；含图超限时自动降级为纯文字 */
 export async function pushDeviceSyncSlot(input: {
   pair: AutoSyncPairRecord;
@@ -233,8 +263,14 @@ export async function pushDeviceSyncSlot(input: {
   const signature = computeStateSignature(state);
   const limit = input.maxSealedBytes ?? 11 * 1024 * 1024;
 
+  const knownPeerHashes = mergeKnownPeerMediaHashes(pair.peerMediaHashes);
+  const mediaHashes = collectMediaRefs(state);
   const sealWith = async (withImages: boolean) => {
-    const bundle = buildSyncBundle(state, withImages);
+    // 对端已持有的媒体只发引用，缺失分片由 dedupeSyncBundleMedia 从本机 OPFS 补传
+    const base = buildSyncBundle(state, withImages);
+    const bundle = knownPeerHashes
+      ? await dedupeSyncBundleMedia(base, knownPeerHashes)
+      : base;
     const envelope: AutoSyncEnvelope = {
       format: 'starlore-auto-sync-slot',
       version: 1,
@@ -243,6 +279,7 @@ export async function pushDeviceSyncSlot(input: {
       deviceName: pair.deviceName,
       updatedAt: now,
       bundle,
+      mediaHashes,
     };
     return sealRoomPayload(envelope, pair.keyStr);
   };
@@ -298,11 +335,37 @@ export async function pullPeerSyncSlots(input: {
     if (!envelope) continue;
     const prevWatermark = pair.peerWatermarks[envelope.deviceId] ?? 0;
     if (envelope.updatedAt <= prevWatermark) continue;
+
+    // 先还原媒体：对端补传的分片落回 data URL，本机 OPFS 已有的哈希保留引用复用
+    let bundle = envelope.bundle;
+    const incomingPool = envelope.bundle.mediaPool ?? {};
+    if (Object.keys(incomingPool).length > 0) {
+      const refs = collectMediaRefs(envelope.bundle.state);
+      const localPool = refs.length > 0 ? await loadOpfsMediaPool(refs) : {};
+      bundle = {
+        ...envelope.bundle,
+        state: restoreMediaRefs(envelope.bundle.state, incomingPool, localPool),
+      };
+    }
+
+    // 记住对端声明持有的媒体哈希，下次推流按它裁剪重复分片
+    const declared = Array.isArray(envelope.mediaHashes)
+      ? envelope.mediaHashes.filter((hash): hash is string => typeof hash === 'string' && !!hash)
+      : null;
+    if (declared) {
+      pair.peerMediaHashes = {
+        ...(pair.peerMediaHashes ?? {}),
+        [envelope.deviceId]: declared,
+      };
+      saveAutoSyncPair(pair);
+    }
+
     updates.push({
       peerDeviceId: envelope.deviceId,
       peerDeviceName: envelope.deviceName || '对端设备',
       updatedAt: envelope.updatedAt,
-      bundle: envelope.bundle,
+      bundle,
+      mediaHashes: declared ?? undefined,
     });
   }
 

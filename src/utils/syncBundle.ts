@@ -4,22 +4,27 @@ import type { ChatSession, SessionSummary } from '../types/index.ts';
 import { ensureApiProfiles } from './apiProfiles.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizeSummary } from './sessionMemory.ts';
-import { aeadOpen, aeadSeal } from './chacha.ts';
+import { aeadOpenAsync, aeadSealAsync } from './workerBridge.ts';
 import { uid } from './id.ts';
 import { inheritApiSecrets, inheritMediaSecrets, stripStateSecrets } from './syncSecrets.ts';
 import type { SyncDelta, SyncManifest } from './syncDelta.ts';
+import { dedupeStateMedia } from './syncMediaDedup.ts';
 
 export interface SyncBundle {
   schemaVersion: 2;
   exportedAt: number;
   includesImages: boolean;
   state: PersistedState;
+  mediaPool?: Record<string, string>; // 仅对端缺失的媒体分片（hash → data URL）
 }
 
-/**
- * 同步载荷：v0.3.7 起同一加密通道同时承载全量包（SyncBundle）与增量包（SyncDelta）。
- * 两者都用 `format`/`state` 字段区分，旧版全量包不带 `format`，天然向后兼容。
- */
+/** 构建全量包时的可选去重参数（配对同步按对端已知哈希裁剪重复媒体） */
+export type BuildSyncBundleOptions = {
+  remoteMediaHashes?: ReadonlySet<string>; // 对端已持有；命中的 data URL 换成 media:// 引用
+  mediaPool?: Record<string, string>; // 本机可补传的媒体池（对端缺失的引用）
+};
+
+/** v0.3.7 起同一加密通道同时承载全量包与增量包；旧包不带 format，天然向后兼容。 */
 export type SyncPayload = SyncBundle | SyncDelta;
 
 export function isSyncDeltaPayload(value: unknown): value is SyncDelta {
@@ -60,22 +65,25 @@ function stripSessionImages(sessions: ChatSession[]): ChatSession[] {
   }));
 }
 
-export function buildSyncBundle(state: PersistedState, includeImages = true): SyncBundle {
+export function buildSyncBundle(
+  state: PersistedState,
+  includeImages = true,
+  options?: BuildSyncBundleOptions
+): SyncBundle {
   // 同步码可能被贴到群里：先把接口凭据清空，接收端再用本机已有的补回来
   const stripped = stripStateSecrets(state);
   const normalizedState: PersistedState = includeImages
     ? stripped
-    : {
-        ...stripped,
-        sessions: stripSessionImages(stripped.sessions),
-      };
-
-  return {
+    : { ...stripped, sessions: stripSessionImages(stripped.sessions) };
+  const deduped = options?.remoteMediaHashes ? dedupeStateMedia(normalizedState, options.remoteMediaHashes) : null;
+  const bundle: SyncBundle = {
     schemaVersion: 2,
     exportedAt: Date.now(),
     includesImages: includeImages,
-    state: normalizedState,
+    state: deduped ? deduped.state : normalizedState,
   };
+  if (options?.mediaPool && Object.keys(options.mediaPool).length) bundle.mediaPool = options.mediaPool;
+  return bundle;
 }
 
 function normalizePersistedState(raw: Partial<PersistedState>): PersistedState | null {
@@ -138,6 +146,9 @@ export function normalizeDeltaPayload(raw: unknown): SyncDelta | null {
     extensions: asArray(rec.extensions),
     deletedExtensionIds: asArray<string>(rec.deletedExtensionIds),
     activeSessionId: typeof rec.activeSessionId === 'string' ? rec.activeSessionId : undefined,
+    ...(rec.mediaPool && typeof rec.mediaPool === 'object'
+      ? { mediaPool: rec.mediaPool as Record<string, string> }
+      : {}),
   };
 }
 
@@ -415,7 +426,7 @@ export async function encryptAndPackPayload(payload: SyncPayload): Promise<{
 
   const rawKey = crypto.getRandomValues(new Uint8Array(KEY_BYTES));
   const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-  const sealed = aeadSeal(rawKey, nonce, plainWithFlag);
+  const sealed = await aeadSealAsync(rawKey, nonce, plainWithFlag); // 大密文走 Worker，小载荷 bridge 内同步直算
 
   const packed = new Uint8Array(1 + NONCE_BYTES + sealed.length);
   packed[0] = SCHEME_CHACHA;
@@ -447,7 +458,7 @@ export async function unpackAndDecryptPayload(
     throw new Error('同步码里的密钥长度不对，可能复制时截断了');
   }
 
-  const plainWithFlag = aeadOpen(rawKey, nonce, sealed);
+  const plainWithFlag = await aeadOpenAsync(rawKey, nonce, sealed);
   if (!plainWithFlag) {
     throw new Error('解密失败：同步码与数据不匹配（密钥被截断或内容被改动）');
   }
@@ -500,8 +511,7 @@ export async function decodeOfflineSyncCode(code: string): Promise<SyncBundle> {
   return parsed.bundle;
 }
 
-// ── 同步基准（增量基线）本地持久化 ──────────────────────────────────────────
-// 按「中转通道」维度记录上一次成功同步时的清单：中转地址留空代表局域网内置中转。
+// ── 同步基准（增量基线）本地持久化（按「中转通道」维度，留空代表局域网内置中转）──
 
 const SYNC_BASELINE_PREFIX = 'starlore.sync.baseline.v2:';
 
