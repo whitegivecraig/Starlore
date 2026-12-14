@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Clapperboard, ImagePlus, Loader2, RotateCcw, Wand2 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppConfig } from '../store/useAppStore.ts';
 import {
   formatMediaError,
   generateImage,
@@ -56,7 +56,9 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
   onClose,
   onPick,
 }) => {
-  const { apiConfig, mediaConfig } = useAppStore();
+  const config = useAppConfig();
+  const apiConfig = config.apiConfig;
+  const mediaConfig = config.mediaConfig;
   const [prompt, setPrompt] = useState(initialPrompt);
   const [size, setSize] = useState(initialSize || mediaConfig.image.size || '1024x1024');
   const [shot, setShot] = useState('');

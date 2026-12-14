@@ -9,7 +9,7 @@ import {
   TriangleAlert,
   Wand2,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import { Alert, Badge, Button, IconButton, Input, Modal } from './ui/index.ts';
 import { PackLinterPanel } from './workbench/PackLinterPanel.tsx';
 import { ScenePresetPicker } from './settings/ScenePresetPicker.tsx';
@@ -128,25 +128,27 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
   onOpenSettings,
   onToggleView,
 }) => {
-  const {
-    apiConfig,
-    mediaConfig,
-    textRules,
-    worldbooks,
-    personas,
-    characters,
-    activeSession,
-    updateApiConfig,
-    updateMediaConfig,
-    setTextRules,
-    upsertWorldbook,
-    upsertCharacter,
-    upsertPersona,
-    deleteCharacter,
-    deletePersona,
-    deleteWorldbook,
-    updateSessionMeta,
-  } = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessionsSlice = useAppSessions();
+  const actions = useAppActions();
+  const apiConfig = config.apiConfig;
+  const mediaConfig = config.mediaConfig;
+  const textRules = config.textRules;
+  const worldbooks = entities.worldbooks;
+  const personas = entities.personas;
+  const characters = entities.characters;
+  const activeSession = sessionsSlice.activeSession;
+  const updateApiConfig = actions.updateApiConfig;
+  const updateMediaConfig = actions.updateMediaConfig;
+  const setTextRules = actions.setTextRules;
+  const upsertWorldbook = actions.upsertWorldbook;
+  const upsertCharacter = actions.upsertCharacter;
+  const upsertPersona = actions.upsertPersona;
+  const deleteCharacter = actions.deleteCharacter;
+  const deletePersona = actions.deletePersona;
+  const deleteWorldbook = actions.deleteWorldbook;
+  const updateSessionMeta = actions.updateSessionMeta;
 
   const [workbenchTab, setWorkbenchTab] = useState<'chat' | 'linter'>('chat');
   const [turns, setTurns] = useState<Turn[]>([]);

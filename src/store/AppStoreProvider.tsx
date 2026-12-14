@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import type { Character } from '../types/index.ts';
+import type { Character, ChatSession } from '../types/index.ts';
 import { loadInitialState, useStorePersistence } from './useStorePersistence.ts';
 import {
   createConfigActions,
@@ -12,16 +12,19 @@ import {
   AppActionsContext,
   AppConfigContext,
   AppEntitiesContext,
+  AppSessionMetaContext,
   AppSessionsContext,
   AppStoreContext,
   assembleAppStoreValue,
   buildActionsSlice,
   buildConfigSlice,
   buildEntitiesSlice,
+  buildSessionMetaSlice,
   buildSessionsSlice,
   type AppActionsSlice,
   type AppConfigSlice,
   type AppEntitiesSlice,
+  type AppSessionMetaSlice,
   type AppSessionsSlice,
   type AppStoreContextValue,
   type PendingDelete,
@@ -160,7 +163,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
    * 因此流式吐字（只改 sessions / activeSession.messages）时：
    * - ConfigContext / ActionsContext 的 value 引用绝不变化；
    * - EntitiesContext 在角色/世界书/面具/摘要与 activeSession 的
-   *   characterId / personaId / worldbookId / castIds 都没变时也不变化。
+   *   characterId / personaId / worldbookId / castIds 都没变时也不变化；
+   * - SessionMetaContext 只留会话元信息：正文刷帧顶新 updatedAt 时复用旧 meta。
    * 这里把上一版切片存在 ref 里，编译器会把它判成渲染期读写 ref，显式豁免。
    */
   /* oxlint-disable react/refs */
@@ -168,6 +172,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const actionsSliceRef = useRef<AppActionsSlice | null>(null);
   const entitiesSliceRef = useRef<AppEntitiesSlice | null>(null);
   const sessionsSliceRef = useRef<AppSessionsSlice | null>(null);
+  const sessionMetaSliceRef = useRef<AppSessionMetaSlice | null>(null);
+  const prevSessionsRef = useRef<ChatSession[] | null>(null);
 
   const configValue = buildConfigSlice(
     configSliceRef.current,
@@ -205,6 +211,13 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     pendingDelete,
   });
   sessionsSliceRef.current = sessionsValue;
+
+  const sessionMetaValue = buildSessionMetaSlice(
+    sessionMetaSliceRef.current,
+    { state, pendingDelete, prevSessions: prevSessionsRef.current }
+  );
+  sessionMetaSliceRef.current = sessionMetaValue;
+  prevSessionsRef.current = state.sessions;
   /* oxlint-enable react/refs */
 
   // 完整 Context：字段集合与拆分前完全一致，保证 useAppStore() 100% 向后兼容
@@ -249,7 +262,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       <AppConfigContext.Provider value={configValue}>
         <AppEntitiesContext.Provider value={entitiesValue}>
           <AppSessionsContext.Provider value={sessionsValue}>
-            <AppStoreContext.Provider value={contextValue}>{children}</AppStoreContext.Provider>
+            <AppSessionMetaContext.Provider value={sessionMetaValue}>
+              <AppStoreContext.Provider value={contextValue}>{children}</AppStoreContext.Provider>
+            </AppSessionMetaContext.Provider>
           </AppSessionsContext.Provider>
         </AppEntitiesContext.Provider>
       </AppConfigContext.Provider>

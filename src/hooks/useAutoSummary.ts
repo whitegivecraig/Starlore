@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import { releaseAutoTask, setSummaryDue, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
 import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory.ts';
 
@@ -21,28 +21,52 @@ const FAILURE_COOLDOWN_MS = 60_000;
  * 让模型把旧摘要与新剧情合并成一份长期记忆，防止人设漂移和早期剧情丢失。
  */
 export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSummaryOptions) {
-  const store = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessions = useAppSessions();
+  const actions = useAppActions();
   const [noticeState, setNoticeState] = useState<{ sessionId: string; text: string } | null>(null);
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
-  const summaryNotice = noticeState?.sessionId === store.activeSession.id ? noticeState.text : null;
+  const summaryNotice = noticeState?.sessionId === sessions.activeSession.id ? noticeState.text : null;
 
   const enabled =
-    store.apiConfig.autoSummary === true &&
+    config.apiConfig.autoSummary === true &&
     !demoMode &&
-    (!!store.apiConfig.model.trim() || !!store.apiConfig.apiKey.trim());
-  const threshold = Math.min(120, Math.max(8, store.apiConfig.autoSummaryMessages ?? 30));
+    (!!config.apiConfig.model.trim() || !!config.apiConfig.apiKey.trim());
+  const threshold = Math.min(120, Math.max(8, config.apiConfig.autoSummaryMessages ?? 30));
 
-  const latest = useRef({ ...store, isStreaming, paused, demoMode, input });
+  // 定时器只读这份快照：配置 / 实体 / 存档切片各自稳定，不再整棵状态树联动
+  const latest = useRef({
+    apiConfig: config.apiConfig,
+    summaries: entities.summaries,
+    characters: entities.characters,
+    activeSession: sessions.activeSession,
+    addSummary: actions.addSummary,
+    isStreaming,
+    paused,
+    demoMode,
+    input,
+  });
   useEffect(() => {
-    latest.current = { ...store, isStreaming, paused, demoMode, input };
+    latest.current = {
+      apiConfig: config.apiConfig,
+      summaries: entities.summaries,
+      characters: entities.characters,
+      activeSession: sessions.activeSession,
+      addSummary: actions.addSummary,
+      isStreaming,
+      paused,
+      demoMode,
+      input,
+    };
   });
 
   const activityAt = useRef(0);
   useEffect(() => {
     activityAt.current = Date.now();
   }, [
-    store.activeSession.id,
-    store.activeSession.messages.length,
+    sessions.activeSession.id,
+    sessions.activeSession.messages.length,
     isStreaming,
     paused,
     input,
@@ -59,7 +83,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
     // 换存档时放弃在途总结：绝不把 A 存档的剧情写进 B 存档的记忆
     controllerRef.current?.abort();
     failure.current = null;
-  }, [store.activeSession.id]);
+  }, [sessions.activeSession.id]);
   useEffect(() => {
     if (!noticeState) return;
     const timer = window.setTimeout(() => setNoticeState(null), 8000);

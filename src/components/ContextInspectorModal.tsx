@@ -4,7 +4,7 @@ import { Alert, Badge, Button, Modal, SectionCard, Select } from './ui/index.ts'
 import { cn } from './ui/cn.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
 import { PricingTimeline } from './PricingTimeline.tsx';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
 import { formatMinuteOfDay, formatWindowRange, localMinuteOfDay } from '../utils/pricingClock.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
@@ -49,14 +49,16 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   onClose,
   onOpenSettings,
 }) => {
-  const {
-    apiConfig,
-    activeSession,
-    activeWorldbook,
-    activeCharacter,
-    activeSessionCast,
-    setMessageVisibility,
-  } = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessionsSlice = useAppSessions();
+  const actions = useAppActions();
+  const apiConfig = config.apiConfig;
+  const activeSession = sessionsSlice.activeSession;
+  const activeWorldbook = entities.activeWorldbook;
+  const activeCharacter = entities.activeCharacter;
+  const activeSessionCast = entities.activeSessionCast;
+  const setMessageVisibility = actions.setMessageVisibility;
   const preview = useContextPreview();
   // 峰谷状态：本地推理或未收录错峰价的模型拿到的是 null，后面整块不渲染
   const { pricing, phase: phaseNow, now: nowMs } = usePricingPhase(apiConfig);

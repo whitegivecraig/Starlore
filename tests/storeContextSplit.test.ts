@@ -15,10 +15,12 @@ import {
   buildActionsSlice,
   buildConfigSlice,
   buildEntitiesSlice,
+  buildSessionMetaSlice,
   buildSessionsSlice,
   type AppActionsSlice,
   type AppConfigSlice,
   type AppEntitiesSlice,
+  type AppSessionMetaSlice,
   type AppSessionsSlice,
   type AppStoreContextValue,
   type PendingDelete,
@@ -226,12 +228,15 @@ interface TickSlices {
   actions: AppActionsSlice;
   entities: AppEntitiesSlice;
   sessions: AppSessionsSlice;
+  meta: AppSessionMetaSlice;
+  rawSessions: PersistedState['sessions'];
   full: AppStoreContextValue;
 }
 
 /**
- * 一次「Provider render」：先算 active*，再用 build*Slice 组装四个切片与完整 Context。
- * prev 用于复现 Provider 里的上一版切片引用缓存。
+ * 一次「Provider render」：先算 active*，再用 build*Slice 组装五个切片与完整 Context。
+ * prev 用于复现 Provider 里的上一版切片引用缓存；`rawSessions` 对应 Provider 的
+ * `prevSessionsRef`（上一帧原始 sessions，用来识别「只是正文刷帧顶新了 updatedAt」）。
  */
 function renderTick(
   state: PersistedState,
@@ -259,6 +264,11 @@ function renderTick(
     activeSession: actives.activeSession,
     pendingDelete,
   });
+  const meta = buildSessionMetaSlice(prev?.meta ?? null, {
+    state,
+    pendingDelete,
+    prevSessions: prev?.rawSessions ?? null,
+  });
   const full = assembleAppStoreValue({
     state,
     ...actives,
@@ -266,7 +276,7 @@ function renderTick(
     actions,
     storageError,
   });
-  return { config, actions, entities, sessions, full };
+  return { config, actions, entities, sessions, meta, rawSessions: state.sessions, full };
 }
 
 function makeActions(initial: PersistedState): AppActionsSlice {
@@ -330,6 +340,12 @@ test('流式刷帧只改消息内容：config / actions / entities 切片引用�
   // entities 内容也保持最新（角色等引用未变）
   assert.equal(tick1.entities.activeCharacter.id, 'c1');
   assert.equal(tick1.entities.activeSessionCast.length, 1);
+  // 元信息切片不受正文刷帧影响：整块引用与单条 meta 都复用上一版
+  assert.ok(Object.is(tick0.meta, tick1.meta), 'SessionMetaContext value 不应随消息正文刷帧变化');
+  assert.ok(Object.is(tick0.meta.sessions[0], tick1.meta.sessions[0]), '单条会话 meta 应复用旧引用');
+  assert.equal(tick1.meta.sessions[0].messageCount, 2);
+  assert.equal(tick1.meta.sessions[0].title, '初遇');
+  assert.equal(tick1.meta.sessions[0].updatedAt, tick0.meta.sessions[0].updatedAt);
 });
 
 test('actions 切片的所有回调引用在多次刷帧间绝对稳定', () => {
@@ -353,6 +369,89 @@ test('actions 切片的所有回调引用在多次刷帧间绝对稳定', () => 
       );
     }
   }
+});
+
+test('元信息切片：连续多帧正文刷帧下整块引用与逐条 meta 都稳定', () => {
+  const state0 = makeState();
+  const actions = makeActions(state0);
+  const derive = createActivesDeriver();
+  const tick0 = renderTick(state0, null, actions, null, null, derive);
+
+  let state = state0;
+  let prev = tick0;
+  for (let i = 0; i < 8; i += 1) {
+    state = updateMessageContentInState(state, 's1', 'm2', `第 ${i} 帧`);
+    const tick = renderTick(state, null, actions, null, prev, derive);
+    assert.ok(Object.is(tick.meta, tick0.meta), `第 ${i} 帧不应重建 SessionMetaContext`);
+    assert.ok(Object.is(tick.meta.sessions[0], tick0.meta.sessions[0]));
+    assert.ok(!Object.is(tick.sessions, prev.sessions));
+    prev = tick;
+  }
+});
+
+test('元信息切片：仅 updatedAt 顶新但 messages 未变时照常失效', () => {
+  const state0 = makeState();
+  const actions = makeActions(state0);
+  const derive = createActivesDeriver();
+  const tick0 = renderTick(state0, null, actions, null, null, derive);
+
+  // 改名之外的元信息维护（例如世界状态更新）也会顶新 updatedAt，但不动 messages 引用
+  const bumped: PersistedState = {
+    ...state0,
+    sessions: [{ ...state0.sessions[0], updatedAt: 999 }],
+  };
+  const tick1 = renderTick(bumped, null, actions, null, tick0, derive);
+  assert.ok(!Object.is(tick0.meta, tick1.meta), 'updatedAt 变化应更新 SessionMetaContext');
+  assert.equal(tick1.meta.sessions[0].updatedAt, 999);
+  assert.equal(tick1.meta.sessions[0].messageCount, 2);
+});
+
+test('元信息切片：标题 / 待撤销快照 / 当前存档变化会刷新', () => {
+  const state0 = makeState();
+  const actions = makeActions(state0);
+  const derive = createActivesDeriver();
+  const tick0 = renderTick(state0, null, actions, null, null, derive);
+
+  // 标题变化（messages 引用不变，但非 updatedAt 字段变了）
+  const retitled: PersistedState = {
+    ...state0,
+    sessions: [{ ...state0.sessions[0], title: '再遇' }],
+  };
+  const tickTitle = renderTick(retitled, null, actions, null, tick0, derive);
+  assert.ok(!Object.is(tick0.meta, tickTitle.meta));
+  assert.equal(tickTitle.meta.sessions[0].title, '再遇');
+
+  // 待撤销快照变化
+  const pending: PendingDelete = {
+    kind: 'message',
+    sessionId: 's1',
+    index: 0,
+    message: state0.sessions[0].messages[0],
+    label: '删除',
+  };
+  const tickPending = renderTick(state0, pending, actions, null, tick0, derive);
+  assert.ok(!Object.is(tick0.meta, tickPending.meta), 'pendingDelete 变化应更新 SessionMetaContext');
+  assert.equal(tickPending.meta.pendingDelete, pending);
+
+  // 切换当前存档 / 新增存档
+  const second: ChatSession = {
+    ...state0.sessions[0],
+    id: 's2',
+    title: '分支',
+    createdAt: 3,
+    updatedAt: 3,
+    messages: [],
+  };
+  const switched: PersistedState = {
+    ...state0,
+    sessions: [state0.sessions[0], second],
+    activeSessionId: 's2',
+  };
+  const tickSwitched = renderTick(switched, null, actions, null, tick0, derive);
+  assert.ok(!Object.is(tick0.meta, tickSwitched.meta));
+  assert.equal(tickSwitched.meta.activeSessionId, 's2');
+  assert.equal(tickSwitched.meta.sessions.length, 2);
+  assert.equal(tickSwitched.meta.sessions[1].messageCount, 0);
 });
 
 test('修改配置 / 实体只让对应切片失效，其余切片保持稳定', () => {
@@ -532,4 +631,13 @@ test('细分 Hook 切片字段齐全：config / entities / sessions 覆盖约定
     'pendingDelete',
     'sessions',
   ]);
+
+  assert.deepEqual(Object.keys(tick.meta).sort(), [
+    'activeSessionId',
+    'pendingDelete',
+    'sessions',
+  ]);
+  assert.equal(tick.meta.sessions[0].id, 's1');
+  assert.equal(tick.meta.sessions[0].messageCount, 2);
+  assert.equal('messages' in tick.meta.sessions[0], false, 'meta 不应携带消息正文');
 });

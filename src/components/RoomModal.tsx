@@ -10,7 +10,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { LogOut, Users } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import type { Character, ChatSession } from '../types/index.ts';
 import { copyText } from '../utils/clipboard.ts';
 import {
@@ -57,7 +57,16 @@ export const RoomModal: React.FC<RoomModalProps> = ({
   initialInvite,
   onConsumeInitialInvite,
 }) => {
-  const { characters, activeSession, sessions, switchSession, apiConfig, updateApiConfig } = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessionsSlice = useAppSessions();
+  const storeActions = useAppActions();
+  const characters = entities.characters;
+  const activeSession = sessionsSlice.activeSession;
+  const sessions = sessionsSlice.sessions;
+  const switchSession = storeActions.switchSession;
+  const apiConfig = config.apiConfig;
+  const updateApiConfig = storeActions.updateApiConfig;
   const { state, relayUrl, usingDefaultRelay, actions } = useRoomChannel();
   const [nickname, setNickname] = useState('');
   const [joinCode, setJoinCode] = useState(() => initialInvite?.code ?? '');

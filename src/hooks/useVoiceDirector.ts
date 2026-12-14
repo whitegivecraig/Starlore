@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities } from '../store/useAppStore.ts';
 import {
   canUseDirectorModel,
   characterSignature,
@@ -16,7 +16,10 @@ import type { SpeechProfile } from './useSpeech.ts';
  * - 推断失败不报错，退回关键词规则，绝不挡住朗读。
  */
 export function useVoiceDirector() {
-  const { apiConfig, mediaConfig, characters, setCharacterVoiceProfile } = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const actions = useAppActions();
+  const setCharacterVoiceProfile = actions.setCharacterVoiceProfile;
   const [preparingId, setPreparingId] = useState<string | null>(null);
   const inflight = useRef(new Map<string, Promise<VoiceProfile>>());
 
@@ -35,9 +38,9 @@ export function useVoiceDirector() {
   const resolve = useCallback(
     async (target: Character): Promise<SpeechProfile | null> => {
       // 用最新的角色卡，避免编辑中的旧副本被当成依据
-      const character = characters.find((c) => c.id === target.id) ?? target;
+      const character = entities.characters.find((c) => c.id === target.id) ?? target;
 
-      if (!mediaConfig.voice.autoFromCard) {
+      if (!config.mediaConfig.voice.autoFromCard) {
         return character.voice?.trim() ? { voice: character.voice.trim() } : null;
       }
 
@@ -46,14 +49,14 @@ export function useVoiceDirector() {
       // 这条兜底画像该被模型判断覆盖掉，而不是永远占着缓存。
       const cached = character.voiceProfile;
       const cacheUsable =
-        cached?.key === signature && (cached.source === 'llm' || !canUseDirectorModel(apiConfig));
+        cached?.key === signature && (cached.source === 'llm' || !canUseDirectorModel(config.apiConfig));
       if (cacheUsable && cached) {
         return compose(character, cached);
       }
 
       let task = inflight.current.get(character.id);
       if (!task) {
-        task = inferVoiceProfile(character, apiConfig);
+        task = inferVoiceProfile(character, config.apiConfig);
         inflight.current.set(character.id, task);
         void task.finally(() => inflight.current.delete(character.id));
       }
@@ -68,7 +71,7 @@ export function useVoiceDirector() {
         setPreparingId(null);
       }
     },
-    [characters, apiConfig, mediaConfig.voice.autoFromCard, compose, setCharacterVoiceProfile]
+    [entities.characters, config.apiConfig, config.mediaConfig.voice.autoFromCard, compose, setCharacterVoiceProfile]
   );
 
   /** 只读：给设置界面展示「现在推断成什么样」，不会触发新的推断 */
@@ -77,10 +80,10 @@ export function useVoiceDirector() {
       const profile = character.voiceProfile;
       if (!profile || profile.key !== characterSignature(character)) return null;
       // 规则兜底的画像在有模型时属于「待升级」，不当成最终结论展示
-      if (profile.source === 'rule' && canUseDirectorModel(apiConfig)) return null;
+      if (profile.source === 'rule' && canUseDirectorModel(config.apiConfig)) return null;
       return profile;
     },
-    [apiConfig]
+    [config.apiConfig]
   );
 
   return { resolve, peek, preparingId };

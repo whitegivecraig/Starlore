@@ -19,7 +19,7 @@ import {
   useAutoSyncRuntime,
 } from '../hooks/useAutoSync.ts';
 import { buildPairShareUrl, isTauriOrigin } from '../utils/syncUrl.ts';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig } from '../store/useAppStore.ts';
 import {
   encodeOfflineSyncCode,
   isSyncDeltaPayload,
@@ -65,14 +65,14 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   onConsumeInitialPair,
   onClose,
 }) => {
-  const {
-    apiConfig,
-    updateApiConfig,
-    exportSyncBundle,
-    prepareSyncPayload,
-    applySyncBundle,
-    applySyncDeltaToStore,
-  } = useAppStore();
+  const config = useAppConfig();
+  const actions = useAppActions();
+  const apiConfig = config.apiConfig;
+  const updateApiConfig = actions.updateApiConfig;
+  const exportSyncBundle = actions.exportSyncBundle;
+  const prepareSyncPayload = actions.prepareSyncPayload;
+  const applySyncBundle = actions.applySyncBundle;
+  const applySyncDeltaToStore = actions.applySyncDeltaToStore;
 
   const [mode, setMode] = useState<SyncModalMode>(initialMode);
   const [relayUrl, setRelayUrl] = useState(

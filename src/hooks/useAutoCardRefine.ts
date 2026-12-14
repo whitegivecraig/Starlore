@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import type { CardRefineMeta, Character } from '../types/index.ts';
 import {
   cardBaseline,
@@ -44,37 +44,58 @@ export function useAutoCardRefine({
   demoMode,
   input,
 }: AutoCardRefineOptions) {
-  const store = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessions = useAppSessions();
+  const actions = useAppActions();
   /** 提示带上存档 id：换存档后自动「看不见」，不需要在 effect 里同步 setState */
   const [noticeState, setNoticeState] = useState<{ sessionId: string; text: string } | null>(null);
   const [refiningId, setRefiningId] = useState<string | null>(null);
-  const cardNotice = noticeState?.sessionId === store.activeSession.id ? noticeState.text : null;
+  const cardNotice = noticeState?.sessionId === sessions.activeSession.id ? noticeState.text : null;
 
   const autoEnabled =
-    store.apiConfig.autoRefineCards === true &&
+    config.apiConfig.autoRefineCards === true &&
     !demoMode &&
-    (!!store.apiConfig.model.trim() || !!store.apiConfig.apiKey.trim());
-  const idleMs = Math.max(1, store.apiConfig.autoRefineIdleMinutes ?? 2) * 60_000;
-  const storyThreshold = Math.max(4, store.apiConfig.autoRefineMessageThreshold ?? 16);
+    (!!config.apiConfig.model.trim() || !!config.apiConfig.apiKey.trim());
+  const idleMs = Math.max(1, config.apiConfig.autoRefineIdleMinutes ?? 2) * 60_000;
+  const storyThreshold = Math.max(4, config.apiConfig.autoRefineMessageThreshold ?? 16);
 
   /** 始终指向最新一次渲染的状态：定时器不因消息流/打字反复重建 */
   const latest = useRef({
-    ...store,
+    apiConfig: config.apiConfig,
+    characters: entities.characters,
+    personas: entities.personas,
+    activePersona: entities.activePersona,
+    activeSession: sessions.activeSession,
+    upsertCharacter: actions.upsertCharacter,
+    upsertPersona: actions.upsertPersona,
     isStreaming,
     paused,
     demoMode,
     input,
   });
   useEffect(() => {
-    latest.current = { ...store, isStreaming, paused, demoMode, input };
+    latest.current = {
+      apiConfig: config.apiConfig,
+      characters: entities.characters,
+      personas: entities.personas,
+      activePersona: entities.activePersona,
+      activeSession: sessions.activeSession,
+      upsertCharacter: actions.upsertCharacter,
+      upsertPersona: actions.upsertPersona,
+      isStreaming,
+      paused,
+      demoMode,
+      input,
+    };
   });
 
   const activityAt = useRef(0);
   useEffect(() => {
     activityAt.current = Date.now();
   }, [
-    store.activeSession.id,
-    store.activeSession.messages.length,
+    sessions.activeSession.id,
+    sessions.activeSession.messages.length,
     isStreaming,
     paused,
     input,
@@ -94,7 +115,7 @@ export function useAutoCardRefine({
     // 换存档时放弃在途优化，绝不把 A 存档的剧情写进 B 存档的角色卡
     controllerRef.current?.abort();
     failures.current.clear();
-  }, [store.activeSession.id]);
+  }, [sessions.activeSession.id]);
 
   useEffect(() => {
     if (!noticeState) return;

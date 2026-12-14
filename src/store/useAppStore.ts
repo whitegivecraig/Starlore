@@ -73,32 +73,12 @@ export interface AppStoreContextValue extends PersistedState {
   undoDelete: () => void;
   dismissUndo: () => void;
 
-  createSession: (params: {
-    characterId: string;
-    personaId?: string;
-    worldbookId?: string;
-    title?: string;
-  }) => ChatSession;
+  createSession: (params: { characterId: string; personaId?: string; worldbookId?: string; title?: string }) => ChatSession;
   branchSessionFromMessage: (sessionId: string, messageId: string) => ChatSession | null;
   switchSession: (sessionId: string) => void;
   updateSessionMeta: (
     sessionId: string,
-    patch: Partial<
-      Pick<
-        ChatSession,
-        | 'title'
-        | 'personaId'
-        | 'worldbookId'
-        | 'sceneMode'
-        | 'stageMode'
-        | 'plot'
-        | 'trackAffection'
-        | 'castIds'
-        | 'relayMode'
-        | 'timelineOrder'
-        | 'timelineEra'
-      >
-    >
+    patch: Partial<Pick<ChatSession, 'title' | 'personaId' | 'worldbookId' | 'sceneMode' | 'stageMode' | 'plot' | 'trackAffection' | 'castIds' | 'relayMode' | 'timelineOrder' | 'timelineEra'>>
   ) => void;
   /** 勾选模型标记达成的阶段目标，返回本次新达成的目标文案 */
   markPlotGoalsDone: (sessionId: string, indices: number[]) => string[];
@@ -130,23 +110,11 @@ export interface AppStoreContextValue extends PersistedState {
   /** 安全更新当前存档的轻量变量表（供 MVU / 沙盒状态栏卡片同步） */
   updateSessionVariables: (sessionId: string, patch: Record<string, string | number>) => void;
   /** 更新当前存档的结构化世界状态（默认补丁合并；replace=true 时整体替换；replacePresent 允许在场角色离场） */
-  updateWorldState: (
-    sessionId: string,
-    patch: Partial<WorldLedger>,
-    opts?: { replace?: boolean; replacePresent?: boolean }
-  ) => void;
+  updateWorldState: (sessionId: string, patch: Partial<WorldLedger>, opts?: { replace?: boolean; replacePresent?: boolean }) => void;
   /** 设置单条消息的知情角色：undefined / 空数组 = 全场公开 */
-  setMessageVisibility: (
-    sessionId: string,
-    messageId: string,
-    visibleToCharacterIds?: string[]
-  ) => void;
+  setMessageVisibility: (sessionId: string, messageId: string, visibleToCharacterIds?: string[]) => void;
 
-  /**
-   * 保存角色卡。
-   * - markManualEdit：用户手动编辑/手动优化，重置新剧情水位线；
-   * - refineMeta：自动优化成功后由调用方写入本次水位线。
-   */
+  /** 保存角色卡：markManualEdit 重置新剧情水位线；refineMeta 由调用方写入本次水位线 */
   upsertCharacter: (
     char: Character,
     opts?: { markManualEdit?: boolean; refineMeta?: CardRefineMeta }
@@ -175,18 +143,9 @@ export interface AppStoreContextValue extends PersistedState {
   ) => ChatSession;
   /** 一步整包导入整个存档（世界书 + 角色 + 面具 + 剧情） */
   importSessionBundle: (params: {
-    parsed: ParsedImport;
-    storyIndex?: number;
-    titleOverride?: string;
-    fallbackCharacterId?: string;
-    fallbackPersonaId?: string;
-    fallbackWorldbookId?: string;
-  }) => {
-    session: ChatSession;
-    worldbooksAdded: number;
-    charactersAdded: number;
-    personasAdded: number;
-  };
+    parsed: ParsedImport; storyIndex?: number; titleOverride?: string;
+    fallbackCharacterId?: string; fallbackPersonaId?: string; fallbackWorldbookId?: string;
+  }) => { session: ChatSession; worldbooksAdded: number; charactersAdded: number; personasAdded: number };
   upsertWorldbook: (wb: Worldbook) => void;
   deleteWorldbook: (wbId: string) => void;
   /** 把剧情里标注的新地点登记成世界书条目，返回真正新增的地点 */
@@ -244,19 +203,10 @@ export function useAppStore(): AppStoreContextValue {
 }
 
 /* ------------------------------------------------------------------ *
- * 细粒度订阅切片
- *
- * 背景：`updateMessageContent` 每 48ms 替换一次 `state`，如果所有状态都挂在
- * 同一个 Context 上，18 处 `useAppStore()` 订阅方会一起重渲染。这里把状态拆成
- * 「配置 / 动作 / 实体 / 存档」四个切片，各自独立 Provider：
- * - 流式吐字只改 `sessions` 与 `activeSession.messages`，Config / Actions 的
- *   value 引用绝不变化；Entities 在未改角色/世界书/面具/摘要且当前存档的
- *   characterId / personaId / worldbookId / castIds 未变时也不变化。
- * - `useAppStore()` 完整行为保持不变，未迁移的组件与测试不受影响。
- *
- * 每个切片都由纯函数 `build*Slice` 组装：候选对象逐字段 `Object.is` 比较，
- * 未变则原样返回上一版引用（不依赖调用方的 useMemo 依赖数组），因此可以
- * 在 node --test 里直接验证引用稳定性（见 tests/storeContextSplit.test.ts）。
+ * 细粒度订阅切片：状态拆成 Config / Actions / Entities / Sessions / SessionMeta
+ * 五个独立 Provider，各自由纯函数 build*Slice 逐字段 Object.is 组装，未变则复用
+ * 上一版引用（可在 node --test 直接验证，见 tests/storeContextSplit.test.ts）。
+ * useAppStore() 字段集合与拆分前完全一致，100% 向后兼容。
  * ------------------------------------------------------------------ */
 
 /** 低频配置切片：接口 / 媒体 / 余额 / 文本规则 / 操作条偏好 / 扩展 / 存储错误 */
@@ -301,14 +251,19 @@ export interface AppSessionsSlice {
   pendingDelete: PendingDelete | null;
 }
 
-export const AppConfigContext: Context<AppConfigSlice | null> =
-  createContext<AppConfigSlice | null>(null);
-export const AppActionsContext: Context<AppActionsSlice | null> =
-  createContext<AppActionsSlice | null>(null);
-export const AppEntitiesContext: Context<AppEntitiesSlice | null> =
-  createContext<AppEntitiesSlice | null>(null);
-export const AppSessionsContext: Context<AppSessionsSlice | null> =
-  createContext<AppSessionsSlice | null>(null);
+/** 会话元信息切片：剥掉 messages 正文，只留列表渲染用的轻字段（含 messageCount） */
+export type SessionMeta = Omit<ChatSession, 'messages'> & { messageCount: number };
+export interface AppSessionMetaSlice {
+  sessions: SessionMeta[];
+  activeSessionId: string;
+  pendingDelete: PendingDelete | null;
+}
+
+export const AppConfigContext: Context<AppConfigSlice | null> = createContext<AppConfigSlice | null>(null);
+export const AppActionsContext: Context<AppActionsSlice | null> = createContext<AppActionsSlice | null>(null);
+export const AppEntitiesContext: Context<AppEntitiesSlice | null> = createContext<AppEntitiesSlice | null>(null);
+export const AppSessionsContext: Context<AppSessionsSlice | null> = createContext<AppSessionsSlice | null>(null);
+export const AppSessionMetaContext: Context<AppSessionMetaSlice | null> = createContext<AppSessionMetaSlice | null>(null);
 
 function useRequiredContext<T>(ctx: Context<T | null>, hookName: string): T {
   const value = useContext(ctx);
@@ -338,19 +293,20 @@ export function useAppSessions(): AppSessionsSlice {
   return useRequiredContext(AppSessionsContext, 'useAppSessions');
 }
 
+/** 只读会话元信息（标题 / 角色 / 时间戳 / 消息条数）：正文刷帧不改引用 */
+export function useAppSessionMeta(): AppSessionMetaSlice {
+  return useRequiredContext(AppSessionMetaContext, 'useAppSessionMeta');
+}
+
 /* ------------------------- 切片构建（纯函数） ------------------------- */
 
 /** 同键对象逐字段 Object.is 比较，避免每次 render 产生新引用 */
 function sameShape(a: object, b: object): boolean {
   const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const key of aKeys) {
-    if (!Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) {
-      return false;
-    }
-  }
-  return true;
+  if (aKeys.length !== Object.keys(b).length) return false;
+  return aKeys.every((key) =>
+    Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])
+  );
 }
 
 /** 配置切片：依赖全部为低频字段，sessions / messages 变化时必须复用旧引用 */
@@ -433,6 +389,67 @@ export function buildSessionsSlice(
   return prev && sameShape(prev, next) ? prev : next;
 }
 
+/** 单条会话的元信息快照：剥掉 messages 正文，补 messageCount */
+function sessionMetaOf(session: ChatSession): SessionMeta {
+  const { messages, ...meta } = session;
+  return { ...meta, messageCount: messages.length };
+}
+
+/**
+ * 除 updatedAt 外全部字段 Object.is 相等即视为同一份元信息。
+ * 正文刷帧会顶新 updatedAt 并换掉 messages 引用；此时（streamTouched）复用旧
+ * meta，侧栏 / 后台 Hook 才不会每 48ms 重渲染。其他原因顶新 updatedAt（改名、
+ * 改世界状态等）都会照常失效。
+ */
+function sameSessionMeta(a: SessionMeta, b: SessionMeta, streamTouched: boolean): boolean {
+  const aKeys = Object.keys(a);
+  if (aKeys.length !== Object.keys(b).length) return false;
+  let updatedAtOnly = false;
+  for (const key of aKeys) {
+    const av = (a as Record<string, unknown>)[key];
+    const bv = (b as Record<string, unknown>)[key];
+    if (Object.is(av, bv)) continue;
+    if (key === 'updatedAt') {
+      updatedAtOnly = true;
+      continue;
+    }
+    return false;
+  }
+  return !updatedAtOnly || streamTouched;
+}
+
+export interface AppSessionMetaInput {
+  state: PersistedState;
+  pendingDelete: PendingDelete | null;
+  /** 上一帧原始 sessions：用于识别「只是正文刷帧顶新了 updatedAt」 */
+  prevSessions?: ChatSession[] | null;
+}
+
+export function buildSessionMetaSlice(
+  prev: AppSessionMetaSlice | null,
+  input: AppSessionMetaInput
+): AppSessionMetaSlice {
+  const { state, pendingDelete, prevSessions = null } = input;
+  const prevMetaById = prev ? new Map(prev.sessions.map((m) => [m.id, m])) : null;
+  const prevRawById = prevSessions ? new Map(prevSessions.map((s) => [s.id, s])) : null;
+  const sessions = state.sessions.map((session, index) => {
+    const next = sessionMetaOf(session);
+    const oldMeta = prevMetaById?.get(session.id);
+    if (!prev || !oldMeta || prev.sessions[index]?.id !== session.id) return next;
+    const oldRaw = prevRawById?.get(session.id);
+    return sameSessionMeta(oldMeta, next, !!oldRaw && oldRaw.messages !== session.messages)
+      ? oldMeta
+      : next;
+  });
+  const reused =
+    prev &&
+    prev.activeSessionId === state.activeSessionId &&
+    prev.pendingDelete === pendingDelete &&
+    prev.sessions.length === sessions.length &&
+    sessions.every((meta, i) => meta === prev!.sessions[i]);
+  return reused ? prev : { sessions, activeSessionId: state.activeSessionId, pendingDelete };
+}
+
 export interface AppStoreValueParts {
   state: PersistedState;
   activeSession: ChatSession;
@@ -445,31 +462,17 @@ export interface AppStoreValueParts {
   storageError: string | null;
 }
 
-/**
- * 组装完整的 `AppStoreContextValue`：与拆分前 `contextValue` 的字段集合完全一致，
- * 供 `AppStoreProvider` 与单测复用，保证 `useAppStore()` 100% 向后兼容。
- */
+/** 组装完整 Context：字段集合与拆分前一致，保证 useAppStore() 100% 向后兼容 */
 export function assembleAppStoreValue(parts: AppStoreValueParts): AppStoreContextValue {
-  const {
-    state,
-    activeSession,
-    activeCharacter,
-    activePersona,
-    activeWorldbook,
-    activeSessionCast,
-    pendingDelete,
-    actions,
-    storageError,
-  } = parts;
   return {
-    ...state,
-    activeSession,
-    activeCharacter,
-    activePersona,
-    activeWorldbook,
-    activeSessionCast,
-    pendingDelete,
-    ...actions,
-    storageError,
+    ...parts.state,
+    activeSession: parts.activeSession,
+    activeCharacter: parts.activeCharacter,
+    activePersona: parts.activePersona,
+    activeWorldbook: parts.activeWorldbook,
+    activeSessionCast: parts.activeSessionCast,
+    pendingDelete: parts.pendingDelete,
+    ...parts.actions,
+    storageError: parts.storageError,
   };
 }

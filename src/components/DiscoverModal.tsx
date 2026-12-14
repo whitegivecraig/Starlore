@@ -8,7 +8,7 @@ import {
   ShieldCheck,
   Zap,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import type { TrpgRulePreset } from '../types/index.ts';
 import {
   annotatePackIndex,
@@ -53,20 +53,22 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
   onClose,
   onImportedAndChat,
 }) => {
-  const {
-    characters,
-    textRules,
-    apiConfig,
-    activeSession,
-    activeSessionId,
-    importCharacters,
-    importWorldbooks,
-    setTextRules,
-    upsertExtension,
-    updateApiConfig,
-    updateSessionMeta,
-    createSession,
-  } = useAppStore();
+  const config = useAppConfig();
+  const entities = useAppEntities();
+  const sessionsSlice = useAppSessions();
+  const actions = useAppActions();
+  const characters = entities.characters;
+  const textRules = config.textRules;
+  const apiConfig = config.apiConfig;
+  const activeSession = sessionsSlice.activeSession;
+  const activeSessionId = sessionsSlice.activeSessionId;
+  const importCharacters = actions.importCharacters;
+  const importWorldbooks = actions.importWorldbooks;
+  const setTextRules = actions.setTextRules;
+  const upsertExtension = actions.upsertExtension;
+  const updateApiConfig = actions.updateApiConfig;
+  const updateSessionMeta = actions.updateSessionMeta;
+  const createSession = actions.createSession;
   const [tab, setTab] = useState<'feed' | 'workshop'>('feed');
   const [feedUrl, setFeedUrl] = useState('');
   const [feedRawJson, setFeedRawJson] = useState('');

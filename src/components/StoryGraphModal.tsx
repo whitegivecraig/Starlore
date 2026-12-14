@@ -9,7 +9,7 @@ import {
   MapPin,
   Network,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import { downloadTextFile, safeFileName } from '../utils/exportMarkdown.ts';
 import { latestSummaryOf } from '../utils/sessionMemory.ts';
 import { buildAffectionHistory, summarizeAffectionHistory } from '../utils/affectionHistory.ts';
@@ -547,14 +547,15 @@ export const StoryGraphModal: React.FC<StoryGraphModalProps> = ({
   onClose,
   onJumpToMessage,
 }) => {
-  const {
-    sessions,
-    activeSession,
-    characters,
-    personas,
-    summaries,
-    switchSession,
-  } = useAppStore();
+  const entities = useAppEntities();
+  const sessionsSlice = useAppSessions();
+  const actions = useAppActions();
+  const sessions = sessionsSlice.sessions;
+  const activeSession = sessionsSlice.activeSession;
+  const characters = entities.characters;
+  const personas = entities.personas;
+  const summaries = entities.summaries;
+  const switchSession = actions.switchSession;
 
   const [tab, setTab] = useState<GraphTab>('tree');
   const [compareAId, setCompareAId] = useState<string>(() => activeSession.id);
