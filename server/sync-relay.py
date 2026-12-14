@@ -189,6 +189,20 @@ class SyncHandler(BaseHTTPRequestHandler):
         self.send_header('Content-Length', '0')
         self.end_headers()
 
+    def drain_body(self):
+        """校验失败要提前返回时先吞掉未读请求体，否则 HTTP/1.1 keep-alive
+        连接上的剩余字节会让下一个请求解析错位（浏览器复用连接时必然踩到）。"""
+        try:
+            length = int(self.headers.get('Content-Length') or 0)
+        except ValueError:
+            self.close_connection = True
+            return
+        if length > 0:
+            try:
+                self.rfile.read(length)
+            except (OSError, ValueError):
+                self.close_connection = True
+
     def handle_llm_proxy(self, method):
         if not PROXY_AUTH_TOKEN:
             self.send_json({'error': 'Proxy disabled: configure PROXY_AUTH_TOKEN'}, 503)
@@ -334,6 +348,7 @@ class SyncHandler(BaseHTTPRequestHandler):
 
         sync_id = urllib.parse.unquote(path[len('/sync/'):]).strip()
         if not ROOM_KEY_RE.match(sync_id):
+            self.drain_body()
             self.send_json({'error': 'Invalid room key'}, 400)
             return
 
@@ -391,6 +406,7 @@ class SyncHandler(BaseHTTPRequestHandler):
             self.handle_llm_proxy('POST')
             return
         if path != '/sync':
+            self.drain_body()
             self.send_json({'error': 'Not found'}, 404)
             return
 

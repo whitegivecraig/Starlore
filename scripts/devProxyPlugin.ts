@@ -272,9 +272,11 @@ function getLanIpv4Hosts(): string[] {
  * 本地 dev / preview 零配置局域网同步中转（仅存密文，默认保留 24 小时）：
  * 手机与电脑在同一局域网下，无需部署 Cloudflare Worker 或 Python 中转即可直接同步。
  */
-function createLanSyncMiddleware(): Connect.NextHandleFunction {
+export function createLanSyncMiddleware(): Connect.NextHandleFunction {
   const store = new Map<string, { payload: string; expiresAt: number }>()
   const TTL_MS = 24 * 3600 * 1000
+  // 与 Worker / Python 中转保持一致的单包上限（按字符计）
+  const MAX_PAYLOAD_CHARS = 12 * 1024 * 1024
   const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
   const genId = () => {
@@ -311,6 +313,9 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
       const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { payload?: unknown }
       if (!body || typeof body.payload !== 'string' || !body.payload) {
         return { ok: false, status: 400, message: 'Missing payload' }
+      }
+      if (body.payload.length > MAX_PAYLOAD_CHARS) {
+        return { ok: false, status: 413, message: 'Payload too large' }
       }
       return { ok: true, payload: body.payload }
     } catch {
@@ -372,7 +377,7 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
       while (store.has(id)) id = genId()
       const expiresAt = Date.now() + TTL_MS
       store.set(id, { payload: body.payload, expiresAt })
-      res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+      res.writeHead(201, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ id, expiresAt }))
       return
     }
@@ -411,6 +416,13 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
       return
     }
 
+    // PUT 只接受房间通道键；非法键必须 400，不能落到兜底 404
+    if (req.method === 'PUT' && subPath.startsWith('/sync/')) {
+      res.writeHead(400, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Invalid room key')
+      return
+    }
+
     const roomKeyGet = /^\/sync\/(R[A-Za-z0-9_#./@-]{1,80})$/.exec(subPath)
     if (req.method === 'GET' && roomKeyGet) {
       const item = store.get(roomKeyGet[1])
@@ -434,6 +446,14 @@ function createLanSyncMiddleware(): Connect.NextHandleFunction {
       }
       res.writeHead(200, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
       res.end(JSON.stringify({ payload: item.payload }))
+      return
+    }
+
+    // GET /sync/<键> 中既不是房间键、也不是合法同步码形状的，一律 400；
+    // 形状合法但未命中的才走上面的 404 分支。
+    if (req.method === 'GET' && subPath.startsWith('/sync/')) {
+      res.writeHead(400, { ...corsHeaders, 'Content-Type': 'text/plain; charset=utf-8' })
+      res.end('Invalid id')
       return
     }
 
