@@ -13,8 +13,9 @@ import type { ApiConfig, LlmProtocol } from '../../types/index.ts';
 import {
   DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
   DEFAULT_IDLE_TIMEOUT_SEC,
-  fetchAvailableModels,
+  fetchAvailableModelsDetailed,
   isLocalBaseUrl,
+  resolveProxiedRequest,
 } from '../../utils/llmClient.ts';
 import { resolveProtocol } from '../../utils/llmProtocols.ts';
 import {
@@ -23,6 +24,7 @@ import {
   formatBalanceTime,
   normalizeBalanceError,
 } from '../../utils/balanceClient.ts';
+import { isTauriOrigin } from '../../utils/syncUrl.ts';
 import {
   Alert,
   Button,
@@ -39,33 +41,19 @@ import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
 import { ApiProfileBar } from './ApiProfileBar.tsx';
 import { PricingPanel } from './PricingPanel.tsx';
+import { buildModelFetchSuccess, formatModelFetchError, shouldShowDevLocalProxy } from './modelFetchError.ts';
 import {
   describeSamplingFields,
   resolveAntiRepeatLevel,
 } from '../../utils/samplingProfile.ts';
 
-const API_PRESETS: Array<{
-  label: string;
-  protocol: LlmProtocol;
-  baseUrl: string;
-  model: string;
-}> = [
+const API_PRESETS: Array<{ label: string; protocol: LlmProtocol; baseUrl: string; model: string }> = [
   { label: 'LM Studio', protocol: 'openai', baseUrl: 'http://127.0.0.1:1234/v1', model: '' },
   { label: 'Ollama', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
   { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
   { label: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
-  {
-    label: 'Claude 原生',
-    protocol: 'anthropic',
-    baseUrl: 'https://api.anthropic.com/v1',
-    model: 'claude-sonnet-4-20250514',
-  },
-  {
-    label: 'Gemini 原生',
-    protocol: 'gemini',
-    baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
-    model: 'gemini-2.5-flash',
-  },
+  { label: 'Claude 原生', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514' },
+  { label: 'Gemini 原生', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
 ];
 
 export const ApiPanel: React.FC = () => {
@@ -90,6 +78,12 @@ export const ApiPanel: React.FC = () => {
     message: string;
     hint?: string;
   } | null>(null);
+  const [modelErrState, setModelErrState] = useState<{
+    baseUrl: string;
+    title: string;
+    hint: string;
+    suggestV1Url?: string;
+  } | null>(null);
   const [checking, setChecking] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
   const [wizardOpen, setWizardOpen] = useState(
@@ -105,6 +99,13 @@ export const ApiPanel: React.FC = () => {
   const balance =
     storedBalance && storedBalance.baseUrl === apiConfig.baseUrl ? storedBalance : null;
   const balanceErr = errState && errState.baseUrl === apiConfig.baseUrl ? errState : null;
+  // 拉取模型的报错同样按接口归属，切换配置档后旧接口的提示不会串过来
+  const modelErr = modelErrState && modelErrState.baseUrl === apiConfig.baseUrl ? modelErrState : null;
+  const isTauriRuntime = typeof window !== 'undefined' && isTauriOrigin(window.location.origin);
+  const devProxyVisible = shouldShowDevLocalProxy({
+    isDev: import.meta.env.DEV,
+    origin: typeof window !== 'undefined' ? window.location.origin : undefined,
+  });
 
   const handleCheckBalance = async () => {
     const baseUrl = apiConfig.baseUrl;
@@ -121,34 +122,38 @@ export const ApiPanel: React.FC = () => {
     }
   };
 
-  const handleFetchModels = async () => {
-    const baseUrl = apiConfig.baseUrl;
+  const handleFetchModels = async (overrideBaseUrl?: string) => {
+    const baseUrl = overrideBaseUrl?.trim() || apiConfig.baseUrl;
     setLoadingModels(true);
     setStatusState(null);
+    setModelErrState(null);
     try {
-      const list = await fetchAvailableModels(
-        baseUrl,
-        apiConfig.apiKey,
-        apiConfig.proxyUrl,
-        apiConfig.proxyToken
-      );
-      setModelState({ baseUrl, list });
-      if (!apiConfig.model.trim() && list.length > 0) {
-        const picked = list.find((id) => /qwen/i.test(id)) ?? list[0];
-        updateApiConfig({ model: picked });
-        setStatusState({ baseUrl, text: `已连接，自动选用「${picked}」` });
-        return;
-      }
-      setStatusState({
-        baseUrl,
-        text:
-          list.length > 0 ? `成功获取 ${list.length} 个可用模型` : '接口连接成功，但未返回模型列表',
+      const detail = await fetchAvailableModelsDetailed(baseUrl, apiConfig.apiKey, {
+        protocol: apiConfig.protocol,
+        resolveRequest: (b, p, h) => resolveProxiedRequest(b, p, h, apiConfig.proxyUrl, apiConfig.proxyToken),
       });
+      const out = buildModelFetchSuccess({ ...detail, baseUrl, currentModel: apiConfig.model });
+      setModelState({ baseUrl: out.effectiveBaseUrl, list: detail.models });
+      if (Object.keys(out.patch).length > 0) updateApiConfig(out.patch);
+      setStatusState({ baseUrl: out.effectiveBaseUrl, text: out.statusText });
     } catch (err) {
-      setStatusState({ baseUrl, text: err instanceof Error ? err.message : '拉取模型失败' });
+      const info = formatModelFetchError(err, {
+        baseUrl,
+        proxyUrl: apiConfig.proxyUrl,
+        isTauri: isTauriRuntime,
+      });
+      setModelErrState({ baseUrl, ...info });
     } finally {
       setLoadingModels(false);
     }
+  };
+
+  /** 一键改用建议的 /v1 地址：先落库再按新地址重试，绕开闭包里的旧 baseUrl */
+  const retryWithV1Url = (url?: string) => {
+    if (!url) return;
+    updateApiConfig({ baseUrl: url });
+    setModelErrState(null);
+    void handleFetchModels(url);
   };
 
   return (
@@ -240,7 +245,11 @@ export const ApiPanel: React.FC = () => {
                 本地服务要允许跨域：LM Studio → Developer 页勾选 <b>Enable CORS</b>；Ollama 需设{' '}
                 <code>OLLAMA_ORIGINS=*</code> 后重启。模型名留空会自动识别。
               </span>
-            ) : undefined
+            ) : (
+              <span>
+                支持填中转站地址（如 https://xxx/v1）；误填完整 /chat/completions 也会自动识别。
+              </span>
+            )
           }
         >
           <Input
@@ -255,16 +264,22 @@ export const ApiPanel: React.FC = () => {
           <>
             <Field
               label="CORS 跨域代理（可选）"
-              hint="遇到「连不上接口 / 跨域拦截」时填写：本地 dev/preview 可点右侧填入 /__llm_proxy，或填你的 Worker / sync-relay/llm-proxy 地址。"
+              hint={
+                devProxyVisible
+                  ? '遇到「连不上接口 / 跨域拦截」时填写：本地 dev/preview 可点右侧填入 /__llm_proxy，或填你的 Worker / sync-relay/llm-proxy 地址。'
+                  : '遇到「连不上接口 / 跨域拦截」时填写：桌面端与公网静态站没有内置 /__llm_proxy，请填自己的 Worker 或 sync-relay/llm-proxy 地址。'
+              }
               action={
                 <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => updateApiConfig({ proxyUrl: '/__llm_proxy' })}
-                    className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
-                  >
-                    用本地代理
-                  </button>
+                  {devProxyVisible && (
+                    <button
+                      type="button"
+                      onClick={() => updateApiConfig({ proxyUrl: '/__llm_proxy' })}
+                      className="shrink-0 rounded px-1 py-1 text-[11px] text-accent hover:underline cursor-pointer"
+                    >
+                      用本地代理
+                    </button>
+                  )}
                   {apiConfig.syncRelayUrl?.trim() && (
                     <button
                       type="button"
@@ -348,6 +363,25 @@ export const ApiPanel: React.FC = () => {
         )}
 
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
+        {modelErr && (
+          <Alert
+            tone="warn"
+            title={modelErr.title}
+            action={
+              modelErr.suggestV1Url && (
+                <Button
+                  size="xs"
+                  variant="accent-soft"
+                  onClick={() => retryWithV1Url(modelErr.suggestV1Url)}
+                >
+                  改为 /v1 并重试
+                </Button>
+              )
+            }
+          >
+            {modelErr.hint}
+          </Alert>
+        )}
       </SectionCard>
       </div>
 
@@ -358,26 +392,10 @@ export const ApiPanel: React.FC = () => {
             <span className="mb-1.5 block text-[11px] text-fg-muted">采样风格一键预设</span>
             <div className="flex flex-wrap gap-1.5">
               {([
-                {
-                  label: '细腻剧情',
-                  title: '均衡温度与低重复惩罚，适合日常长篇对话',
-                  patch: { temperature: 0.75, topP: 0.9, minP: 0.05, antiRepeat: 'mild', disableThinking: true },
-                },
-                {
-                  label: '严谨跑团',
-                  title: '低随机性，适合 TRPG 规则判定与逻辑推理',
-                  patch: { temperature: 0.4, topP: 0.85, minP: 0.08, antiRepeat: 'mild', disableThinking: false },
-                },
-                {
-                  label: '脑洞发散',
-                  title: '高创意度，适合开放式奇想与戏剧冲突',
-                  patch: { temperature: 1.05, topP: 0.95, minP: 0.03, antiRepeat: 'strong', disableThinking: true },
-                },
-                {
-                  label: '极速省流',
-                  title: '关闭思考并收紧上下文与单次回复长度，降低首字延迟与费用',
-                  patch: { temperature: 0.7, maxTokens: 1024, contextWindow: 14, disableThinking: true },
-                },
+                { label: '细腻剧情', title: '均衡温度与低重复惩罚，适合日常长篇对话', patch: { temperature: 0.75, topP: 0.9, minP: 0.05, antiRepeat: 'mild', disableThinking: true } },
+                { label: '严谨跑团', title: '低随机性，适合 TRPG 规则判定与逻辑推理', patch: { temperature: 0.4, topP: 0.85, minP: 0.08, antiRepeat: 'mild', disableThinking: false } },
+                { label: '脑洞发散', title: '高创意度，适合开放式奇想与戏剧冲突', patch: { temperature: 1.05, topP: 0.95, minP: 0.03, antiRepeat: 'strong', disableThinking: true } },
+                { label: '极速省流', title: '关闭思考并收紧上下文与单次回复长度，降低首字延迟与费用', patch: { temperature: 0.7, maxTokens: 1024, contextWindow: 14, disableThinking: true } },
               ] as const).map((preset) => (
                 <Button
                   key={preset.label}
@@ -402,13 +420,7 @@ export const ApiPanel: React.FC = () => {
             </Field>
             <Field label="抗复读强度">
               <div className="flex flex-wrap gap-1.5">
-                {(
-                  [
-                    { key: 'off', label: '关' },
-                    { key: 'mild', label: '温和' },
-                    { key: 'strong', label: '强' },
-                  ] as const
-                ).map((item) => (
+                {([{ key: 'off', label: '关' }, { key: 'mild', label: '温和' }, { key: 'strong', label: '强' }] as const).map((item) => (
                   <Button
                     key={item.key}
                     size="xs"
@@ -481,12 +493,10 @@ export const ApiPanel: React.FC = () => {
           </div>
           {(() => {
             const info = describeSamplingFields(apiConfig);
-            const sent =
-              info.fields.length > 0 ? `实际发送 ${info.fields.join(' / ')}` : '云端只发标准字段';
+            const sent = info.fields.length > 0 ? `实际发送 ${info.fields.join(' / ')}` : '云端只发标准字段';
             return (
               <p className="text-[11px] leading-relaxed text-fg-subtle">
-                抗复读按后端自动换字段：{info.label}（{sent}）。小模型开始复读时先用「强」；
-                {info.warning ? ` ${info.warning}` : ''}
+                抗复读按后端自动换字段：{info.label}（{sent}）。小模型开始复读时先用「强」；{info.warning ? ` ${info.warning}` : ''}
               </p>
             );
           })()}
@@ -529,8 +539,7 @@ export const ApiPanel: React.FC = () => {
           <div className="rounded-[var(--radius-control)] border border-line/80 bg-inset/60 p-3 space-y-2.5">
             <div className="text-[11px] font-medium text-fg">流式等待上限</div>
             <p className="text-[11px] leading-relaxed text-fg-subtle">
-              核显/低配跑本地模型时，加载模型加长提示词预填充常常超过一分钟，等不到首字就来这里放宽。
-              填 0 表示一直等，只靠手动停止。
+              核显/低配跑本地模型时，加载模型加长提示词预填充常常超过一分钟，等不到首字就来这里放宽。填 0 表示一直等，只靠手动停止。
             </p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <Field
@@ -545,10 +554,7 @@ export const ApiPanel: React.FC = () => {
                   value={apiConfig.firstTokenTimeoutSec ?? DEFAULT_FIRST_TOKEN_TIMEOUT_SEC}
                   onChange={(e) => {
                     const raw = parseInt(e.target.value, 10);
-                    updateApiConfig({
-                      firstTokenTimeoutSec:
-                        Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_FIRST_TOKEN_TIMEOUT_SEC,
-                    });
+                    updateApiConfig({ firstTokenTimeoutSec: Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_FIRST_TOKEN_TIMEOUT_SEC });
                   }}
                   className="py-1.5"
                 />
@@ -565,10 +571,7 @@ export const ApiPanel: React.FC = () => {
                   value={apiConfig.idleTimeoutSec ?? DEFAULT_IDLE_TIMEOUT_SEC}
                   onChange={(e) => {
                     const raw = parseInt(e.target.value, 10);
-                    updateApiConfig({
-                      idleTimeoutSec:
-                        Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_IDLE_TIMEOUT_SEC,
-                    });
+                    updateApiConfig({ idleTimeoutSec: Number.isFinite(raw) && raw >= 0 ? raw : DEFAULT_IDLE_TIMEOUT_SEC });
                   }}
                   className="py-1.5"
                 />
@@ -580,12 +583,7 @@ export const ApiPanel: React.FC = () => {
             <Switch
               checked={apiConfig.experimentalTokenBudget === true}
               onChange={(checked) => updateApiConfig({ experimentalTokenBudget: checked })}
-              label={
-                <span className="inline-flex items-center gap-1.5">
-                  <FlaskConical className="h-3.5 w-3.5 text-warning" />
-                  <span>[实验性] 精确 Token 预算与世界书竞价截断</span>
-                </span>
-              }
+              label={<span className="inline-flex items-center gap-1.5"><FlaskConical className="h-3.5 w-3.5 text-warning" /><span>[实验性] 精确 Token 预算与世界书竞价截断</span></span>}
               description="开启后将改用中英混合 Token 估算器，并按条目优先级/信息密度竞价裁剪世界书（替代上方字符数预算）。实际效果仍在验证中，可随时切回。"
             />
             {apiConfig.experimentalTokenBudget === true && (

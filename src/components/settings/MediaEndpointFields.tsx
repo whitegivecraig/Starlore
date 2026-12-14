@@ -9,7 +9,10 @@ import {
   vendorById,
   type MediaKind,
 } from '../../utils/mediaProviders.ts';
+import { useAppConfig } from '../../store/useAppStore.ts';
+import { isTauriOrigin } from '../../utils/syncUrl.ts';
 import { Alert, Button, Field, Input, Select } from '../ui/index.ts';
+import { formatModelFetchError } from './modelFetchError.ts';
 
 const KIND_LABEL: Record<MediaKind, string> = {
   image: '生图',
@@ -53,6 +56,8 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
   const [message, setMessage] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [manual, setManual] = useState(false);
+  const { apiConfig } = useAppConfig();
+  const isTauriRuntime = typeof window !== 'undefined' && isTauriOrigin(window.location.origin);
 
   const following = !baseUrl.trim();
   const vendor = effectiveVendor(baseUrl, textBaseUrl);
@@ -98,6 +103,8 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
         baseUrl: baseUrl.trim() || textBaseUrl,
         apiKey: apiKey.trim() || textApiKey,
         kind,
+        proxyUrl: apiConfig.proxyUrl,
+        proxyToken: apiConfig.proxyToken,
       });
       setFetched(res.models);
       if (!model && res.models[0]) onChange({ model: res.models[0] });
@@ -108,7 +115,15 @@ export const MediaEndpointFields: React.FC<MediaEndpointFieldsProps> = ({
       );
     } catch (err) {
       setFailed(true);
-      setMessage(err instanceof Error ? err.message : '拉取模型失败');
+      const info = formatModelFetchError(err, {
+        baseUrl: baseUrl.trim() || textBaseUrl,
+        isTauri: isTauriRuntime,
+      });
+      setMessage(
+        info.suggestV1Url
+          ? `${info.title}：${info.hint}；建议改为 ${info.suggestV1Url} 后重试`
+          : `${info.title}：${info.hint}`
+      );
     } finally {
       setLoading(false);
     }

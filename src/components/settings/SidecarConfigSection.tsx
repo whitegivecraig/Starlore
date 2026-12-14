@@ -2,12 +2,14 @@ import React, { useState } from 'react';
 import { ChevronRight, GitBranch } from 'lucide-react';
 import type { ApiConfig, LlmProtocol, SidecarConfig, SidecarTaskType } from '../../types/index.ts';
 import { fetchAvailableModels, requestChatCompletion } from '../../utils/llmClient.ts';
+import { isTauriOrigin } from '../../utils/syncUrl.ts';
 import {
   ALL_SIDECAR_TASKS,
   SIDECAR_TASK_LABELS,
   resolveSidecarApiConfig,
 } from '../../utils/sidecarClient.ts';
 import { Alert, Button, Field, Input, SectionCard, Select, Switch } from '../ui/index.ts';
+import { formatModelFetchError } from './modelFetchError.ts';
 
 interface SidecarConfigSectionProps {
   apiConfig: ApiConfig;
@@ -21,6 +23,12 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
   const [sidecarModels, setSidecarModels] = useState<string[]>([]);
   const [sidecarTesting, setSidecarTesting] = useState(false);
   const [sidecarStatus, setSidecarStatus] = useState<string | null>(null);
+  const [sidecarErr, setSidecarErr] = useState<{
+    title: string;
+    hint: string;
+    suggestV1Url?: string;
+  } | null>(null);
+  const isTauriRuntime = typeof window !== 'undefined' && isTauriOrigin(window.location.origin);
 
   const sidecar: SidecarConfig = apiConfig.sidecar ?? {
     enabled: false,
@@ -49,8 +57,15 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
     const baseUrl = sidecar.baseUrl?.trim() || apiConfig.baseUrl;
     const apiKey = sidecar.apiKey?.trim() || apiConfig.apiKey;
     setSidecarStatus(null);
+    setSidecarErr(null);
     try {
-      const list = await fetchAvailableModels(baseUrl, apiKey, apiConfig.proxyUrl, apiConfig.proxyToken);
+      const list = await fetchAvailableModels(
+        baseUrl,
+        apiKey,
+        apiConfig.proxyUrl,
+        apiConfig.proxyToken,
+        { protocol: sidecar.baseUrl?.trim() ? undefined : apiConfig.protocol }
+      );
       setSidecarModels(list);
       if (!sidecar.model?.trim() && list.length > 0) {
         updateSidecar({ model: list[0] });
@@ -59,7 +74,9 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
         list.length > 0 ? `旁路接口返回 ${list.length} 个模型` : '旁路接口已连通，但未返回模型列表'
       );
     } catch (err) {
-      setSidecarStatus(err instanceof Error ? err.message : '拉取旁路模型失败');
+      setSidecarErr(
+        formatModelFetchError(err, { baseUrl, proxyUrl: apiConfig.proxyUrl, isTauri: isTauriRuntime })
+      );
     }
   };
 
@@ -234,6 +251,14 @@ export const SidecarConfigSection: React.FC<SidecarConfigSectionProps> = ({
             </Button>
           </div>
           {sidecarStatus && <Alert tone="info">{sidecarStatus}</Alert>}
+          {sidecarErr && (
+            <Alert tone="warn" title={sidecarErr.title}>
+              {sidecarErr.hint}
+              {sidecarErr.suggestV1Url && (
+                <span className="mt-1 block opacity-80">建议改为 {sidecarErr.suggestV1Url} 后重试。</span>
+              )}
+            </Alert>
+          )}
         </SectionCard>
       </div>
     </details>
