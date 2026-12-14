@@ -7,7 +7,13 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
-import { useAppStore, type PersistedState } from '../store/useAppStore.ts';
+import {
+  useAppActions,
+  useAppConfig,
+  useAppEntities,
+  useAppSessions,
+  type PersistedState,
+} from '../store/useAppStore.ts';
 import {
   clearAutoSyncPair,
   computeStateSignature,
@@ -88,22 +94,13 @@ async function resolvePairRelay(pair: AutoSyncPairRecord, explicitConfigUrl?: st
 
 export function useAutoSyncRunner(): void {
   const pair = useAutoSyncPair();
-  const {
-    characters,
-    worldbooks,
-    personas,
-    sessions,
-    summaries,
-    activeSessionId,
-    apiConfig,
-    mediaConfig,
-    balance,
-    textRules,
-    actionBarPrefs,
-    extensions,
-    seededPresetIds,
-    applySyncBundle,
-  } = useAppStore();
+  // 按需订阅四个细粒度切片，避免整棵 App 的无关更新触发这里重渲染；
+  // runCycle 只依赖稳定 actions，effect 不会因流式吐字反复重挂。
+  const { characters, worldbooks, personas, summaries } = useAppEntities();
+  const { sessions, activeSessionId } = useAppSessions();
+  const { apiConfig, mediaConfig, balance, textRules, actionBarPrefs, extensions, seededPresetIds } =
+    useAppConfig();
+  const { applySyncBundle } = useAppActions();
 
   const currentState = useMemo<PersistedState>(
     () => ({
@@ -269,7 +266,7 @@ export function useAutoSyncRunner(): void {
 }
 
 export function useAutoSyncActions() {
-  const { apiConfig } = useAppStore();
+  const { apiConfig } = useAppConfig();
 
   const startPairHost = useCallback(
     (includeImages = true) => {

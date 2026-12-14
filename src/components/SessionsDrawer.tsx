@@ -12,7 +12,11 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import {
+  useAppActions,
+  useAppEntities,
+  useAppSessions,
+} from '../store/useAppStore.ts';
 import { downloadTextFile, safeFileName, sessionToMarkdown } from '../utils/exportMarkdown.ts';
 // 只在导入导出时才用到：773 行的解析器不该进首屏主包，改成点击时再按需加载
 import type { ParsedImport, StoryDraft } from '../utils/importAssets.ts';
@@ -52,26 +56,23 @@ interface SessionsPanelProps {
  * 存档面板本体：当前存档配置 + 新建剧情 + 搜索 + 存档列表。
  * 窄屏塞进抽屉，宽屏（lg+）直接常驻在聊天左侧，同一份组件两种用法。
  */
-export const SessionsPanel: React.FC<SessionsPanelProps> = ({
+export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
   onSessionPicked,
   showClose,
   onClose,
   headerLeading,
 }) => {
+  // 缩小订阅面：列表依赖存档切片，角色/世界书/面具来自实体切片，操作走稳定 actions
+  const { sessions, activeSession } = useAppSessions();
+  const { characters, personas, worldbooks, summaries } = useAppEntities();
   const {
-    sessions,
-    activeSession,
-    characters,
-    personas,
-    worldbooks,
-    summaries,
     switchSession,
     createSession,
     deleteSession,
     importStory,
     importSessionBundle,
     updateSessionMeta,
-  } = useAppStore();
+  } = useAppActions();
 
   const [showNewChat, setShowNewChat] = useState(false);
   const [newChatWorldbookId, setNewChatWorldbookId] = useState('__inherit__');
@@ -711,7 +712,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = ({
       </div>
     </div>
   );
-};
+});
 
 /** 窄屏用的抽屉外壳；宽屏由 App 直接渲染 SessionsPanel */
 export const SessionsDrawer: React.FC<{ open: boolean; onClose: () => void }> = ({

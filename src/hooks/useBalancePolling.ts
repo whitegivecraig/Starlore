@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { fetchBalance } from '../utils/balanceClient.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppConfig } from '../store/useAppStore.ts';
 import type { ApiConfig } from '../types/index.ts';
 
 /** 余额轮询间隔：5 分钟 */
@@ -27,7 +27,9 @@ export function shouldPollBalance(apiConfig: ApiConfig): boolean {
  * 保证顶栏余额不会长时间停在旧值。轮询失败保持静默（沿用上一次结果，不弹错误打扰）。
  */
 export function useBalancePolling(): void {
-  const { apiConfig, setBalance } = useAppStore();
+  // 只订阅低频配置 + 稳定 actions：流式吐字更新 sessions 时这里不会重渲染、也不会重挂定时器
+  const { apiConfig } = useAppConfig();
+  const { setBalance } = useAppActions();
 
   useEffect(() => {
     let cancelled = false;

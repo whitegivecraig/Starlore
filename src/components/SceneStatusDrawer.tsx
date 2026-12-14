@@ -13,7 +13,12 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useAppStore } from '../store/useAppStore.ts';
+import {
+  useAppActions,
+  useAppConfig,
+  useAppEntities,
+  useAppSessions,
+} from '../store/useAppStore.ts';
 import { readCharacterAffection, readCustomVariables } from '../utils/affection.ts';
 import { moveById, orderedKeys } from '../utils/arrayOrder.ts';
 import {
@@ -100,22 +105,17 @@ interface SceneStatusDrawerProps extends SceneStatusBodyProps {
 }
 
 /** 档案面板内容：抽屉与 PC 右侧停靠栏共用，自身只负责渲染 */
-export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
+export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
   matchedEntries,
   onClose,
   onOpenSettings,
   onSendDirective,
 }) => {
-  const {
-    activeSession,
-    activeCharacter,
-    activeSessionCast,
-    activeWorldbook,
-    extensions = [],
-    summaries,
-    updateSessionMeta,
-    updateWorldState,
-  } = useAppStore();
+  // 缩小订阅面：配置 / 实体 / 存档 / actions 分开取，旁侧面板只跟随自己依赖的切片更新
+  const { activeSession } = useAppSessions();
+  const { activeCharacter, activeSessionCast, activeWorldbook, summaries } = useAppEntities();
+  const { extensions = [] } = useAppConfig();
+  const { updateSessionMeta, updateWorldState } = useAppActions();
   const sideExtensions = extensions.filter((e) => e.enabled && e.mount === 'side-panel');
 
   const trackingEnabled = activeSession.trackAffection !== false;
@@ -1078,10 +1078,10 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = ({
         ))}
       </div>
   );
-};
+});
 
 /** 窄屏/临时查看：左侧滑出抽屉，标题栏里有关闭按钮 */
-export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = (props) => (
+export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = React.memo((props) => (
   <Drawer
     open={props.open}
     onClose={props.onClose}
@@ -1095,4 +1095,4 @@ export const SceneStatusDrawer: React.FC<SceneStatusDrawerProps> = (props) => (
   >
     <SceneStatusBody {...props} />
   </Drawer>
-);
+));

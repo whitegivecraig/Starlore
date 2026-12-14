@@ -9,7 +9,20 @@ import {
 } from './domains/actionBundles.ts';
 import { restorePendingDeleteInState } from './domains/sessionActions.ts';
 import {
+  AppActionsContext,
+  AppConfigContext,
+  AppEntitiesContext,
+  AppSessionsContext,
   AppStoreContext,
+  assembleAppStoreValue,
+  buildActionsSlice,
+  buildConfigSlice,
+  buildEntitiesSlice,
+  buildSessionsSlice,
+  type AppActionsSlice,
+  type AppConfigSlice,
+  type AppEntitiesSlice,
+  type AppSessionsSlice,
   type AppStoreContextValue,
   type PendingDelete,
   type PersistedState,
@@ -142,23 +155,72 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     [activeSession.castIds, state.characters, activeCharacter.id]
   );
 
+  /**
+   * 细粒度切片：`build*Slice` 逐字段 Object.is 比较候选对象，未变则原样复用上一版引用。
+   * 因此流式吐字（只改 sessions / activeSession.messages）时：
+   * - ConfigContext / ActionsContext 的 value 引用绝不变化；
+   * - EntitiesContext 在角色/世界书/面具/摘要与 activeSession 的
+   *   characterId / personaId / worldbookId / castIds 都没变时也不变化。
+   * 这里把上一版切片存在 ref 里，编译器会把它判成渲染期读写 ref，显式豁免。
+   */
+  /* oxlint-disable react/refs */
+  const configSliceRef = useRef<AppConfigSlice | null>(null);
+  const actionsSliceRef = useRef<AppActionsSlice | null>(null);
+  const entitiesSliceRef = useRef<AppEntitiesSlice | null>(null);
+  const sessionsSliceRef = useRef<AppSessionsSlice | null>(null);
+
+  const configValue = buildConfigSlice(
+    configSliceRef.current,
+    state,
+    storageError ?? vaultError
+  );
+  configSliceRef.current = configValue;
+
+  const actionsValue = buildActionsSlice(actionsSliceRef.current, {
+    session: sessionActions,
+    entity: entityActions,
+    config: configActions,
+    sync: syncActions,
+    undoDelete,
+    dismissUndo,
+  });
+  actionsSliceRef.current = actionsValue;
+
+  const entitiesValue = buildEntitiesSlice(entitiesSliceRef.current, {
+    characters: state.characters,
+    worldbooks: state.worldbooks,
+    personas: state.personas,
+    summaries: state.summaries,
+    activeCharacter,
+    activePersona,
+    activeWorldbook,
+    activeSessionCast,
+  });
+  entitiesSliceRef.current = entitiesValue;
+
+  const sessionsValue = buildSessionsSlice(sessionsSliceRef.current, {
+    sessions: state.sessions,
+    activeSessionId: state.activeSessionId,
+    activeSession,
+    pendingDelete,
+  });
+  sessionsSliceRef.current = sessionsValue;
+  /* oxlint-enable react/refs */
+
+  // 完整 Context：字段集合与拆分前完全一致，保证 useAppStore() 100% 向后兼容
   const contextValue = useMemo<AppStoreContextValue>(
-    () => ({
-      ...state,
-      activeSession,
-      activeCharacter,
-      activePersona,
-      activeWorldbook,
-      activeSessionCast,
-      pendingDelete,
-      undoDelete,
-      dismissUndo,
-      ...sessionActions,
-      ...entityActions,
-      ...configActions,
-      ...syncActions,
-      storageError: storageError ?? vaultError,
-    }),
+    () =>
+      assembleAppStoreValue({
+        state,
+        activeSession,
+        activeCharacter,
+        activePersona,
+        activeWorldbook,
+        activeSessionCast,
+        pendingDelete,
+        actions: actionsValue,
+        storageError: storageError ?? vaultError,
+      }),
     [
       state,
       activeSession,
@@ -167,12 +229,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       activeWorldbook,
       activeSessionCast,
       pendingDelete,
-      undoDelete,
-      dismissUndo,
-      sessionActions,
-      entityActions,
-      configActions,
-      syncActions,
+      actionsValue,
       storageError,
       vaultError,
     ]
@@ -187,5 +244,15 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   }
 
-  return <AppStoreContext.Provider value={contextValue}>{children}</AppStoreContext.Provider>;
+  return (
+    <AppActionsContext.Provider value={actionsValue}>
+      <AppConfigContext.Provider value={configValue}>
+        <AppEntitiesContext.Provider value={entitiesValue}>
+          <AppSessionsContext.Provider value={sessionsValue}>
+            <AppStoreContext.Provider value={contextValue}>{children}</AppStoreContext.Provider>
+          </AppSessionsContext.Provider>
+        </AppEntitiesContext.Provider>
+      </AppConfigContext.Provider>
+    </AppActionsContext.Provider>
+  );
 };

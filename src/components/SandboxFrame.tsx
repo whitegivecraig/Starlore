@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useAppStore } from '../store/useAppStore.ts';
+import { useAppActions, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import type { ExtensionPermission } from '../types/index.ts';
 import { readCharacterAffection } from '../utils/affection.ts';
 import { hasExtensionPermission } from '../utils/extensionRegistry.ts';
@@ -75,13 +75,11 @@ export const SandboxFrame: React.FC<SandboxFrameProps> = React.memo(
       external.hosts.length > 0 && external.hosts.every((host) => isCardHostAllowed(host));
 
     useEffect(() => subscribeCardConsent(() => bumpConsent((v) => v + 1)), []);
-    const {
-      activeSession,
-      activeCharacter,
-      activePersona,
-      activeSessionCast,
-      updateSessionVariables,
-    } = useAppStore();
+    // 只订阅卡片真正要用的切片：存档（变量/世界状态/消息数）+ 实体 + 稳定 actions，
+    // 配置类更新与无关 action 变化不会触发这个 React.memo 卡片重渲染。
+    const { activeSession } = useAppSessions();
+    const { activeCharacter, activePersona, activeSessionCast } = useAppEntities();
+    const { updateSessionVariables } = useAppActions();
 
     const canReadVars = hasExtensionPermission(permissions, 'vars:read');
     const canWriteVars = hasExtensionPermission(permissions, 'vars:write');

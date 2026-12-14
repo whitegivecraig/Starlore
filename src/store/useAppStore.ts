@@ -1,4 +1,10 @@
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type Context } from 'react';
+import type {
+  ConfigActions,
+  EntityActions,
+  SessionActions,
+  SyncActions,
+} from './domains/actionBundles.ts';
 import type {
   ApiConfig,
   CardRefineMeta,
@@ -235,4 +241,235 @@ export function useAppStore(): AppStoreContextValue {
     throw new Error('useAppStore must be used inside AppStoreProvider');
   }
   return ctx;
+}
+
+/* ------------------------------------------------------------------ *
+ * 细粒度订阅切片
+ *
+ * 背景：`updateMessageContent` 每 48ms 替换一次 `state`，如果所有状态都挂在
+ * 同一个 Context 上，18 处 `useAppStore()` 订阅方会一起重渲染。这里把状态拆成
+ * 「配置 / 动作 / 实体 / 存档」四个切片，各自独立 Provider：
+ * - 流式吐字只改 `sessions` 与 `activeSession.messages`，Config / Actions 的
+ *   value 引用绝不变化；Entities 在未改角色/世界书/面具/摘要且当前存档的
+ *   characterId / personaId / worldbookId / castIds 未变时也不变化。
+ * - `useAppStore()` 完整行为保持不变，未迁移的组件与测试不受影响。
+ *
+ * 每个切片都由纯函数 `build*Slice` 组装：候选对象逐字段 `Object.is` 比较，
+ * 未变则原样返回上一版引用（不依赖调用方的 useMemo 依赖数组），因此可以
+ * 在 node --test 里直接验证引用稳定性（见 tests/storeContextSplit.test.ts）。
+ * ------------------------------------------------------------------ */
+
+/** 低频配置切片：接口 / 媒体 / 余额 / 文本规则 / 操作条偏好 / 扩展 / 存储错误 */
+export interface AppConfigSlice {
+  apiConfig: ApiConfig;
+  mediaConfig: MediaConfig;
+  balance: BalanceResult | null;
+  textRules: TextRule[];
+  actionBarPrefs?: ActionBarPrefs;
+  extensions?: StarloreExtension[];
+  /** 已增量下发过的内置预设 ID（低频、随存档导出） */
+  seededPresetIds?: string[];
+  storageError: string | null;
+}
+
+/** 全部稳定回调：session / entity / config / sync 四组 action + 删除撤销 */
+export type AppActionsSlice = SessionActions &
+  EntityActions &
+  ConfigActions &
+  SyncActions & {
+    undoDelete: () => void;
+    dismissUndo: () => void;
+  };
+
+/** 实体切片：角色 / 世界书 / 面具 / 长期摘要 + 当前存档解析出的 active* 派生值 */
+export interface AppEntitiesSlice {
+  characters: Character[];
+  worldbooks: Worldbook[];
+  personas: UserPersona[];
+  summaries: SessionSummary[];
+  activeCharacter: Character;
+  activePersona: UserPersona;
+  activeWorldbook?: Worldbook;
+  activeSessionCast: Character[];
+}
+
+/** 存档切片：会话列表 + 当前存档 + 待撤销快照（流式吐字主要触发这一层） */
+export interface AppSessionsSlice {
+  sessions: ChatSession[];
+  activeSessionId: string;
+  activeSession: ChatSession;
+  pendingDelete: PendingDelete | null;
+}
+
+export const AppConfigContext: Context<AppConfigSlice | null> =
+  createContext<AppConfigSlice | null>(null);
+export const AppActionsContext: Context<AppActionsSlice | null> =
+  createContext<AppActionsSlice | null>(null);
+export const AppEntitiesContext: Context<AppEntitiesSlice | null> =
+  createContext<AppEntitiesSlice | null>(null);
+export const AppSessionsContext: Context<AppSessionsSlice | null> =
+  createContext<AppSessionsSlice | null>(null);
+
+function useRequiredContext<T>(ctx: Context<T | null>, hookName: string): T {
+  const value = useContext(ctx);
+  if (!value) {
+    throw new Error(`${hookName} must be used inside AppStoreProvider`);
+  }
+  return value;
+}
+
+/** 只订阅低频配置（接口、媒体、余额、文本规则、扩展等），流式吐字不触发重渲染 */
+export function useAppConfig(): AppConfigSlice {
+  return useRequiredContext(AppConfigContext, 'useAppConfig');
+}
+
+/** 只订阅稳定 actions，引用在 Provider 生命周期内绝对稳定 */
+export function useAppActions(): AppActionsSlice {
+  return useRequiredContext(AppActionsContext, 'useAppActions');
+}
+
+/** 只订阅角色 / 世界书 / 面具 / 摘要与当前 active* 派生值 */
+export function useAppEntities(): AppEntitiesSlice {
+  return useRequiredContext(AppEntitiesContext, 'useAppEntities');
+}
+
+/** 只订阅存档列表、当前存档与待撤销快照 */
+export function useAppSessions(): AppSessionsSlice {
+  return useRequiredContext(AppSessionsContext, 'useAppSessions');
+}
+
+/* ------------------------- 切片构建（纯函数） ------------------------- */
+
+/** 同键对象逐字段 Object.is 比较，避免每次 render 产生新引用 */
+function sameShape(a: object, b: object): boolean {
+  const aKeys = Object.keys(a);
+  const bKeys = Object.keys(b);
+  if (aKeys.length !== bKeys.length) return false;
+  for (const key of aKeys) {
+    if (!Object.is((a as Record<string, unknown>)[key], (b as Record<string, unknown>)[key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/** 配置切片：依赖全部为低频字段，sessions / messages 变化时必须复用旧引用 */
+export function buildConfigSlice(
+  prev: AppConfigSlice | null,
+  state: PersistedState,
+  storageError: string | null
+): AppConfigSlice {
+  const next: AppConfigSlice = {
+    apiConfig: state.apiConfig,
+    mediaConfig: state.mediaConfig,
+    balance: state.balance,
+    textRules: state.textRules,
+    actionBarPrefs: state.actionBarPrefs,
+    extensions: state.extensions,
+    seededPresetIds: state.seededPresetIds,
+    storageError,
+  };
+  return prev && sameShape(prev, next) ? prev : next;
+}
+
+export interface AppActionsInput {
+  session: SessionActions;
+  entity: EntityActions;
+  config: ConfigActions;
+  sync: SyncActions;
+  undoDelete: () => void;
+  dismissUndo: () => void;
+}
+
+/** actions 切片：四组 action 对象与两个撤销回调都稳定时复用旧引用 */
+export function buildActionsSlice(
+  prev: AppActionsSlice | null,
+  input: AppActionsInput
+): AppActionsSlice {
+  const next: AppActionsSlice = {
+    ...input.session,
+    ...input.entity,
+    ...input.config,
+    ...input.sync,
+    undoDelete: input.undoDelete,
+    dismissUndo: input.dismissUndo,
+  };
+  return prev && sameShape(prev, next) ? prev : next;
+}
+
+export interface AppEntitiesInput {
+  characters: Character[];
+  worldbooks: Worldbook[];
+  personas: UserPersona[];
+  summaries: SessionSummary[];
+  activeCharacter: Character;
+  activePersona: UserPersona;
+  activeWorldbook?: Worldbook;
+  activeSessionCast: Character[];
+}
+
+/** 实体切片：入参（含 active* 派生值）全部 Object.is 相等时复用旧引用 */
+export function buildEntitiesSlice(
+  prev: AppEntitiesSlice | null,
+  input: AppEntitiesInput
+): AppEntitiesSlice {
+  const next: AppEntitiesSlice = { ...input };
+  return prev && sameShape(prev, next) ? prev : next;
+}
+
+export interface AppSessionsInput {
+  sessions: ChatSession[];
+  activeSessionId: string;
+  activeSession: ChatSession;
+  pendingDelete: PendingDelete | null;
+}
+
+/** 存档切片：`sessions` 里的消息内容变化时这一层才会更新（预期行为） */
+export function buildSessionsSlice(
+  prev: AppSessionsSlice | null,
+  input: AppSessionsInput
+): AppSessionsSlice {
+  const next: AppSessionsSlice = { ...input };
+  return prev && sameShape(prev, next) ? prev : next;
+}
+
+export interface AppStoreValueParts {
+  state: PersistedState;
+  activeSession: ChatSession;
+  activeCharacter: Character;
+  activePersona: UserPersona;
+  activeWorldbook?: Worldbook;
+  activeSessionCast: Character[];
+  pendingDelete: PendingDelete | null;
+  actions: AppActionsSlice;
+  storageError: string | null;
+}
+
+/**
+ * 组装完整的 `AppStoreContextValue`：与拆分前 `contextValue` 的字段集合完全一致，
+ * 供 `AppStoreProvider` 与单测复用，保证 `useAppStore()` 100% 向后兼容。
+ */
+export function assembleAppStoreValue(parts: AppStoreValueParts): AppStoreContextValue {
+  const {
+    state,
+    activeSession,
+    activeCharacter,
+    activePersona,
+    activeWorldbook,
+    activeSessionCast,
+    pendingDelete,
+    actions,
+    storageError,
+  } = parts;
+  return {
+    ...state,
+    activeSession,
+    activeCharacter,
+    activePersona,
+    activeWorldbook,
+    activeSessionCast,
+    pendingDelete,
+    ...actions,
+    storageError,
+  };
 }
