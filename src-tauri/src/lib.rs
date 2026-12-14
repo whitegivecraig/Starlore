@@ -94,10 +94,10 @@ fn dir_size_and_sessions(vault_dir: &Path) -> (u64, usize) {
   if let Ok(entries) = fs::read_dir(vault_dir) {
     for entry in entries.flatten() {
       let path = entry.path();
-      if path.is_file() {
-        if let Ok(meta) = entry.metadata() {
-          total += meta.len();
-        }
+      if path.is_file()
+        && let Ok(meta) = entry.metadata()
+      {
+        total += meta.len();
       }
     }
   }
@@ -176,10 +176,11 @@ async fn vault_list_sessions(app: tauri::AppHandle) -> Result<Vec<String>, Strin
     if let Ok(entries) = fs::read_dir(&dir) {
       for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_file() && path.extension().and_then(|e| e.to_str()) == Some("json") {
-          if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            ids.push(stem.to_string());
-          }
+        if path.is_file()
+          && path.extension().and_then(|e| e.to_str()) == Some("json")
+          && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+        {
+          ids.push(stem.to_string());
         }
       }
     }

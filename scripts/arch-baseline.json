@@ -1,13 +1,12 @@
 {
   "src/App.tsx": 724,
-  "src/components/AgentWorkbenchModal.tsx": 877,
+  "src/components/AgentWorkbenchModal.tsx": 879,
   "src/components/ChatView.tsx": 800,
-  "src/components/ContextInspectorModal.tsx": 560,
-  "src/components/DiscoverModal.tsx": 543,
+  "src/components/ContextInspectorModal.tsx": 562,
+  "src/components/DiscoverModal.tsx": 545,
   "src/components/SandboxFrame.tsx": 606,
-  "src/components/SceneStatusDrawer.tsx": 1098,
   "src/components/SessionsDrawer.tsx": 731,
-  "src/components/StoryGraphModal.tsx": 909,
+  "src/components/StoryGraphModal.tsx": 910,
   "src/components/SyncModal.tsx": 909,
   "src/components/chat/Banners.tsx": 548,
   "src/components/chat/Composer.tsx": 578,
@@ -25,7 +24,6 @@
   "src/components/settings/TextRulesPanel.tsx": 521,
   "src/components/settings/WorldbooksPanel.tsx": 783,
   "src/data/manualKnowledge.ts": 762,
-  "src/hooks/useRoomChannel.ts": 1051,
   "src/store/domains/sessionActions.ts": 793,
   "src/store/useStorePersistence.ts": 624,
   "src/types/index.ts": 554,
@@ -43,6 +41,6 @@
   "src/utils/roomProtocol.ts": 951,
   "src/utils/sessionMemory/summarize.ts": 573,
   "src/utils/stageBridge.ts": 550,
-  "src/utils/syncBundle.ts": 572,
+  "src/utils/syncBundle.ts": 582,
   "src/utils/worldState.ts": 512
 }

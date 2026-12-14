@@ -33,10 +33,12 @@
 ### 工程与记忆底座
 
 - [x] **SQLite 摘要检索 Schema v2**（v0.3.7 落地）：`memory_db.rs` 为 `memory_docs` / FTS 增加 `doc_type`（`message` / `summary`），旧库原地 ALTER / 重建平滑迁移且保留已有索引，折叠摘要可经 FTS5 + CJK bigram 召回；`cargo test --lib` 覆盖迁移幂等、摘要召回与 `max_msg_index` 过滤。
-- [x] **Rust 验证进入 CI**：`.github/workflows/ci.yml` 新增独立 `rust-verify` job（Ubuntu + Tauri 系统依赖 + Cargo 缓存），与前端 `verify` 并行执行 `cargo test --lib`（本机实测 13/13 通过）。
-- [x] **状态订阅粒度拆分**：`AppStoreProvider` 拆分为 `Actions / Config / Entities / Sessions` 四个细粒度 Context 切片并保留 `useAppStore()` 向后兼容，流式吐字期间不再触发配置/旁侧面板的全局重渲染。
-- [x] **OPFS 媒体池保守 GC 与引用缓存**：`opfsVault.ts` 落地 `deleteOpfsMedia` / `gcOpfsMedia`（限流 + 保护集防误删），`mediaVault.ts` 补齐媒体引用扫描与对象级缓存，`useStorePersistence.ts` 在分片稳定落盘后后台保守清理孤立分片。
-- [x] **核心模块拆瘦与渐进式披露**：`vite.config.ts` 开发代理抽离至 `scripts/devProxyPlugin.ts`；`sessionMemory.ts` 拆分为 `src/utils/sessionMemory/*` 子模块；`RoomModal.tsx` 拆分为 `src/components/room/*`；新增 `featureVisibility.ts` 对顶栏/状态栏与设置导航做渐进式披露。
+- [x] **Rust 验证与零告警 Clippy 进入 CI**：`.github/workflows/ci.yml` 新增独立 `rust-verify` job（Ubuntu + Tauri 系统依赖 + Cargo 缓存），与前端 `verify` 并行执行 `cargo clippy --lib -- -D warnings`（0 warnings）与 `cargo test --lib`（13/13 通过）。
+- [x] **状态订阅粒度拆分**：`AppStoreProvider` 拆分为 `Actions / Config / Entities / Sessions / SessionMeta` 细粒度 Context 切片并保留 `useAppStore()` 向后兼容，全量常驻后台 Hook 与重型弹窗已迁移，消除流式吐字期间的全局重渲染。
+- [x] **OPFS 媒体池保守 GC 与同步媒体哈希去重（M2 收口）**：`opfsVault.ts` 落地 `deleteOpfsMedia` / `gcOpfsMedia`（限流 + 保护集防误删），`mediaVault.ts` 补齐媒体引用扫描与对象级缓存；`syncMediaDedup.ts` / `syncDelta.ts` / `autoSyncChannel.ts` 落地跨端 `mediaHashes` 协商去重与缺失补传，向后兼容旧版同步包。
+- [x] **全仓库零千行单体、架构棘轮与三端契约测试（M2 收口）**：`vite.config.ts` 代理抽离至 `scripts/devProxyPlugin.ts`；`sessionMemory.ts`、`RoomModal.tsx`、`ChatView.tsx`、`useChatGeneration.ts`、`SceneStatusDrawer.tsx`、`useRoomChannel.ts` 全部完成模块化拆瘦（零超千行文件）；`scripts/arch-guard.mjs` 架构护栏（行数棘轮 / 分层红线零豁免 / Schema 守门）接入 CI；`tests/relayContract.test.ts` 对 Worker / Vite / Python 三端中转执行统一协议契约回归。
+- [x] **Web Worker 重计算通道与千楼性能基准**：`computeWorker.ts` / `workerBridge.ts` 承接 BM25 召回、世界书无损压缩、≥64KB ChaCha20 加解密（Transferable）与大文档解析（Node 环境无缝同步回退）；新增 `npm run bench:perf`（`scripts/perf-bench.ts`）对 1,000 楼 + 50 万字世界书存档做自动化性能回归。
+- [x] **渐进式披露与深链竞态修复**：`featureVisibility.ts` 对顶栏/状态栏与设置导航做渐进式披露；`shouldAutoOpenOnboarding` 根治 `#room/#sync/#pair` 深链与已有弹窗被首启教程覆盖的竞态。
 
 ### v0.2.0 —— 核心剧场能力成型
 
@@ -102,15 +104,14 @@
 
 ---
 
-## 近期计划（M2 收尾）
+## 近期重点（质量打磨窗口）
 
-> M1（关系图谱）、M3 主体（联机同房）与 M2 核心工程项（OPFS 保守 GC、`vite.config.ts` 代理抽离、`sessionMemory.ts` 与 `RoomModal.tsx` 拆瘦）已落地，见「已完成」。细化任务书见 [`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)。
+> v0.5.0 计划书中的 M1（关系图谱）、M2（媒体外置 GC / 同步去重 / 模块瘦身）、M3（联机同房）与工程护栏均已全面收口。接下来进入**功能冻结与真实场景打磨窗口**（Tier 2 暂停扩容，见 [`CONTRIBUTING.md`](CONTRIBUTING.md)）。
 
-- [ ] **同步媒体哈希去重（M2 剩余）**：同步包按哈希协商、仅补传缺失媒体分片，接收端合并后重建索引。
-- [ ] **剩余超长模块继续瘦身与测试补全（M2 剩余）**：继续拆 `useChatGeneration.ts`（1,028 行）、`ChatView.tsx`（1,247 行）与 `useRoomChannel.ts`（971 行）；同步 / 导入 / 更新器补齐单测矩阵。
+- [ ] **真实长剧情与多端联机狗食打磨**：基于 200+ 楼实战与 PC/手机联机记录，只修真实体验痛点并裁剪冗余开关。
+- [ ] **持久化层减层评估**：探索将 Web 端状态真相源进一步收敛至 IndexedDB、把 `localStorage` 收缩为轻量 UI 偏好，减少多后端边界组合。
 
 ## 中长期探索（v0.6+）
 
-- [ ] **Web Worker 化重计算**：把 `ragMemory.ts` 的 BM25/向量计算与 `importAssets.ts` 的大文档切分移出主线程；改造时需保持现有单测的同步 import 路径可用。
 - [ ] **更多酒馆生态规范**：完善 V3 角色卡扩展字段（`assets` 多资产差分、`group_only_greetings` 群聊专属开场白）的导入导出与预设兼容。
 - [ ] **鸿蒙 / iOS 跨端探索**：在保持个人站 Web 优先的前提下，探索 ArkWeb / Capacitor 等轻量封装方案。

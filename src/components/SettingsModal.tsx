@@ -2,7 +2,7 @@ import React, { Suspense, useMemo, useRef, useState } from 'react';
 import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
 import type { SettingsTab } from './chat/types.ts';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
-import { lazyWithRetry } from '../utils/lazyRetry.ts';
+import { lazyWithRetry } from './ui/lazyRetry.ts';
 import { Modal, Tabs, type TabItem } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
 

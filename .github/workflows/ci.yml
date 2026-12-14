@@ -48,6 +48,8 @@ jobs:
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
 
       - name: Cache Cargo registry and build artifacts
         uses: Swatinem/rust-cache@v2
@@ -68,8 +70,8 @@ jobs:
             librsvg2-dev \
             patchelf
 
-      # 说明：cargo clippy --lib -- -D warnings 目前在 src-tauri/src/* 中命中 5 条
-      # 既有风格告警（4 处 collapsible_if、1 处 manual_chunks），按仓库并发边界不修改
-      # Rust 业务源码，故本轮只把单元测试纳入硬门禁。
+      - name: Run Rust clippy
+        run: cargo clippy --lib -- -D warnings
+
       - name: Run Rust unit tests
         run: cargo test --lib

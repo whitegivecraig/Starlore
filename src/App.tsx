@@ -8,7 +8,7 @@ import { SessionsPanel } from './components/SessionsDrawer.tsx';
 import { Button, IconButton, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
-import { lazyWithRetry } from './utils/lazyRetry.ts';
+import { lazyWithRetry } from './components/ui/lazyRetry.ts';
 import { OnboardingTour } from './components/OnboardingTour.tsx';
 import {
   hasSeenOnboarding,

@@ -17,7 +17,7 @@ import { useAppStore } from '../../store/useAppStore.ts';
 import { detectEmotion } from '../../utils/emotionSprite.ts';
 import { getSidecarHintReason } from '../../utils/sidecarHint.ts';
 import { PanelErrorBoundary } from '../ErrorBoundary.tsx';
-import { lazyWithRetry } from '../../utils/lazyRetry.ts';
+import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { ImageLightbox } from '../MessageImage.tsx';
 import { ImageJobDock } from '../ImageJobDock.tsx';
 import { NoticeStack, LiveWorldbookStrip } from './Banners.tsx';

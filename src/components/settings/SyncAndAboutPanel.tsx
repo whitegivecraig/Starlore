@@ -59,7 +59,7 @@ import {
 } from '../../utils/localVault.ts';
 import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault.ts';
 import { readImportFile } from '../../utils/importAssets.ts';
-import { lazyWithRetry } from '../../utils/lazyRetry.ts';
+import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { Alert, Badge, Button, SectionCard } from '../ui/index.ts';
 
 const SyncModal = lazyWithRetry(() =>

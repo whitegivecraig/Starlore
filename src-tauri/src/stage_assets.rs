@@ -343,10 +343,10 @@ fn plan_for_directory(source: &Path) -> Result<ImportPlan, String> {
     return Ok(ImportPlan { kind, unit_rel, entry_rel, with_siblings: false });
   }
   for rel in find_rig_entries(&entries) {
-    if let Ok(bytes) = fs::read(source.join(rel)) {
-      if is_rig_manifest_text(&bytes) {
-        return Ok(rig_plan(PathBuf::from(rel), false));
-      }
+    if let Ok(bytes) = fs::read(source.join(rel))
+      && is_rig_manifest_text(&bytes)
+    {
+      return Ok(rig_plan(PathBuf::from(rel), false));
     }
   }
   Err(NO_MODEL_HINT.to_string())
@@ -361,10 +361,10 @@ fn plan_for_zip(source: &Path) -> Result<ImportPlan, String> {
       if entry.is_dir() {
         continue;
       }
-      if let Some(name) = entry.enclosed_name() {
-        if let Some(safe) = safe_entry_name(name) {
-          names.push(safe);
-        }
+      if let Some(name) = entry.enclosed_name()
+        && let Some(safe) = safe_entry_name(name)
+      {
+        names.push(safe);
       }
     }
   }

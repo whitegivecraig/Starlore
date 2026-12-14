@@ -50,16 +50,9 @@ const LAYER_RULES = [
 /**
  * 存量豁免：仅用于「当前并发边界下不可修改」的历史遗留，每条必须写明原因。
  * 新增违规一律拦截，不允许再往这里加条目；遗留问题迁移完成后应删除对应豁免。
+ * 当前为空：全仓库架构零豁免。
  */
-const LEGACY_IMPORT_EXEMPTIONS = new Map([
-  [
-    'src/utils/lazyRetry.ts',
-    {
-      allowSpecifiers: ['react'],
-      reason: 'React.lazy 包装器，调用方全部位于 components/；待迁至 UI 层后删除本豁免。',
-    },
-  ],
-]);
+const LEGACY_IMPORT_EXEMPTIONS = new Map();
 
 /** 单行内联豁免注释：// arch-guard:allow-import <specifier>（需注明原因） */
 const INLINE_ALLOW_RE = /\/\/[^\n]*arch-guard:allow-import\s+([^\s'"]+)/g;
