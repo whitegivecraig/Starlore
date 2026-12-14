@@ -11,6 +11,7 @@ import {
   Route,
   Search,
   Settings,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   User,
@@ -25,6 +26,17 @@ import { cn, IconButton } from '../ui/index.ts';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
 import { resetRoomUnread, useRoomStatus } from '../../hooks/useRoomStatus.ts';
+import { useAppStore } from '../../store/useAppStore.ts';
+import {
+  FEATURE_VISIBILITY_CHANGE_EVENT,
+  loadFeatureVisibilityPrefs,
+  normalizeFeatureVisibilityPrefs,
+  resolveVisibleFeatures,
+  saveFeatureVisibilityPrefs,
+  shouldSurfaceFeature,
+  type FeatureUsageContext,
+  type FeatureVisibilityPrefs,
+} from '../../utils/featureVisibility.ts';
 
 /** 峰谷价速览：只有收录了错峰价目的云端模型才给 */
 export interface PricingChip {
@@ -83,6 +95,13 @@ interface MoreItem {
   onSelect: () => void;
 }
 
+/** 分组小标题 + 该组菜单项 */
+interface MoreSection {
+  key: string;
+  title: string;
+  items: MoreItem[];
+}
+
 const BADGE_TONE: Record<'on' | 'off' | 'warn', string> = {
   on: 'border-info-line bg-info-soft text-info-fg',
   off: 'border-line bg-hover text-fg-subtle',
@@ -92,8 +111,12 @@ const BADGE_TONE: Record<'on' | 'off' | 'warn', string> = {
 /**
  * 顶栏：角色身份、世界书/面具入口、自动朗读、余额、主题、设置。
  *
- * 窄屏（< sm）顶栏只留 3 个 IconButton + 1 个「管家」文字入口，其余收进「更多」菜单；
- * 余额胶囊是文字短标签，单独占位、不计入紧凑栏。宽屏恢复完整图标行。
+ * 渐进式披露：默认精简态只保留核心高频入口（世界书 / 剧情树 / 联机房间 / 搜索 / 设置 / AI 管家），
+ * 面具、剧情玩法、挂机剧场、自动朗读、背景音、主题等低频工具收进「更多操作 / 更多玩法」，
+ * 当前会话用到过的高级能力会自动回到顶栏；「界面密度」提供一键「精简 / 完整」切换。
+ *
+ * 窄屏（< sm）顶栏只留 3 个 IconButton + 1 个「管家」文字入口，其余收进分组「更多操作」菜单；
+ * 余额胶囊是文字短标签，单独占位、不计入紧凑栏。宽屏恢复图标行（按密度决定展开或折叠）。
  */
 export const TopBar: React.FC<TopBarProps> = ({
   character,
@@ -126,6 +149,54 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   // 联机房间状态：常驻指示（在线人数 / 断线 / 未认领指令），收起面板也看得见
   const roomStatus = useRoomStatus();
+  // 渐进式披露偏好：只存 localStorage，不并入 PersistedState，跨组件经自定义事件同步
+  const appStore = useAppStore();
+  const [visibilityPrefs, setVisibilityPrefs] = useState<FeatureVisibilityPrefs>(() =>
+    loadFeatureVisibilityPrefs()
+  );
+
+  useEffect(() => {
+    const refresh = () => setVisibilityPrefs(loadFeatureVisibilityPrefs());
+    window.addEventListener(FEATURE_VISIBILITY_CHANGE_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(FEATURE_VISIBILITY_CHANGE_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
+  /**
+   * 从当前存档推导「用到过哪些高级能力」：用到了就自动在顶栏显现，新用户则保持精简。
+   * 这里只读既有数据，不新增持久化字段，也不改动存档 schema。
+   */
+  const activeSession = appStore.activeSession;
+  const usageContext: FeatureUsageContext = {
+    trpgConfigured:
+      activeSession.plot?.enabled === true &&
+      !!activeSession.plot.trpgPreset &&
+      activeSession.plot.trpgPreset !== 'none',
+    roomActive: roomStatus.active,
+    theaterActive,
+    fogPrivateUsed: activeSession.messages.some(
+      (m) => Array.isArray(m.visibleToCharacterIds) && m.visibleToCharacterIds.length > 0
+    ),
+    stageConfigured: !!character.stageModel && character.stageModel.type !== 'none',
+    plotEnabled: activeSession.plot?.enabled === true,
+    mediaInUse: autoRead || !!bgmOn,
+  };
+  const visibility = resolveVisibleFeatures(visibilityPrefs, usageContext);
+  /** 产品主链路入口（联机 / 剧情树）永远可达，其余按智能判定 */
+  const surfaceFeature = (key: string) => shouldSurfaceFeature(key, visibility);
+
+  /** 一键切换「精简顶栏 / 显示全部工具」，写回 localStorage 并广播给其它挂载点 */
+  const toggleInterfaceDensity = () => {
+    const next: FeatureVisibilityPrefs = {
+      ...visibilityPrefs,
+      interfaceDensity: visibility.density === 'clean' ? 'full' : 'clean',
+    };
+    setVisibilityPrefs(normalizeFeatureVisibilityPrefs(next));
+    saveFeatureVisibilityPrefs(next);
+  };
 
   const handleOpenRoom = () => {
     resetRoomUnread();
@@ -156,127 +227,175 @@ export const TopBar: React.FC<TopBarProps> = ({
     fn();
   };
 
-  /** 菜单项：顺序按使用频率从高到低，状态一律用文字徽标直说不含糊 */
-  const moreItems: MoreItem[] = [
+  const optionalItem = (item: MoreItem | null): MoreItem[] => (item ? [item] : []);
+
+  // 入口定义只写一份：窄屏「更多操作」与宽屏折叠菜单共用，避免两边文案漂移
+  const worldbooksItem: MoreItem = {
+    key: 'worldbooks',
+    icon: <BookOpen className="h-4 w-4" />,
+    label: '世界观 / 世界书',
+    badge: worldbookName
+      ? { text: worldbookName, tone: 'on' }
+      : { text: '未绑定', tone: 'off' },
+    onSelect: runItem(() => onOpenSettings('worldbooks')),
+  };
+  const personasItem: MoreItem = {
+    key: 'personas',
+    icon: <User className="h-4 w-4" />,
+    label: '我的身份面具',
+    badge: { text: personaName, tone: 'on' },
+    onSelect: runItem(() => onOpenSettings('personas')),
+  };
+  const plotItem: MoreItem = {
+    key: 'plot',
+    icon: <Route className="h-4 w-4" />,
+    label: '剧情玩法',
+    badge: plotActive ? { text: '已启用', tone: 'on' } : { text: '未启用', tone: 'off' },
+    onSelect: runItem(() => onOpenSettings('plot')),
+  };
+  const chatFindItem: MoreItem | null = onOpenChatFind
+    ? {
+        key: 'chat-find',
+        icon: <Search className="h-4 w-4" />,
+        label: '搜索聊天记录',
+        badge: { text: '查找', tone: 'off' },
+        onSelect: runItem(onOpenChatFind),
+      }
+    : null;
+  const storyGraphItem: MoreItem | null = onOpenStoryGraph
+    ? {
+        key: 'story-graph',
+        icon: <GitBranch className="h-4 w-4" />,
+        label: '剧情树与时间线',
+        badge: { text: '时间线', tone: 'off' },
+        onSelect: runItem(onOpenStoryGraph),
+      }
+    : null;
+  const roomItem: MoreItem | null = onOpenRoom
+    ? {
+        key: 'room',
+        icon: <Users className="h-4 w-4" />,
+        label: '联机同房跑团',
+        badge: roomBadge,
+        onSelect: runItem(handleOpenRoom),
+      }
+    : null;
+  const theaterItem: MoreItem | null = onToggleTheater
+    ? {
+        key: 'theater',
+        icon: <Clapperboard className="h-4 w-4" />,
+        label: 'AI 自主演戏（挂机剧场）',
+        badge: theaterActive
+          ? { text: '演戏中', tone: 'warn' }
+          : { text: '待机', tone: 'off' },
+        onSelect: runItem(onToggleTheater),
+      }
+    : null;
+  const autoReadItem: MoreItem = {
+    key: 'auto-read',
+    icon: autoRead ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />,
+    label: '自动朗读',
+    badge: autoRead ? { text: '开', tone: 'on' } : { text: '关', tone: 'off' },
+    onSelect: runItem(onToggleAutoRead),
+  };
+  const bgmItem: MoreItem | null = onToggleBgm
+    ? {
+        key: 'bgm',
+        icon: <Music className="h-4 w-4" />,
+        label: '背景氛围音',
+        badge: bgmOn ? { text: '开', tone: 'on' } : { text: '关', tone: 'off' },
+        onSelect: runItem(onToggleBgm),
+      }
+    : null;
+  const pricingItem: MoreItem | null = pricing
+    ? {
+        key: 'pricing',
+        icon: <Clock className="h-4 w-4" />,
+        label: '峰谷定价',
+        badge: {
+          text: pricing.shortLabel || pricing.label,
+          tone: pricing.offPeak ? 'on' : 'off',
+        },
+        onSelect: runItem(() => onOpenSettings('api')),
+      }
+    : null;
+  const themeItem: MoreItem = {
+    key: 'theme',
+    icon: theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />,
+    label: theme === 'light' ? '切换到深色主题' : '切换到浅色主题',
+    badge: { text: theme === 'light' ? '浅色' : '深色', tone: 'off' },
+    onSelect: runItem(onToggleTheme),
+  };
+  const workbenchItem: MoreItem | null = onOpenWorkbench
+    ? {
+        key: 'workbench',
+        icon: <Sparkles className="h-4 w-4" />,
+        label: 'AI 管家 / 内置手册',
+        badge: { text: 'Ctrl K', tone: 'off' },
+        onSelect: runItem(onOpenWorkbench),
+      }
+    : null;
+
+  /** 一键切换「精简顶栏 / 显示全部工具」：两种密度下都放在菜单里，保证可逆 */
+  const densityItem: MoreItem = {
+    key: 'density-toggle',
+    icon: <SlidersHorizontal className="h-4 w-4" />,
+    label:
+      visibility.density === 'clean' ? '显示全部工具（完整顶栏）' : '精简顶栏（只看核心入口）',
+    badge: {
+      text: visibility.density === 'clean' ? '精简中' : '完整',
+      tone: visibility.density === 'clean' ? 'off' : 'on',
+    },
+    onSelect: runItem(toggleInterfaceDensity),
+  };
+
+  /** 窄屏「更多操作」分组：常用功能 → 更多玩法 → 界面与设置 → 界面密度 */
+  const narrowSections: MoreSection[] = [
     {
-      key: 'worldbooks',
-      icon: <BookOpen className="h-4 w-4" />,
-      label: '世界观 / 世界书',
-      badge: worldbookName
-        ? { text: worldbookName, tone: 'on' }
-        : { text: '未绑定', tone: 'off' },
-      onSelect: runItem(() => onOpenSettings('worldbooks')),
+      key: 'core',
+      title: '常用功能',
+      items: [
+        worldbooksItem,
+        ...optionalItem(chatFindItem),
+        ...optionalItem(storyGraphItem),
+        ...optionalItem(roomItem),
+        ...optionalItem(workbenchItem),
+      ],
     },
     {
-      key: 'personas',
-      icon: <User className="h-4 w-4" />,
-      label: '我的身份面具',
-      badge: { text: personaName, tone: 'on' },
-      onSelect: runItem(() => onOpenSettings('personas')),
+      key: 'advanced',
+      title: '更多玩法',
+      items: [personasItem, plotItem, ...optionalItem(theaterItem)],
     },
     {
-      key: 'plot',
-      icon: <Route className="h-4 w-4" />,
-      label: '剧情玩法',
-      badge: plotActive ? { text: '已启用', tone: 'on' } : { text: '未启用', tone: 'off' },
-      onSelect: runItem(() => onOpenSettings('plot')),
+      key: 'ui',
+      title: '界面与设置',
+      items: [autoReadItem, ...optionalItem(bgmItem), ...optionalItem(pricingItem), themeItem],
     },
-    ...(onOpenChatFind
+    { key: 'density', title: '界面密度', items: [densityItem] },
+  ].filter((section) => section.items.length > 0);
+
+  /**
+   * 宽屏精简态下被折叠的次级入口：只是换位置到「更多玩法」，不是删除；
+   * 当前会话用到过的能力（surfaceFeature 为真）继续留在宽屏行内，老用户无感。
+   */
+  const collapsedWideItems: MoreItem[] =
+    visibility.density === 'clean'
       ? [
-          {
-            key: 'chat-find',
-            icon: <Search className="h-4 w-4" />,
-            label: '搜索聊天记录',
-            badge: { text: '查找', tone: 'off' as const },
-            onSelect: runItem(onOpenChatFind),
-          },
+          ...(surfaceFeature('personas') ? [] : [personasItem]),
+          ...(surfaceFeature('plot') ? [] : [plotItem]),
+          ...(!surfaceFeature('theater') ? optionalItem(theaterItem) : []),
+          ...(surfaceFeature('media') ? [] : [autoReadItem, ...optionalItem(bgmItem)]),
+          ...(!surfaceFeature('media') ? [themeItem] : []),
         ]
+      : [];
+
+  /** 宽屏溢出菜单：始终保留密度开关；精简态再附上被折叠的入口分组 */
+  const wideOverflowSections: MoreSection[] = [
+    ...(collapsedWideItems.length > 0
+      ? [{ key: 'overflow', title: '更多玩法', items: collapsedWideItems }]
       : []),
-    ...(onOpenStoryGraph
-      ? [
-          {
-            key: 'story-graph',
-            icon: <GitBranch className="h-4 w-4" />,
-            label: '剧情树与时间线',
-            badge: { text: '时间线', tone: 'off' as const },
-            onSelect: runItem(onOpenStoryGraph),
-          },
-        ]
-      : []),
-    ...(onOpenRoom
-      ? [
-          {
-            key: 'room',
-            icon: <Users className="h-4 w-4" />,
-            label: '联机同房跑团',
-            badge: roomBadge,
-            onSelect: runItem(handleOpenRoom),
-          },
-        ]
-      : []),
-    ...(onToggleTheater
-      ? [
-          {
-            key: 'theater',
-            icon: <Clapperboard className="h-4 w-4" />,
-            label: 'AI 自主演戏（挂机剧场）',
-            badge: theaterActive
-              ? { text: '演戏中', tone: 'warn' as const }
-              : { text: '待机', tone: 'off' as const },
-            onSelect: runItem(onToggleTheater),
-          },
-        ]
-      : []),
-    {
-      key: 'auto-read',
-      icon: autoRead ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />,
-      label: '自动朗读',
-      badge: autoRead ? { text: '开', tone: 'on' } : { text: '关', tone: 'off' },
-      onSelect: runItem(onToggleAutoRead),
-    },
-    ...(onToggleBgm
-      ? [
-          {
-            key: 'bgm',
-            icon: <Music className="h-4 w-4" />,
-            label: '背景氛围音',
-            badge: bgmOn ? { text: '开', tone: 'on' as const } : { text: '关', tone: 'off' as const },
-            onSelect: runItem(onToggleBgm),
-          },
-        ]
-      : []),
-    ...(pricing
-      ? [
-          {
-            key: 'pricing',
-            icon: <Clock className="h-4 w-4" />,
-            label: '峰谷定价',
-            badge: {
-              text: pricing.shortLabel || pricing.label,
-              tone: pricing.offPeak ? ('on' as const) : ('off' as const),
-            },
-            onSelect: runItem(() => onOpenSettings('api')),
-          },
-        ]
-      : []),
-    {
-      key: 'theme',
-      icon: theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />,
-      label: theme === 'light' ? '切换到深色主题' : '切换到浅色主题',
-      badge: { text: theme === 'light' ? '浅色' : '深色', tone: 'off' },
-      onSelect: runItem(onToggleTheme),
-    },
-    ...(onOpenWorkbench
-      ? [
-          {
-            key: 'workbench',
-            icon: <Sparkles className="h-4 w-4" />,
-            label: 'AI 管家 / 内置手册',
-            badge: { text: 'Ctrl K', tone: 'off' as const },
-            onSelect: runItem(onOpenWorkbench),
-          },
-        ]
-      : []),
+    { key: 'density', title: '界面密度', items: [densityItem] },
   ];
 
   const settingsButton = (
@@ -291,6 +410,37 @@ export const TopBar: React.FC<TopBarProps> = ({
       )}
     </IconButton>
   );
+
+  /** 分组菜单的通用渲染：窄屏「更多操作」与宽屏「更多玩法」共用，保证结构一致 */
+  const renderMoreSections = (sections: MoreSection[]) =>
+    sections.map((section) => (
+      <div key={section.key}>
+        <div className="px-2 py-1 text-[11px] text-fg-subtle">{section.title}</div>
+        {section.items.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            role="menuitem"
+            onClick={item.onSelect}
+            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg cursor-pointer"
+          >
+            <span className="shrink-0 text-fg-subtle">{item.icon}</span>
+            <span className="min-w-0 flex-1 truncate">{item.label}</span>
+            {item.badge && (
+              <span
+                className={cn(
+                  'shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-none',
+                  BADGE_TONE[item.badge.tone],
+                  'max-w-[6.5rem] truncate'
+                )}
+              >
+                {item.badge.text}
+              </span>
+            )}
+          </button>
+        ))}
+      </div>
+    ));
 
   return (
     <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
@@ -423,51 +573,37 @@ export const TopBar: React.FC<TopBarProps> = ({
                   aria-label="更多操作"
                   className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
                 >
-                  <div className="px-2 py-1 text-[11px] text-fg-subtle">更多功能</div>
-                  {moreItems.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      role="menuitem"
-                      onClick={item.onSelect}
-                      className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg cursor-pointer"
-                    >
-                      <span className="shrink-0 text-fg-subtle">{item.icon}</span>
-                      <span className="min-w-0 flex-1 truncate">{item.label}</span>
-                      {item.badge && (
-                        <span
-                          className={cn(
-                            'shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-none',
-                            BADGE_TONE[item.badge.tone],
-                            'max-w-[6.5rem] truncate'
-                          )}
-                        >
-                          {item.badge.text}
-                        </span>
-                      )}
-                    </button>
-                  ))}
+                  {renderMoreSections(narrowSections)}
                 </div>
               </>
             )}
           </div>
         </div>
 
-        {/* 宽屏完整图标行 */}
+        {/*
+          宽屏图标行（渐进式披露）：主链路常驻（世界书 / 剧情树 / 联机房间 / 搜索 / 设置 / AI 管家），
+          次级入口按「用到过才显现」自动展开，其余收进「更多玩法」，一键仍可达。
+        */}
         <div className="hidden items-center gap-0.5 sm:flex">
           <IconButton label="世界观 / 世界书" onClick={() => onOpenSettings('worldbooks')}>
             <BookOpen className="h-4 w-4" />
           </IconButton>
-          <IconButton label="我的身份面具" onClick={() => onOpenSettings('personas')}>
-            <User className="h-4 w-4" />
-          </IconButton>
-          <IconButton
-            label={plotActive ? '剧情玩法（已启用，点击查看）' : '剧情玩法（点击设定大致剧情与规则）'}
-            onClick={() => onOpenSettings('plot')}
-            variant={plotActive ? 'info' : 'ghost'}
-          >
-            <Route className="h-4 w-4" />
-          </IconButton>
+          {surfaceFeature('personas') && (
+            <IconButton label="我的身份面具" onClick={() => onOpenSettings('personas')}>
+              <User className="h-4 w-4" />
+            </IconButton>
+          )}
+          {surfaceFeature('plot') && (
+            <IconButton
+              label={
+                plotActive ? '剧情玩法（已启用，点击查看）' : '剧情玩法（点击设定大致剧情与规则）'
+              }
+              onClick={() => onOpenSettings('plot')}
+              variant={plotActive ? 'info' : 'ghost'}
+            >
+              <Route className="h-4 w-4" />
+            </IconButton>
+          )}
           {onOpenStoryGraph && (
             <IconButton
               label="剧情树与时间线（Story Graph）"
@@ -476,7 +612,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <GitBranch className="h-4 w-4" />
             </IconButton>
           )}
-          {onToggleTheater && (
+          {onToggleTheater && surfaceFeature('theater') && (
             <IconButton
               label={theaterActive ? 'AI 自主演戏中（点击打开导演台）' : 'AI 自主演戏（挂机剧场）'}
               aria-pressed={theaterActive}
@@ -511,15 +647,17 @@ export const TopBar: React.FC<TopBarProps> = ({
               )}
             </IconButton>
           )}
-          <IconButton
-            label={autoRead ? '自动朗读已开启（点击关闭）' : '自动朗读已关闭（点击开启）'}
-            aria-pressed={autoRead}
-            onClick={onToggleAutoRead}
-            variant={autoRead ? 'info' : 'ghost'}
-          >
-            {autoRead ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-          </IconButton>
-          {onToggleBgm && (
+          {surfaceFeature('media') && (
+            <IconButton
+              label={autoRead ? '自动朗读已开启（点击关闭）' : '自动朗读已关闭（点击开启）'}
+              aria-pressed={autoRead}
+              onClick={onToggleAutoRead}
+              variant={autoRead ? 'info' : 'ghost'}
+            >
+              {autoRead ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
+            </IconButton>
+          )}
+          {onToggleBgm && surfaceFeature('media') && (
             <IconButton
               label={bgmOn ? '背景氛围音已开启（点击关闭）' : '开启背景氛围音'}
               aria-pressed={bgmOn}
@@ -534,12 +672,43 @@ export const TopBar: React.FC<TopBarProps> = ({
               <Search className="h-4 w-4" />
             </IconButton>
           )}
-          <IconButton
-            label={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
-            onClick={onToggleTheme}
-          >
-            {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
-          </IconButton>
+          {surfaceFeature('media') && (
+            <IconButton
+              label={theme === 'light' ? '切换到深色主题' : '切换到浅色主题'}
+              onClick={onToggleTheme}
+            >
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </IconButton>
+          )}
+          {/* 更多玩法：精简态收纳被折叠的次级入口 + 一键密度切换；完整态仅保留密度开关 */}
+          <div className="relative">
+            <IconButton
+              label="更多玩法"
+              aria-haspopup="menu"
+              aria-expanded={moreOpen}
+              variant={moreOpen ? 'secondary' : 'ghost'}
+              onClick={() => setMoreOpen((v) => !v)}
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </IconButton>
+
+            {moreOpen && (
+              <>
+                <div
+                  className="fixed inset-0 z-20"
+                  onClick={() => setMoreOpen(false)}
+                  aria-hidden="true"
+                />
+                <div
+                  role="menu"
+                  aria-label="更多玩法"
+                  className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
+                >
+                  {renderMoreSections(wideOverflowSections)}
+                </div>
+              </>
+            )}
+          </div>
           {settingsButton}
           {onOpenWorkbench && (
             <IconButton label="AI 管家 / 内置手册（Ctrl + K）" onClick={onOpenWorkbench}>

@@ -63,6 +63,17 @@ const GROUPS: TabItem<GroupId>[] = [
   { id: 'sync', label: '同步与关于', icon: <Cloud className="h-3.5 w-3.5" /> },
 ];
 
+/**
+ * 一级分类的展示层分组标题 / 说明：
+ * 一级 Tab 文案保持不变（外部直达入口与既有习惯），这里补一层更直白的分组语义。
+ */
+const GROUP_META: Record<GroupId, { title: string; description: string }> = {
+  roles: { title: '基础体验', description: '登场角色、我的面具：角色卡与身份相关的设置' },
+  story: { title: '剧场与记忆', description: '世界书、剧情玩法与长期记忆：故事侧的设定' },
+  engine: { title: '引擎与外观', description: '接口与模型、生图语音、界面与正文：模型与表现层' },
+  sync: { title: '同步与进阶', description: '多端加密同步、导入导出与进阶偏好' },
+};
+
 const SUB_TABS: Record<GroupId, Array<{ id: SettingsTab; label: string }>> = {
   roles: [
     { id: 'characters', label: '登场角色' },
@@ -129,8 +140,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
 ];
 
 /**
- * 设定工坊：4 个一级大类 + 顶部紧凑子标签，手机端一屏清爽可见，
- * 同时保持外部 onOpenSettings(tab) 的所有直达入口完全兼容。
+ * 设定工坊：4 个一级大类（带分组标题与说明）+ 顶部紧凑子标签，手机端一屏清爽可见，
+ * 同时保持外部 onOpenSettings(tab) 的所有直达入口与既有 Tab 文案完全兼容。
  */
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -196,6 +207,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ariaLabel="设置分类"
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          {/* 分组标题：点明当前所在分区，11 个子标签不再是一组无名字的按钮 */}
+          <div className="shrink-0 border-b border-line bg-surface/60 px-3 py-1.5 sm:px-4 sm:py-2">
+            <div className="text-xs font-semibold text-fg">{GROUP_META[activeGroup].title}</div>
+            <div className="truncate text-[11px] text-fg-subtle">
+              {GROUP_META[activeGroup].description}
+            </div>
+          </div>
           <div className="relative shrink-0 border-b border-line bg-surface/80 px-3 py-1.5 sm:px-4 sm:py-2">
             <div className="relative flex items-center">
               <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />

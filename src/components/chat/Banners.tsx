@@ -83,8 +83,11 @@ export const SoloIsolationBanner: React.FC<{
   isolatedNames: string[];
   isolatedCount: number;
   onSwitchToMulti: () => void;
-}> = ({ personaName, isolatedNames, isolatedCount, onSwitchToMulti }) => (
-  <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised px-3 py-1.5">
+}> = ({ personaName, isolatedNames, isolatedCount, onSwitchToMulti }) => {
+  // 没有隔离内容时不占一条横幅，避免空闲态堆叠
+  if (isolatedCount <= 0) return null;
+  return (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised px-3 py-1.5">
     <div className="flex min-w-0 items-center gap-1.5">
       <EyeOff className="h-3.5 w-3.5 shrink-0 text-fg-subtle" />
       <span className="truncate text-[11px] leading-relaxed text-fg-muted">
@@ -96,8 +99,9 @@ export const SoloIsolationBanner: React.FC<{
     <Button size="xs" variant="primary" onClick={onSwitchToMulti} title="让所有面具的发言都进入上下文">
       改为多人同场
     </Button>
-  </div>
-);
+    </div>
+  );
+};
 
 /** 剧情里自动登场的配角 */
 export const CastStrip: React.FC<{
@@ -136,28 +140,36 @@ export const CastStrip: React.FC<{
 export const ContextNotice: React.FC<{ omittedCount: number; contextWindow: number }> = ({
   omittedCount,
   contextWindow,
-}) => (
-  <div className="flex shrink-0 items-center gap-1.5 border-b border-line bg-raised/50 px-3 py-1 text-[11px] text-fg-subtle">
-    <span className="h-1 w-1 shrink-0 rounded-full bg-fg-subtle" />
-    模型只看最近 {Math.max(2, contextWindow || 20)} 条消息，更早的 {omittedCount}{' '}
-    条已省略（可在「设置 → 模型与数据」里调大上下文窗口）
-  </div>
-);
+}) => {
+  // 没有被裁掉的上下文时不提示，减少空闲态噪音
+  if (omittedCount <= 0) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-1.5 border-b border-line bg-raised/50 px-3 py-1 text-[11px] text-fg-subtle">
+      <span className="h-1 w-1 shrink-0 rounded-full bg-fg-subtle" />
+      模型只看最近 {Math.max(2, contextWindow || 20)} 条消息，更早的 {omittedCount}{' '}
+      条已省略（可在「设置 → 模型与数据」里调大上下文窗口）
+    </div>
+  );
+};
 
 /** 边打字边预览会激活哪些世界书条目，以及记忆接力可解释入口 */
 export const LiveWorldbookStrip: React.FC<{
   titles: string[];
   omittedCount?: number;
   onOpenInspector?: () => void;
-}> = ({ titles, omittedCount = 0, onOpenInspector }) => (
+}> = ({ titles, omittedCount = 0, onOpenInspector }) => {
+  // 激活条目过多时只露前 3 个，其余收敛成「+N」，避免长串标签把输入区上方撑满
+  const shownTitles = titles.slice(0, 3);
+  const hiddenTitleCount = Math.max(0, titles.length - shownTitles.length);
+  return (
   <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
-    {titles.length > 0 && (
+    {shownTitles.length > 0 && (
       <>
         <span className="flex shrink-0 items-center gap-1 text-[11px] text-warn-fg">
           <BookOpen className="h-3 w-3" />
           已激活世界书:
         </span>
-        {titles.map((title) => (
+        {shownTitles.map((title) => (
           <span
             key={title}
             className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
@@ -165,6 +177,14 @@ export const LiveWorldbookStrip: React.FC<{
             {title}
           </span>
         ))}
+        {hiddenTitleCount > 0 && (
+          <span
+            title={titles.slice(3).join('、')}
+            className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
+          >
+            +{hiddenTitleCount}
+          </span>
+        )}
       </>
     )}
     {omittedCount > 0 && onOpenInspector && (
@@ -178,8 +198,9 @@ export const LiveWorldbookStrip: React.FC<{
         记忆接力 +{omittedCount}
       </button>
     )}
-  </div>
-);
+    </div>
+  );
+};
 
 /* ── 输入区上方的动态提示 ───────────────────────────────── */
 
@@ -311,10 +332,15 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
   canEditResend = false,
   onEditResend,
   isStreaming,
-}) => (
-  <div className="relative z-10 space-y-1.5 px-3 pb-2 empty:hidden">
-    {castNotice && (
+}) => {
+  const [expandedNotices, setExpandedNotices] = useState(false);
+  // 动态提示最多同时露 3 条，其余收进「展开其余提示」，避免输入区上方堆满横幅；
+  // 存储写满 / 请求报错属于关键提示，始终完整可见。
+  const infoNotices: React.ReactNode[] = [];
+  if (castNotice) {
+    infoNotices.push(
       <Alert
+        key="cast"
         tone="success"
         icon={<Sparkles className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -330,10 +356,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         新人物登场：{castNotice} —— 已自动加入角色列表
       </Alert>
-    )}
+    );
+  }
 
-    {placeNotice && (
+  if (placeNotice) {
+    infoNotices.push(
       <Alert
+        key="place"
         tone="info"
         icon={<BookOpen className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -349,10 +378,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         新地点：{placeNotice} —— 已记入世界书
       </Alert>
-    )}
+    );
+  }
 
-    {cardNotice && (
+  if (cardNotice) {
+    infoNotices.push(
       <Alert
+        key="card"
         tone="info"
         icon={<Sparkles className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -368,10 +400,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         {cardNotice}
       </Alert>
-    )}
+    );
+  }
 
-    {plotNotice && (
+  if (plotNotice) {
+    infoNotices.push(
       <Alert
+        key="plot"
         tone="success"
         icon={<Route className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -387,10 +422,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         {plotNotice}
       </Alert>
-    )}
+    );
+  }
 
-    {summaryNotice && (
+  if (summaryNotice) {
+    infoNotices.push(
       <Alert
+        key="summary"
         tone="info"
         icon={<ScrollText className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -406,10 +444,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         {summaryNotice}
       </Alert>
-    )}
+    );
+  }
 
-    {sidecarHint && onConfigureSidecar && onDismissSidecarHint && (
+  if (sidecarHint && onConfigureSidecar && onDismissSidecarHint) {
+    infoNotices.push(
       <Alert
+        key="sidecar"
         tone="info"
         icon={<Sparkles className="mt-px h-3.5 w-3.5 shrink-0" />}
         action={
@@ -427,9 +468,26 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
           ? '长剧情已开启自动摘要，绑定一个免费/本地小模型专门处理摘要和记忆整理，可明显降低主模型消耗。'
           : '对话已超 30 轮，绑定一个免费/本地小模型作「旁路模型」并配合自动摘要与记忆整理，可明显降低主模型消耗。'}
       </Alert>
-    )}
+    );
+  }
 
-    {storageError && (
+  const visibleInfoNotices = expandedNotices ? infoNotices : infoNotices.slice(0, 3);
+  const hiddenNoticeCount = Math.max(0, infoNotices.length - visibleInfoNotices.length);
+
+  return (
+    <div className="relative z-10 space-y-1.5 px-3 pb-2 empty:hidden">
+      {visibleInfoNotices}
+      {hiddenNoticeCount > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpandedNotices((v) => !v)}
+          className="text-[11px] text-fg-subtle transition-colors hover:text-fg cursor-pointer"
+        >
+          {expandedNotices ? '收起提示' : `展开其余 ${hiddenNoticeCount} 条提示`}
+        </button>
+      )}
+
+      {storageError && (
       <Alert
         tone="warn"
         title="本地存储写不进去"
@@ -485,5 +543,6 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
         </div>
       </Alert>
     )}
-  </div>
-);
+    </div>
+  );
+};

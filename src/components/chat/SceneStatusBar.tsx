@@ -13,6 +13,13 @@ import { Badge, cn } from '../ui/index.ts';
 import type { CharacterAffectionStatus } from '../../utils/affection.ts';
 import type { SceneMode } from '../../utils/promptBuilder.ts';
 import type { Character, WorldLedger } from '../../types/index.ts';
+import {
+  FEATURE_VISIBILITY_CHANGE_EVENT,
+  loadFeatureVisibilityPrefs,
+  resolveVisibleFeatures,
+  type FeatureUsageContext,
+  type FeatureVisibilityPrefs,
+} from '../../utils/featureVisibility.ts';
 
 interface SceneStatusBarProps {
   characterName: string;
@@ -106,6 +113,24 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const isWide = useIsWide();
+  // 渐进式披露：舞台 pill 只在「已展开」或「本角色配过立绘/VRM 舞台」时出现，空闲时不再占位
+  const [visibilityPrefs, setVisibilityPrefs] = useState<FeatureVisibilityPrefs>(() =>
+    loadFeatureVisibilityPrefs()
+  );
+
+  useEffect(() => {
+    const refresh = () => setVisibilityPrefs(loadFeatureVisibilityPrefs());
+    window.addEventListener(FEATURE_VISIBILITY_CHANGE_EVENT, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(FEATURE_VISIBILITY_CHANGE_EVENT, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
+  const stageUsage: FeatureUsageContext = { stageConfigured: stageEnabled };
+  const visibility = resolveVisibleFeatures(visibilityPrefs, stageUsage);
+  const stagePillVisible = stageOpen || visibility.visible.stage;
   // 世界状态的时间 / 地点：窄屏不直出，避免顶栏被撑开
   const ledgerLabel = [worldState?.timeLabel?.trim(), worldState?.location?.trim()]
     .filter(Boolean)
@@ -273,9 +298,9 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
         )}
       </button>
 
-      <div className="flex shrink-0 items-center gap-1">
-        {/* 宽屏才直出的两个快捷开关，窄屏在「更多」里 */}
-        {isWide && stageItem && (
+      <div className="flex shrink-0 flex-nowrap items-center gap-1">
+        {/* 宽屏才直出的两个快捷开关，窄屏在「更多」里；空闲未激活时不占位 */}
+        {isWide && stageItem && stagePillVisible && (
           <button
             type="button"
             onClick={stageItem.onSelect}
@@ -290,7 +315,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
             舞台
           </button>
         )}
-        {isWide && locationItem && (
+        {isWide && locationItem && locationCardOpen && (
           <button
             type="button"
             onClick={locationItem.onSelect}
