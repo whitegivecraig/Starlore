@@ -5,7 +5,6 @@
  */
 import type {
   Character,
-  ChatMessage,
   ChatSession,
   SessionSummary,
   UserPersona,

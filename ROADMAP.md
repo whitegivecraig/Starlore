@@ -2,7 +2,7 @@
 
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/textai/issues) 中补充建议或认领感兴趣的方向。
 
-> **当前版本：v0.5.1**。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
+> **当前版本：v0.5.5**。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 > **v0.5.0 细化任务书**：[`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)（里程碑 / 交付物 / 验收标准）。
 
 ---
@@ -15,6 +15,28 @@
 - [x] **联机同房跑团（M3 主体）**：邀请码建房/加入、双上下文成员表、指令上行与收件箱、房主移交；`room:read` 权限与战争迷雾知情范围进入同步协议。
 
 > M2（OPFS 媒体池 GC、同步哈希去重、前端继续瘦身）、联机断线重连与发布链验收不在 alpha 范围内，按「近期」推进。
+
+### v0.5.0 / v0.5.1 / v0.5.5 —— 长剧记得住、带团零门槛
+
+- [x] **v0.5.0 熟人零门槛一键入房**：邀请链接把房间码与可选自建中转写进 `#room=...&relay=...`（不经服务端日志），好友点开或粘贴即自动填入并可直接进房；联机面板内置自建中转配置与一键测速，配套 `docs/deploy-relay.md` 及 Docker / systemd / nginx 部署模板。
+- [x] **v0.5.0 当前存档内聊天记录检索**：顶栏查找栏按展示态文本匹配，命中正文 `<mark>` 高亮并支持循环跳转与上下文折叠；严格限定当前存档、不落盘、不改写原文。存档面板搜索同时召回消息正文并显示命中徽标。
+- [x] **v0.5.1 一次配对 · 多端自动同步**：`SLP-...` 配对码 / `#pair=` 链接绑定多端，每台设备写入自己的 `R<pairId>#d/<deviceId>` 加密槽位；在线每 12 秒及切回前台准实时拉取，离线保留 7 天异步接力；含图超 11MB 自动降级纯文字，避免 413。
+- [x] **v0.5.1 同步安全与合并语义**：`inheritApiSecrets` 同协议校验并拦截占位 Key 跨地址继承；世界书 / 面具 / 扩展在智能合并下按时间戳保留较新版本；关系图谱边渲染细节与移动端底部安全区一并修复。
+- [x] **v0.5.5 新手教程与 AI 管家推荐**：首启六步引导（接模型 → 选角色 → 世界书 / 长期记忆 → 导入导出 → 管家体检），跳过不再打扰且可随时重看；AI 管家按现算列出还能开启的实用功能，支持一键跳转或直接打开开关。
+- [x] **v0.5.5 聚光灯分角接力（`relayMode`）**：多人同场时每轮挑出 1–2 位真正需要开口的角色单独生成短气泡，@点名 / 直接指向者优先，其次照顾连续 3 轮以上沉默的配角；可选小模型旁路，失败 / 非法结果自动回退规则。
+- [x] **v0.5.5 异构多模型导演 2.0**：每个角色可单独绑定接口配置档；发言前可先产出仅自己可见的 1–2 句动机与局势判断（私密内心独白）；整场戏按计划轮数推进节奏。
+- [x] **v0.5.5 跨存档记忆 2.0**：跨存档共享区分「世界观共享 / 往事 / 平行线参考背景」，未来时间线硬屏蔽防剧透并记录原因，最多 4 个候选、总预算 2600 字；提供本轮实际注入 / 未注入明细与 chronicle 截断提示，存档可用纪年序数与时期标签做时间线锚点。
+- [x] **v0.5.5 长线配角自动唤醒与离队约定**：`pickActiveCast` 升级为带提示的排序引擎（场上角色、最近提及、离队待办、记忆悬念加权），活跃上限 5 名；世界演化可写「暂离去向 / 预计返程」，到点自然带人回来并自动销账。
+- [x] **v0.5.5 环境声景层**：独立于 BGM 的第二音轨，雨声 / 壁炉 / 风声 / 酒馆真实录音双声部循环，按世界状态的天气与地点自动切换，音量互不干扰。
+- [x] **v0.5.5 外部平台模组包适配**：工坊直装 SillyTavern / TavernAI V1、V2/V3 角色卡（含 `character_book`、正则脚本）与独立 Lorebook JSON，统一转成标准 `.starlorepack` 走既有安装 / 版本检测 / lint；另附《潮汐之下》完整开团预设。
+
+### 工程与记忆底座
+
+- [x] **SQLite 摘要检索 Schema v2**（v0.3.7 落地）：`memory_db.rs` 为 `memory_docs` / FTS 增加 `doc_type`（`message` / `summary`），旧库原地 ALTER / 重建平滑迁移且保留已有索引，折叠摘要可经 FTS5 + CJK bigram 召回；`cargo test --lib` 覆盖迁移幂等、摘要召回与 `max_msg_index` 过滤。
+- [x] **Rust 验证进入 CI**：`.github/workflows/ci.yml` 新增独立 `rust-verify` job（Ubuntu + Tauri 系统依赖 + Cargo 缓存），与前端 `verify` 并行执行 `cargo test --lib`（本机实测 13/13 通过）。
+- [x] **状态订阅粒度拆分**：`AppStoreProvider` 拆分为 `Actions / Config / Entities / Sessions` 四个细粒度 Context 切片并保留 `useAppStore()` 向后兼容，流式吐字期间不再触发配置/旁侧面板的全局重渲染。
+- [x] **OPFS 媒体池保守 GC 与引用缓存**：`opfsVault.ts` 落地 `deleteOpfsMedia` / `gcOpfsMedia`（限流 + 保护集防误删），`mediaVault.ts` 补齐媒体引用扫描与对象级缓存，`useStorePersistence.ts` 在分片稳定落盘后后台保守清理孤立分片。
+- [x] **核心模块拆瘦与渐进式披露**：`vite.config.ts` 开发代理抽离至 `scripts/devProxyPlugin.ts`；`sessionMemory.ts` 拆分为 `src/utils/sessionMemory/*` 子模块；`RoomModal.tsx` 拆分为 `src/components/room/*`；新增 `featureVisibility.ts` 对顶栏/状态栏与设置导航做渐进式披露。
 
 ### v0.2.0 —— 核心剧场能力成型
 
@@ -80,18 +102,15 @@
 
 ---
 
-## 近期计划（v0.5.0）
+## 近期计划（M2 收尾）
 
-> 细化任务书见 [`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)；里程碑 M1→M4 顺序推进，M3（联机房）若拖期可顺延为 v0.5.1，不阻塞其余交付。
+> M1（关系图谱）、M3 主体（联机同房）与 M2 核心工程项（OPFS 保守 GC、`vite.config.ts` 代理抽离、`sessionMemory.ts` 与 `RoomModal.tsx` 拆瘦）已落地，见「已完成」。细化任务书见 [`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)。
 
-- [ ] **关系图谱可视化（M1）**：把角色设定、好感度变化、共现互动聚合成可缩放关系图，支持按角色筛选「谁知道谁、谁恨谁」，并直接从图上跳到证据消息；纯派生自现有字段，旧存档零改动。底层新增 `src/utils/relationGraph.ts`，视图落在 `StoryGraphModal` 新标签页。
-- [ ] **媒体外置收尾（M2）**：OPFS 媒体池补引用索引与保守 GC（当前只写不删），保存落盘按引用缓存省掉全量遍历；同步包按哈希协商、仅补传缺失分片，接收端合并后重建索引。
-- [ ] **模块持续瘦身与测试补全（M2）**：继续拆 `useChatGeneration.ts`（905 行）、`sessionMemory.ts`（878 行）与 `vite.config.ts` 内联 dev 代理插件（抽至 `scripts/devProxyPlugin.ts`）；同步 / 导入 / 更新器补齐单测矩阵。
-- [ ] **联机同房跑团（M3，beta）**：前置已就绪（`syncDelta.ts` 会话级 diff + `syncClient.ts` 加密通道）；新增 `relayHost.ts`（host 权威状态、房间生命周期、回合事件广播）与 peer 客户端、房间面板 UI。只同步消息增量与知情范围，不做全量存档广播；房主移交 / 断线重连 / guest 越权拒绝需有测试。**进度**：协议层（`roomProtocol.ts`）、host 状态机（`relayHost.ts`）、guest 客户端（`roomPeerClient.ts`）、React 绑定（`useRoomChannel.ts`）与房间面板（`RoomModal.tsx`，顶栏入口）已落地；三处中转已支持房间键的覆盖写与前缀列举；`roomProtocol.test.ts` / `relayHost.test.ts` 通过，另完成浏览器双标签页真机验收（开房 → 加入 → 指令回填 → 关房）。房主移交、断线重连、扩展侧 `room:read` 权限为顺延项。
+- [ ] **同步媒体哈希去重（M2 剩余）**：同步包按哈希协商、仅补传缺失媒体分片，接收端合并后重建索引。
+- [ ] **剩余超长模块继续瘦身与测试补全（M2 剩余）**：继续拆 `useChatGeneration.ts`（1,028 行）、`ChatView.tsx`（1,247 行）与 `useRoomChannel.ts`（971 行）；同步 / 导入 / 更新器补齐单测矩阵。
 
 ## 中长期探索（v0.6+）
 
 - [ ] **Web Worker 化重计算**：把 `ragMemory.ts` 的 BM25/向量计算与 `importAssets.ts` 的大文档切分移出主线程；改造时需保持现有单测的同步 import 路径可用。
-- [ ] **SQLite 摘要检索（Schema v2）**：现有 `memory_docs` 主键为 `(session_id, msg_index)`，而 `SessionSummary` 没有 `msg_index`，需新增 `doc_type` 列或独立摘要表，并重定义 `max_msg_index` 的过滤语义。
 - [ ] **更多酒馆生态规范**：完善 V3 角色卡扩展字段（`assets` 多资产差分、`group_only_greetings` 群聊专属开场白）的导入导出与预设兼容。
 - [ ] **鸿蒙 / iOS 跨端探索**：在保持个人站 Web 优先的前提下，探索 ArkWeb / Capacitor 等轻量封装方案。

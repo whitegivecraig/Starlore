@@ -304,6 +304,15 @@ try {
     `return document.querySelector('#root')?.children.length > 0 && !!document.querySelector('button[aria-label*="AI 管家"]');`,
     'app initial mount'
   );
+  // 首启 600ms 后会弹出新手教程（z=80），等它出现并点击跳过（同时验证教程正常弹出且写入已看标记）
+  await waitForExpr(
+    cdp,
+    `const btn = document.querySelector('button[aria-label="跳过教程"]');
+     if (!btn) return false;
+     btn.click();
+     return true;`,
+    'onboarding tour dismissed'
+  );
   console.log('[e2e] 1/12 首屏挂载正常');
 
   // 2. 新建会话
@@ -804,8 +813,71 @@ try {
   assert(discoverOpened, '登场角色工具栏缺少「示例库」入口');
   await waitForExpr(
     cdp,
-    `return document.body.innerText.includes('原创示例、订阅源与模组工坊');`,
+    `return document.body.innerText.includes('订阅源与模组工坊');`,
     'discover modal opened'
+  );
+  const e2eFeedJson = JSON.stringify({
+    name: 'E2E 离线订阅源',
+    license: 'MIT',
+    packs: [
+      {
+        id: 'e2e-fog-harbor',
+        name: '雾港回声（E2E 示例）',
+        version: '1.0.0',
+        description: 'E2E 自动化验证用最小模组包',
+        license: 'MIT',
+        tags: ['E2E'],
+        pack: {
+          format: 'starlorepack',
+          schemaVersion: 1,
+          createdAt: Date.now(),
+          name: '雾港回声',
+          description: 'E2E 最小模组包',
+          mediaPool: {},
+          characters: [
+            {
+              id: 'e2e-fog-char',
+              name: '雾港信使',
+              avatar: '🌫️',
+              tagline: '码头夜班信使',
+              personality: '寡言、谨慎',
+              scenario: '雾夜码头',
+              firstMessage: '灯塔快熄了。',
+            },
+          ],
+          worldbooks: [],
+          textRules: [],
+          extensions: [],
+        },
+      },
+    ],
+  });
+  const feedParsed = await cdp.eval(`(() => {
+    const details = [...document.querySelectorAll('details')].find((d) =>
+      d.textContent?.includes('或直接粘贴订阅源 JSON')
+    );
+    if (!details) return false;
+    details.open = true;
+    const ta = details.querySelector('textarea');
+    if (!ta) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(ta, ${JSON.stringify(e2eFeedJson)});
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  assert(feedParsed, '订阅源弹窗缺少离线 JSON 粘贴输入框');
+  await waitForExpr(
+    cdp,
+    `const btn = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '解析 JSON');
+     if (!btn || btn.disabled) return false;
+     btn.click();
+     return true;`,
+    'parse BYO feed json button enabled and clicked'
+  );
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('来源：E2E 离线订阅源');`,
+    'BYO feed parsed'
   );
   await cdp.eval(`(() => {
     const tab = [...document.querySelectorAll('button')].find(b => b.textContent?.includes('模组工坊'));
@@ -813,12 +885,12 @@ try {
   })()`);
   await waitForExpr(
     cdp,
-    `return document.body.innerText.includes('雾港回声（示例·赛博悬疑）');`,
+    `return document.body.innerText.includes('雾港回声（E2E 示例）');`,
     'sample module pack card rendered'
   );
   const packInstalled = await cdp.eval(`(() => {
     const cards = [...document.querySelectorAll('div')].filter(
-      (d) => d.textContent?.includes('雾港回声（示例·赛博悬疑）') && d.textContent?.includes('一键直装')
+      (d) => d.textContent?.includes('雾港回声（E2E 示例）') && d.textContent?.includes('一键直装')
     );
     const card = cards[cards.length - 1];
     const btn = [...(card?.querySelectorAll('button') || [])].find(
@@ -1520,7 +1592,7 @@ try {
   await guestCdp.call('Page.enable');
   await guestCdp.call('Runtime.enable');
   const guestPatch = await guestCdp.call('Page.addScriptToEvaluateOnNewDocument', {
-    source: relayPatchSource,
+    source: `${relayPatchSource}\ntry { localStorage.setItem('starlore-onboarding-v1', 'done'); } catch {}`,
   });
   await guestCdp.call('Page.navigate', { url: baseUrl });
   await waitForExpr(guestCdp, relayHydratedProbe, 'guest tab hydrated', 30_000);

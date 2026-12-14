@@ -59,6 +59,9 @@ src-tauri/gen/android/app/src/main/jniLibs/
 .loomy-*/
 .tmp-audit/
 
+# 本地开发记忆备份压缩包（保留在用户磁盘，仅忽略版本控制）
+dev-memory-backup-*.zip
+
 # Python 字节码缓存
 __pycache__/
 *.py[cod]
