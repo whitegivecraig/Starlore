@@ -8,6 +8,9 @@ import {
 } from './llmProtocols.ts';
 import { applyDisableThinkingParams } from './thinkingControl.ts';
 import { buildSamplingFields } from './samplingProfile.ts';
+import { nativeFetch } from './nativeHttp.ts';
+import { fetchAvailableModelsDetailed, normalizeRelayBaseUrl } from './llmModels.ts';
+import type { FetchAvailableModelsOptions } from './llmModels.ts';
 
 export { applyDisableThinkingParams, isDeepSeekV4Model } from './thinkingControl.ts';
 export {
@@ -26,10 +29,6 @@ export interface StreamOptions {
   onReasoning?: (fullText: string) => void;
   /** 结束原因：length 表示被 max_tokens 截断，可用于「继续生成」 */
   onFinishReason?: (reason: string) => void;
-}
-
-function normalizeBaseUrl(baseUrl: string): string {
-  return baseUrl.trim().replace(/\/+$/, '');
 }
 
 /** 首字等待上限默认值（秒）：本地模型冷启动 + 长提示词预填充，45 秒远远不够 */
@@ -90,7 +89,7 @@ export function resolveProxiedRequest(
   proxyUrl?: string,
   proxyToken?: string
 ): { url: string; headers: Record<string, string> } {
-  const cleanBase = normalizeBaseUrl(baseUrl || 'https://api.openai.com/v1');
+  const cleanBase = normalizeRelayBaseUrl(baseUrl || 'https://api.openai.com/v1');
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
   const cleanProxy = (proxyUrl || '').trim().replace(/\/+$/, '');
   const cleanProxyToken = (proxyToken || '').trim();
@@ -174,11 +173,12 @@ export async function streamChatCompletion({
     apiConfig.proxyToken
   );
 
-  const response = await fetch(url, {
+  const response = await nativeFetch(url, {
     method: 'POST',
     headers,
     signal,
     body: JSON.stringify(payload),
+    stream: true,
   });
 
   if (!response.ok) {
@@ -338,7 +338,7 @@ export async function requestChatCompletion(params: {
     apiConfig.proxyUrl,
     apiConfig.proxyToken
   );
-  const res = await fetch(url, {
+  const res = await nativeFetch(url, {
     method: 'POST',
     headers,
     signal,
@@ -360,33 +360,29 @@ export async function requestChatCompletion(params: {
   return text;
 }
 
+/**
+ * 拉取模型列表。保留旧的 4 参数签名，第 5 参可选（协议 / 信号 / 注入 fetch）。
+ * 根域名缺 /v1、误粘端点后缀、HTML 控制台页等由 llmModels 统一兜底。
+ */
 export async function fetchAvailableModels(
   baseUrl: string,
   apiKey: string,
   proxyUrl?: string,
-  proxyToken?: string
+  proxyToken?: string,
+  options?: FetchAvailableModelsOptions
 ): Promise<string[]> {
-  const rawHeaders: Record<string, string> = {};
-  if (apiKey.trim()) {
-    rawHeaders['Authorization'] = `Bearer ${apiKey.trim()}`;
-  }
-  const { url, headers } = resolveProxiedRequest(baseUrl, '/models', rawHeaders, proxyUrl, proxyToken);
-  const res = await fetch(url, {
-    headers,
-    signal: typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal ? AbortSignal.timeout(15_000) : undefined,
+  const result = await fetchAvailableModelsDetailed(baseUrl, apiKey, {
+    protocol: options?.protocol,
+    signal: options?.signal,
+    fetchFn: options?.fetchFn,
+    resolveRequest: (base, path, headers) =>
+      resolveProxiedRequest(base, path, headers, proxyUrl, proxyToken),
   });
-  if (!res.ok) {
-    throw new Error(`获取模型列表失败 (${res.status})`);
-  }
-  const data = await res.json();
-  if (Array.isArray(data?.data)) {
-    return data.data
-      .map((item: { id?: string }) => item.id)
-      .filter((id: unknown): id is string => typeof id === 'string')
-      .sort();
-  }
-  return [];
+  return result.models;
 }
+
+/** 透出详细结果（含 resolvedBaseUrl / usedV1Fallback），供 UI 提示「已自动补全 /v1」 */
+export { fetchAvailableModelsDetailed };
 
 /** 是否指向本机/局域网上的推理服务（LM Studio、Ollama、vLLM 等） */
 export function isLocalBaseUrl(baseUrl: string): boolean {

@@ -1,4 +1,6 @@
-import type { VoiceProfile } from '../types/index.ts';
+import type { LlmProtocol, VoiceProfile } from '../types/index.ts';
+import { fetchAvailableModelsDetailed } from './llmModels.ts';
+import { resolveProxiedRequest } from './llmClient.ts';
 
 /**
  * 生图 / 朗读 / 识别三家能力各自可以指向不同接口，但用户脑子里想的是「供应商」。
@@ -215,41 +217,46 @@ const KIND_PATTERNS: Record<MediaKind, RegExp> = {
   stt: /(whisper|transcri|asr|sensevoice|paraformer|speech-to-text)/i,
 };
 
-function trimUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
-}
-
 /**
  * 拉接口的 /models 再按能力筛。多数厂商（OpenAI、硅基流动、中转站）都有这个接口；
  * 智谱没有，所以它在目录里内置了清单，拉不到也不会空手。
+ *
+ * Base URL 清洗、/v1 自动补全、非标准返回解析都复用 llmModels；代理透传复用 resolveProxiedRequest。
  */
 export async function fetchVendorModels(opts: {
   baseUrl: string;
   apiKey: string;
   kind: MediaKind;
   signal?: AbortSignal;
+  /** 默认 openai 兼容头；Anthropic / Gemini 原生接口可显式指定 */
+  protocol?: LlmProtocol;
+  proxyUrl?: string;
+  proxyToken?: string;
+  /** 单测注入用 */
+  fetchFn?: typeof fetch;
 }): Promise<{ models: string[]; total: number; filtered: boolean }> {
-  const base = trimUrl(opts.baseUrl || 'https://api.openai.com/v1');
-  const headers: Record<string, string> = {};
-  if (opts.apiKey.trim()) headers['Authorization'] = `Bearer ${opts.apiKey.trim()}`;
-
-  const res = await fetch(`${base}/models`, { headers, signal: opts.signal });
-  if (!res.ok) {
-    if (res.status === 404) {
+  let all: string[];
+  try {
+    const detail = await fetchAvailableModelsDetailed(opts.baseUrl, opts.apiKey, {
+      protocol: opts.protocol,
+      signal: opts.signal,
+      fetchFn: opts.fetchFn,
+      resolveRequest: (base, path, headers) =>
+        resolveProxiedRequest(base, path, headers, opts.proxyUrl, opts.proxyToken),
+    });
+    all = detail.models;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    // 保留原有的「内置清单兜底」提示，避免用户以为功能坏了
+    if (/\(404\)/.test(message)) {
       throw new Error('这个接口没有 /models 列表（智谱、火山都是如此），已使用内置模型清单');
     }
-    if (res.status === 401 || res.status === 403) {
+    if (/\(401\)|\(403\)/.test(message)) {
       throw new Error('拉取失败：API Key 无效或没权限');
     }
-    throw new Error(`拉取模型列表失败 (${res.status})`);
+    throw err;
   }
 
-  const data = await res.json();
-  const all: string[] = Array.isArray(data?.data)
-    ? data.data
-        .map((item: { id?: string }) => item.id)
-        .filter((id: unknown): id is string => typeof id === 'string')
-    : [];
   const matched = all.filter((id) => KIND_PATTERNS[opts.kind].test(id));
   return {
     models: (matched.length > 0 ? matched : all).sort(),
