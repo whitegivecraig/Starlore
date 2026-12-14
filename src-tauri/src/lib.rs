@@ -1,4 +1,5 @@
 mod memory_db;
+mod net_proxy;
 mod stage_assets;
 
 use serde::{Deserialize, Serialize};
@@ -293,6 +294,9 @@ pub fn run() {
       pick_stage_model_source,
       import_stage_model,
       delete_stage_model,
+      net_proxy::native_http_fetch,
+      net_proxy::native_http_stream_start,
+      net_proxy::native_http_stream_abort,
       memory_db::memory_index_session,
       memory_db::memory_index_summaries,
       memory_db::memory_search_fts,

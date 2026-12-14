@@ -21,6 +21,15 @@ tauri-build = { version = "2.8.0", features = [] }
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
+# 原生 HTTP 底座：纯 rustls（ring）TLS，严禁 OpenSSL/aws-lc，桌面/安卓 WebView 直连第三方中转站绕开 CORS 预检。
+# 与 tauri 官方 rustls-tls 方案一致：reqwest/rustls-no-provider + 显式安装 ring provider。
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "gzip", "deflate"] }
+futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await"] }
+rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+# 流式分片以 base64 经 Tauri Event 传输，避免多字节 UTF-8 跨片损坏。
+base64 = "0.23.1"
+# 流式任务：abort 取消信号（watch channel）+ select! 宏并发等待。
+tokio = { version = "1", default-features = false, features = ["sync", "macros"] }
 tauri = { version = "2.13.0", features = ["protocol-asset"] }
 tauri-plugin-log = "2"
 rusqlite = { version = "0.32", features = ["bundled"] }

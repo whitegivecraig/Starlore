@@ -1,0 +1,521 @@
+//! 原生 HTTP 请求底座：让 WebView 内的前端绕过浏览器 CORS 预检，直连第三方中转站。
+//!
+//! - 桌面端 / Android 端通过 reqwest（纯 rustls/ring TLS，无 OpenSSL/aws-lc）在系统网络栈发请求，
+//!   WebView 的 CORS 预检限制不生效；Web 端不加载本模块，前端透明回退 `window.fetch`。
+//! - 仅允许 `http://` / `https://`；过滤 hop-by-hop 与来源相关请求头，避免调用方注入
+//!   `host` / `origin` / `referer` / `content-length` / `connection` 等敏感头。
+//! - 非流式命令默认 30s 总超时；流式命令仅限制连接建立超时（30s），避免长连接 SSE 被误杀。
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use base64::Engine as _;
+use futures_util::StreamExt as _;
+use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter};
+
+/// 非流式请求默认总超时（毫秒）。
+pub(crate) const DEFAULT_TIMEOUT_MS: u64 = 30_000;
+/// 允许调用方覆盖的超时上限（毫秒），防止超长挂起。
+pub(crate) const MAX_TIMEOUT_MS: u64 = 300_000;
+/// 连接建立超时（秒），流式与非流式共用。
+pub(crate) const CONNECT_TIMEOUT_SECS: u64 = 30;
+/// 安全跟随的最大重定向次数。
+pub(crate) const MAX_REDIRECTS: usize = 5;
+/// 禁止调用方透传的请求头（hop-by-hop / 来源伪造风险）。
+pub(crate) const BLOCKED_REQUEST_HEADERS: &[&str] =
+  &["host", "origin", "referer", "content-length", "connection"];
+/// 流式事件前缀：`native-http-chunk:<request_id>`。
+pub(crate) const STREAM_EVENT_PREFIX: &str = "native-http-chunk:";
+/// 允许的流式请求 id 最大长度。
+pub(crate) const MAX_REQUEST_ID_LEN: usize = 128;
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NativeHttpRequest {
+  /// 目标地址，仅允许 http:// / https://。
+  pub url: String,
+  #[serde(default)]
+  pub method: Option<String>,
+  #[serde(default)]
+  pub headers: Option<HashMap<String, String>>,
+  #[serde(default)]
+  pub body: Option<String>,
+  /// 非流式请求总超时（毫秒）；缺省 30s，封顶 MAX_TIMEOUT_MS。
+  #[serde(default)]
+  pub timeout_ms: Option<u64>,
+  /// 流式请求 id（由前端生成并先订阅，避免事件丢失）；缺省时后端自动生成。
+  #[serde(default)]
+  pub request_id: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct NativeHttpResult {
+  pub status: u16,
+  pub status_text: String,
+  pub headers: HashMap<String, String>,
+  pub body: String,
+}
+
+/// 流式事件负载，经 Tauri Event `native-http-chunk:<request_id>` 推送给前端。
+#[derive(Debug, Clone, Serialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum StreamEvent {
+  Headers {
+    status: u16,
+    status_text: String,
+    headers: HashMap<String, String>,
+  },
+  /// `data` 为 base64 编码的原始字节分片，保证多字节 UTF-8 字符跨片不损坏。
+  Chunk { data: String },
+  End,
+  Error { message: String },
+}
+
+/* ------------------------------- 纯函数：安全边界 ------------------------------- */
+
+/// 仅放行 http / https 协议（大小写不敏感），拒绝空 URL 与其它 scheme。
+pub(crate) fn is_safe_scheme(url: &str) -> bool {
+  let lower = url.trim().to_ascii_lowercase();
+  lower.starts_with("http://") || lower.starts_with("https://")
+}
+
+/// 校验并归一化请求 URL。
+pub(crate) fn validate_url(raw: &str) -> Result<String, String> {
+  let trimmed = raw.trim();
+  if !is_safe_scheme(trimmed) {
+    return Err(format!(
+      "unsupported url scheme or empty url (only http/https allowed): {raw}"
+    ));
+  }
+  Ok(trimmed.to_string())
+}
+
+/// 过滤不安全请求头后构建 HeaderMap；非法头名/头值直接报错。
+pub(crate) fn filter_headers(raw: &HashMap<String, String>) -> Result<HeaderMap, String> {
+  let mut map = HeaderMap::with_capacity(raw.len());
+  for (name, value) in raw {
+    let lowered = name.trim().to_ascii_lowercase();
+    if BLOCKED_REQUEST_HEADERS.contains(&lowered.as_str()) {
+      continue;
+    }
+    let header_name = HeaderName::from_bytes(name.trim().as_bytes())
+      .map_err(|e| format!("invalid header name {name:?}: {e}"))?;
+    let header_value = HeaderValue::from_str(value)
+      .map_err(|e| format!("invalid header value for {name:?}: {e}"))?;
+    map.append(header_name, header_value);
+  }
+  Ok(map)
+}
+
+/// 解析请求方法，限定在安全方法集合内。
+pub(crate) fn parse_method(raw: Option<&str>) -> Result<reqwest::Method, String> {
+  let method = raw.unwrap_or("GET").trim().to_ascii_uppercase();
+  match method.as_str() {
+    "GET" => Ok(reqwest::Method::GET),
+    "POST" => Ok(reqwest::Method::POST),
+    "PUT" => Ok(reqwest::Method::PUT),
+    "PATCH" => Ok(reqwest::Method::PATCH),
+    "DELETE" => Ok(reqwest::Method::DELETE),
+    "HEAD" => Ok(reqwest::Method::HEAD),
+    "OPTIONS" => Ok(reqwest::Method::OPTIONS),
+    other => Err(format!("unsupported http method: {other}")),
+  }
+}
+
+/// 解析非流式请求超时：缺省 30s，显式值封顶 MAX_TIMEOUT_MS。
+pub(crate) fn resolve_timeout_ms(requested: Option<u64>) -> u64 {
+  requested
+    .map(|v| v.min(MAX_TIMEOUT_MS))
+    .unwrap_or(DEFAULT_TIMEOUT_MS)
+}
+
+/// 已跟随 previous 次重定向时是否继续跟随（最多 MAX_REDIRECTS 次）。
+pub(crate) fn should_follow_redirect(previous: usize) -> bool {
+  previous < MAX_REDIRECTS
+}
+
+/// 重定向策略：最多 5 次，且只允许停留在 http/https（阻止降级到奇异 scheme）。
+pub(crate) fn redirect_policy() -> reqwest::redirect::Policy {
+  reqwest::redirect::Policy::custom(|attempt| {
+    let scheme = attempt.url().scheme().to_string();
+    if !is_safe_scheme(&scheme) {
+      return attempt.error(format!("redirect to non-http(s) scheme blocked: {scheme}"));
+    }
+    if should_follow_redirect(attempt.previous().len()) {
+      attempt.follow()
+    } else {
+      attempt.stop()
+    }
+  })
+}
+
+/// 校验前端传入的流式请求 id：非空、限长、仅 [A-Za-z0-9._-]，保证事件名安全。
+pub(crate) fn sanitize_request_id(raw: &str) -> Result<String, String> {
+  let ok = !raw.is_empty()
+    && raw.len() <= MAX_REQUEST_ID_LEN
+    && raw
+      .chars()
+      .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.');
+  if ok {
+    Ok(raw.to_string())
+  } else {
+    Err(format!("invalid request id: {raw:?}"))
+  }
+}
+
+pub(crate) fn next_request_id() -> String {
+  use std::sync::atomic::{AtomicU64, Ordering};
+  static COUNTER: AtomicU64 = AtomicU64::new(0);
+  let seq = COUNTER.fetch_add(1, Ordering::Relaxed);
+  let ts = SystemTime::now()
+    .duration_since(UNIX_EPOCH)
+    .map(|d| d.as_millis())
+    .unwrap_or(0);
+  format!("nhs-{ts:x}-{seq}")
+}
+
+/* --------------------------------- 运行时装配 --------------------------------- */
+
+/// reqwest 在 `rustls-no-provider` 下要求进程级默认 CryptoProvider；
+/// ring 为纯 Rust 实现，Windows x64 与 Android aarch64（NDK）交叉编译均无额外工具链依赖。
+static CRYPTO_PROVIDER: OnceLock<()> = OnceLock::new();
+
+pub(crate) fn ensure_crypto_provider() {
+  CRYPTO_PROVIDER.get_or_init(|| {
+    // rustls 0.23.48+ 将 ring provider 标记为 deprecated（不支持后量子算法），
+    // 但 ring 仍是 Windows x64 / Android NDK aarch64 交叉编译最稳的纯 Rust provider；
+    // 当前场景 TLS 1.2/1.3 + WebPKI 校验足够，显式豁免该弃用告警。
+    #[allow(deprecated)]
+    let provider = rustls::crypto::ring::default_provider();
+    let _ = provider.install_default();
+  });
+}
+
+fn header_map_to_hashmap(map: &HeaderMap) -> HashMap<String, String> {
+  let mut out = HashMap::with_capacity(map.len());
+  for (name, value) in map {
+    // 响应头按可见 ASCII 解释即可；异常字节退化为 lossy，避免整请求失败。
+    out.insert(
+      name.as_str().to_string(),
+      String::from_utf8_lossy(value.as_bytes()).into_owned(),
+    );
+  }
+  out
+}
+
+fn status_text(status: reqwest::StatusCode) -> String {
+  status.canonical_reason().unwrap_or("").to_string()
+}
+
+/// 非流式客户端：总超时 + 连接超时 + 受限重定向。
+fn build_client(total_timeout: Duration) -> Result<reqwest::Client, String> {
+  reqwest::Client::builder()
+    .redirect(redirect_policy())
+    .timeout(total_timeout)
+    .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+    .build()
+    .map_err(|e| e.to_string())
+}
+
+/// 流式客户端：不设置总超时（SSE 可能长时间存活），仅限制连接建立。
+fn build_stream_client() -> Result<reqwest::Client, String> {
+  reqwest::Client::builder()
+    .redirect(redirect_policy())
+    .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
+    .build()
+    .map_err(|e| e.to_string())
+}
+
+/* --------------------------------- Tauri 命令 --------------------------------- */
+
+/// 非流式请求：用于 `/models`、余额查询、非流式补全等一次性响应。
+#[tauri::command]
+pub(crate) async fn native_http_fetch(req: NativeHttpRequest) -> Result<NativeHttpResult, String> {
+  ensure_crypto_provider();
+  let url = validate_url(&req.url)?;
+  let method = parse_method(req.method.as_deref())?;
+  let headers = req
+    .headers
+    .as_ref()
+    .map(filter_headers)
+    .transpose()?
+    .unwrap_or_default();
+  let timeout = Duration::from_millis(resolve_timeout_ms(req.timeout_ms));
+  let client = build_client(timeout)?;
+
+  let mut builder = client.request(method, &url).headers(headers);
+  if let Some(body) = req.body {
+    builder = builder.body(body);
+  }
+  let response = builder.send().await.map_err(|e| e.to_string())?;
+  let status = response.status();
+  let headers = header_map_to_hashmap(response.headers());
+  let body = response.text().await.map_err(|e| e.to_string())?;
+
+  Ok(NativeHttpResult {
+    status: status.as_u16(),
+    status_text: status_text(status),
+    headers,
+    body,
+  })
+}
+
+/// 流式任务注册表：request_id -> 取消信号发送端。
+type AbortSenders = HashMap<String, tokio::sync::watch::Sender<bool>>;
+static ABORT_SENDERS: LazyLock<Mutex<AbortSenders>> =
+  LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// RAII 注册守卫：任务退出（正常/出错/被取消）时清理注册表项。
+struct AbortRegistration(String);
+
+impl AbortRegistration {
+  fn new(request_id: String, sender: tokio::sync::watch::Sender<bool>) -> Self {
+    if let Ok(mut map) = ABORT_SENDERS.lock() {
+      map.insert(request_id.clone(), sender);
+    }
+    Self(request_id)
+  }
+}
+
+impl Drop for AbortRegistration {
+  fn drop(&mut self) {
+    if let Ok(mut map) = ABORT_SENDERS.lock() {
+      map.remove(&self.0);
+    }
+  }
+}
+
+fn emit_stream_event(app: &AppHandle, request_id: &str, event: StreamEvent) -> tauri::Result<()> {
+  let event_name = format!("{STREAM_EVENT_PREFIX}{request_id}");
+  app.emit(&event_name, event)
+}
+
+/// 启动流式请求（SSE 聊天）：后台读取字节流并经 Tauri Event 推送分片。
+#[tauri::command]
+pub(crate) async fn native_http_stream_start(
+  app: AppHandle,
+  req: NativeHttpRequest,
+) -> Result<String, String> {
+  ensure_crypto_provider();
+  let url = validate_url(&req.url)?;
+  let method = parse_method(req.method.as_deref())?;
+  let headers = req
+    .headers
+    .as_ref()
+    .map(filter_headers)
+    .transpose()?
+    .unwrap_or_default();
+  let request_id = match req.request_id.as_deref() {
+    Some(raw) => sanitize_request_id(raw)?,
+    None => next_request_id(),
+  };
+  let client = build_stream_client()?;
+  let (sender, mut receiver) = tokio::sync::watch::channel(false);
+  let registration = AbortRegistration::new(request_id.clone(), sender);
+  let task_request_id = request_id.clone();
+
+  tauri::async_runtime::spawn(async move {
+    let request_id = task_request_id;
+    // 守卫随任务存活；任务结束即从注册表移除，abort 之后天然失效。
+    let _guard = registration;
+    let mut builder = client.request(method, &url).headers(headers);
+    if let Some(body) = req.body {
+      builder = builder.body(body);
+    }
+    let response = match builder.send().await {
+      Ok(response) => response,
+      Err(err) => {
+        let _ = emit_stream_event(
+          &app,
+          &request_id,
+          StreamEvent::Error {
+            message: err.to_string(),
+          },
+        );
+        return;
+      }
+    };
+
+    let status = response.status();
+    let _ = emit_stream_event(
+      &app,
+      &request_id,
+      StreamEvent::Headers {
+        status: status.as_u16(),
+        status_text: status_text(status),
+        headers: header_map_to_hashmap(response.headers()),
+      },
+    );
+
+    let mut byte_stream = response.bytes_stream();
+    loop {
+      tokio::select! {
+        changed = receiver.changed() => {
+          // 收到 abort 信号，或发送端被清理（任务已被外部移除）：终止上游读取。
+          if changed.is_err() || *receiver.borrow() {
+            break;
+          }
+        }
+        next = byte_stream.next() => {
+          match next {
+            Some(Ok(bytes)) => {
+              let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
+              if emit_stream_event(&app, &request_id, StreamEvent::Chunk { data: encoded }).is_err() {
+                break;
+              }
+            }
+            Some(Err(err)) => {
+              let _ = emit_stream_event(
+                &app,
+                &request_id,
+                StreamEvent::Error { message: err.to_string() },
+              );
+              break;
+            }
+            None => {
+              let _ = emit_stream_event(&app, &request_id, StreamEvent::End);
+              break;
+            }
+          }
+        }
+      }
+    }
+  });
+
+  Ok(request_id)
+}
+
+/// 主动取消流式请求：触发 abort 信号并立即清理任务表；幂等。
+#[tauri::command]
+pub(crate) fn native_http_stream_abort(request_id: String) -> Result<(), String> {
+  let sender = ABORT_SENDERS
+    .lock()
+    .ok()
+    .and_then(|mut map| map.remove(&request_id));
+  if let Some(sender) = sender {
+    // 即便接收端已退出也返回 Ok（watch 允许无接收者的 send）。
+    let _ = sender.send(true);
+  }
+  Ok(())
+}
+
+/* ---------------------------------- 单元测试 ---------------------------------- */
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn url_protocol_validation_accepts_only_http_and_https() {
+    assert!(is_safe_scheme("http://example.com/v1/models"));
+    assert!(is_safe_scheme("https://example.com"));
+    assert!(is_safe_scheme("HTTPS://EXAMPLE.COM"));
+    assert_eq!(
+      validate_url("  https://example.com/a?b=c  ").as_deref(),
+      Ok("https://example.com/a?b=c")
+    );
+
+    for bad in [
+      "",
+      "   ",
+      "file:///etc/passwd",
+      "data:text/html,<script>1</script>",
+      "javascript:alert(1)",
+      "ftp://example.com/x",
+      "//example.com/no-scheme",
+      "ws://example.com/socket",
+    ] {
+      assert_eq!(
+        validate_url(bad),
+        Err(format!(
+          "unsupported url scheme or empty url (only http/https allowed): {bad}"
+        )),
+        "should reject {bad:?}"
+      );
+    }
+  }
+
+  #[test]
+  fn header_filtering_drops_unsafe_headers_and_keeps_safe_ones() {
+    let mut raw = HashMap::new();
+    raw.insert("host".to_string(), "evil.example".to_string());
+    raw.insert("Origin".to_string(), "https://evil.example".to_string());
+    raw.insert("REFERER".to_string(), "https://evil.example/page".to_string());
+    raw.insert("content-length".to_string(), "999".to_string());
+    raw.insert("Connection".to_string(), "keep-alive".to_string());
+    raw.insert("authorization".to_string(), "Bearer sk-test".to_string());
+    raw.insert("content-type".to_string(), "application/json".to_string());
+
+    let filtered = filter_headers(&raw).expect("valid headers should pass");
+    assert_eq!(filtered.len(), 2);
+    assert_eq!(
+      filtered.get("authorization").and_then(|v| v.to_str().ok()),
+      Some("Bearer sk-test")
+    );
+    assert_eq!(
+      filtered.get("content-type").and_then(|v| v.to_str().ok()),
+      Some("application/json")
+    );
+    for blocked in BLOCKED_REQUEST_HEADERS {
+      assert!(filtered.get(*blocked).is_none(), "{blocked} must be filtered");
+    }
+  }
+
+  #[test]
+  fn header_filtering_rejects_invalid_names_and_values() {
+    let mut bad_name = HashMap::new();
+    bad_name.insert("bad name".to_string(), "x".to_string());
+    assert!(filter_headers(&bad_name).is_err());
+
+    let mut bad_value = HashMap::new();
+    bad_value.insert("x-custom".to_string(), "line\nbreak".to_string());
+    assert!(filter_headers(&bad_value).is_err());
+  }
+
+  #[test]
+  fn timeout_resolution_defaults_and_clamps() {
+    assert_eq!(resolve_timeout_ms(None), 30_000);
+    assert_eq!(resolve_timeout_ms(Some(15_000)), 15_000);
+    assert_eq!(resolve_timeout_ms(Some(u64::MAX)), MAX_TIMEOUT_MS);
+    assert_eq!(DEFAULT_TIMEOUT_MS, 30_000);
+    assert_eq!(MAX_TIMEOUT_MS, 300_000);
+  }
+
+  #[test]
+  fn redirect_budget_allows_at_most_five_hops() {
+    assert_eq!(MAX_REDIRECTS, 5);
+    for previous in 0..MAX_REDIRECTS {
+      assert!(should_follow_redirect(previous));
+    }
+    assert!(!should_follow_redirect(MAX_REDIRECTS));
+    assert!(!should_follow_redirect(MAX_REDIRECTS + 1));
+    // 策略本身必须可构造，供客户端装配使用。
+    let _policy = redirect_policy();
+  }
+
+  #[test]
+  fn method_parsing_limits_to_safe_verbs() {
+    assert_eq!(parse_method(None).unwrap(), reqwest::Method::GET);
+    assert_eq!(parse_method(Some("post")).unwrap(), reqwest::Method::POST);
+    assert_eq!(parse_method(Some(" Put ")).unwrap(), reqwest::Method::PUT);
+    for bad in ["CONNECT", "TRACE", "get me", ""] {
+      assert!(parse_method(Some(bad)).is_err(), "{bad:?} must be rejected");
+    }
+  }
+
+  #[test]
+  fn request_id_sanitization_enforces_safe_event_names() {
+    assert_eq!(sanitize_request_id("abc-123_X.Y").as_deref(), Ok("abc-123_X.Y"));
+    assert!(sanitize_request_id("").is_err());
+    assert!(sanitize_request_id("bad id").is_err());
+    assert!(sanitize_request_id("../escape").is_err());
+    let long = "a".repeat(MAX_REQUEST_ID_LEN + 1);
+    assert!(sanitize_request_id(&long).is_err());
+    let max_ok = "a".repeat(MAX_REQUEST_ID_LEN);
+    assert_eq!(sanitize_request_id(&max_ok).as_deref(), Ok(max_ok.as_str()));
+  }
+}
