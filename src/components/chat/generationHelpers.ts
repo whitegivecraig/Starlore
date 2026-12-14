@@ -1,6 +1,32 @@
-import type { Character, ChatMessage, TrpgRulePreset, UserPersona } from '../../types/index.ts';
+import type {
+  ApiConfig,
+  Character,
+  ChatMessage,
+  PlotPlan,
+  SessionSummary,
+  TrpgRulePreset,
+  UserPersona,
+  WorldLedger,
+} from '../../types/index.ts';
 import type { Responder } from '../../utils/promptBuilder.ts';
-import { computeCastSilentTurns, SPOTLIGHT_SILENT_THRESHOLD, type SpotlightCastMember } from '../../utils/directorEngine.ts';
+import {
+  buildInnerThoughtPrompt,
+  computeCastSilentTurns,
+  dispatchSpotlightSpeakers,
+  parseInnerThought,
+  SPOTLIGHT_SILENT_THRESHOLD,
+  type SpotlightCastMember,
+} from '../../utils/directorEngine.ts';
+import { isSidecarTaskEnabled, requestTaskChatCompletion } from '../../utils/sidecarClient.ts';
+import {
+  buildWorldStatePatchPrompt,
+  hasWorldStatePatch,
+  parseWorldStatePatch,
+  type WorldCastRef,
+} from '../../utils/worldEvolve.ts';
+import { composeVisibleTo } from '../../utils/worldState.ts';
+import type { RagSnippet } from '../../utils/ragMemory.ts';
+import { AUTO_REPLY } from './types.ts';
 
 const AUTO_REPLY_ID = '__auto__';
 
@@ -201,4 +227,338 @@ export function buildRelaySpeechInstruction(input: RelaySpeechInstructionInput):
     );
   }
   return lines.join('\n');
+}
+
+/** 流式分片帧：文本 + 可选发言人（角色卡代发时带上稳定 id） */
+export interface StreamFrame {
+  text: string;
+  speaker?: { speakerId: string; speakerName: string };
+}
+
+/**
+ * 48ms 节流合并流式分片：高吐字率模型每秒会触发 100+ 次全量 store 重绘，
+ * 这里把分片攒到下一帧再一次性 flush；中断 / 结束时调用 flush 兜底。
+ */
+export function createStreamFrameBuffer(
+  onFlush: (frame: StreamFrame) => void,
+  intervalMs = 48
+) {
+  let pending: StreamFrame | null = null;
+  let timer: number | null = null;
+  const flush = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    if (!pending) return;
+    const frame = pending;
+    pending = null;
+    onFlush(frame);
+  };
+  return {
+    push(frame: StreamFrame) {
+      pending = frame;
+      if (timer === null) timer = window.setTimeout(flush, intervalMs);
+    },
+    flush,
+  };
+}
+
+/** 上下文省略时异步预取 RAG 命中（独立 Worker / FTS5），失败静默退回无召回 */
+export async function prefetchRagHits(params: {
+  enabled: boolean;
+  sessionId: string;
+  history: ChatMessage[];
+  apiConfig: ApiConfig;
+  summaries: SessionSummary[];
+}): Promise<RagSnippet[] | undefined> {
+  const windowSize = Math.max(4, params.apiConfig.contextWindow || 16);
+  const approxOmitted = Math.max(0, params.history.length - windowSize);
+  if (!params.enabled || approxOmitted <= 0) return undefined;
+  try {
+    // 动态引入：原生 SQLite（FTS5）未命中或 Web 端时由 BM25 在独立 Worker 重算，不阻塞主线程
+    const { retrieveHybridHistory } = await import('../../utils/hybridMemory.ts');
+    return await retrieveHybridHistory({
+      sessionId: params.sessionId,
+      allMessages: params.history,
+      omittedCount: approxOmitted,
+      queryMessages: params.history.slice(-3).map((m) => ({
+        role: m.role,
+        content: m.content,
+      })),
+      apiConfig: params.apiConfig,
+      // 已折叠归档的长期摘要一并进索引，长对话也能被检索召回
+      summaries: params.summaries,
+    });
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 导演 2.0 第一段：发言前让角色悄悄说明动机。优先走旁路小模型，失败即跳过——
+ * 独白只是锦上添花，绝不能变成主模型多等一轮的账单。返回解析后的独白文本。
+ */
+export async function requestInnerThought(params: {
+  enabled: boolean;
+  demoMode: boolean;
+  isContinuation: boolean;
+  character: Character | null | undefined;
+  history: ChatMessage[];
+  worldState?: WorldLedger;
+  apiConfig: ApiConfig;
+  signal: AbortSignal;
+}): Promise<string> {
+  if (
+    !params.enabled ||
+    params.demoMode ||
+    params.isContinuation ||
+    !params.character ||
+    params.signal.aborted
+  ) {
+    return '';
+  }
+  try {
+    const raw = await requestTaskChatCompletion({
+      apiConfig: params.apiConfig,
+      task: 'innerThought',
+      messages: [
+        {
+          role: 'user',
+          content: buildInnerThoughtPrompt(
+            params.character,
+            params.history,
+            params.worldState
+          ),
+        },
+      ],
+      signal: params.signal,
+      maxTokens: 160,
+      temperature: Math.min(
+        1.1,
+        Math.max(0.5, (params.apiConfig.temperature ?? 0.75) + 0.1)
+      ),
+      allowFallback: false,
+    });
+    return parseInnerThought(raw);
+  } catch {
+    return '';
+  }
+}
+
+/** 世界账本增量演化的依赖（由 hook 注入，保持本模块不碰 React） */
+export interface WorldEvolverParams {
+  history: ChatMessage[];
+  latestText: string;
+  signal: AbortSignal;
+  config: ApiConfig;
+}
+
+/**
+ * 生成后处理：让模型（或旁路小模型）只输出这一轮的世界状态增量，
+ * 自动更新地点 / 时间 / 天气 / 在场人物 / 关键物品。失败、超时或被中止都静默跳过。
+ */
+export function createWorldEvolver(deps: {
+  sessionId: string;
+  lead: Character;
+  cast: Character[];
+  ledger?: WorldLedger;
+  updateWorldState: (
+    sessionId: string,
+    patch: Partial<WorldLedger>,
+    opts?: { replacePresent?: boolean }
+  ) => void;
+}): (params: WorldEvolverParams) => Promise<void> {
+  return async ({ history, latestText, signal, config }) => {
+    if (signal.aborted) return;
+    const cast: WorldCastRef[] = [
+      { id: deps.lead.id, name: deps.lead.name },
+      ...deps.cast.map((c) => ({ id: c.id, name: c.name })),
+    ];
+    const prompt = buildWorldStatePatchPrompt({
+      ledger: deps.ledger,
+      recentMessages: [
+        ...history.slice(-6).map((m) => ({
+          role: m.role,
+          content: m.content,
+          speakerName: m.speakerName,
+          personaName: m.personaName,
+          kind: m.kind,
+        })),
+        { role: 'assistant', content: latestText },
+      ],
+      cast,
+    });
+    const raw = await requestTaskChatCompletion({
+      apiConfig: config,
+      task: 'worldEvolve',
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.2,
+      maxTokens: 220,
+      signal,
+    });
+    const patch = parseWorldStatePatch(raw, cast);
+    if (!hasWorldStatePatch(patch)) return;
+    // 自动演化允许角色离场：在场列表整体替换，其余字段仍走幂等合并
+    deps.updateWorldState(deps.sessionId, patch, { replacePresent: true });
+  };
+}
+
+/** 分角接力里单条气泡的生成回调（由 useChatGeneration 传入） */
+export type SpotlightRunGeneration = (
+  history: ChatMessage[],
+  messageId: string,
+  addAsSwipe: boolean,
+  lastUserText: string,
+  opts?: {
+    responder?: Responder;
+    relayInstruction?: string;
+    skipWorldEvolve?: boolean;
+    onFinalText?: (text: string) => void;
+  }
+) => Promise<boolean>;
+
+/**
+ * 分角接力发言：先由聚光灯调度选出本轮 1~2 位焦点角色，再逐位串行生成独立短气泡。
+ * 每位气泡各自挂 speakerId / speakerName / 该角色的接口档位与知情范围；
+ * 任一位失败就停下接力链，已生成的气泡全部保留。
+ */
+export async function runSpotlightRelay(params: {
+  sessionId: string;
+  lead: Character;
+  cast: Character[];
+  ctx: ResponderContext;
+  history: ChatMessage[];
+  trimmed: string;
+  location?: string;
+  presentCharacterIds?: string[];
+  stances?: Record<string, string>;
+  plot?: PlotPlan;
+  replyAsId: string;
+  apiConfig: ApiConfig;
+  runGeneration: SpotlightRunGeneration;
+  appendMessage: (
+    sessionId: string,
+    msg: Omit<ChatMessage, 'id' | 'timestamp'>
+  ) => ChatMessage;
+  fallbackResponder: Responder;
+  fallbackVisibilityFor: (targetCharacterId: string) => string[] | undefined;
+}): Promise<boolean> {
+  const { sessionId, history: historyWithUser, trimmed, replyAsId, apiConfig } = params;
+  const castMembers = buildSpotlightCastMembers({
+    lead: params.lead,
+    cast: params.cast,
+    messages: historyWithUser,
+    presentCharacterIds: params.presentCharacterIds,
+    stances: params.stances,
+  });
+  const sceneCastIds = castMembers.map((m) => m.id);
+  const preferredSpeakerIds =
+    replyAsId !== AUTO_REPLY && castMembers.some((m) => m.id === replyAsId) ? [replyAsId] : [];
+
+  const sidecarReady = isSidecarTaskEnabled(apiConfig, 'spotlight');
+  // 挑人只是锦上添花：3 秒没回来就直接用规则，不让玩家干等（不支持 timeout 的环境也不报错）
+  const spotlightSignal =
+    typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function'
+      ? AbortSignal.timeout(3000)
+      : undefined;
+  const selection = await dispatchSpotlightSpeakers({
+    input: {
+      playerAction: trimmed,
+      location: params.location,
+      cast: castMembers,
+      maxSpeakers: 2,
+      preferredSpeakerIds,
+    },
+    // 旁路小模型只负责挑人；没配置就纯规则，绝不占用主模型额度
+    request: sidecarReady
+      ? (prompt) =>
+          requestTaskChatCompletion({
+            apiConfig,
+            task: 'spotlight',
+            messages: [{ role: 'user', content: prompt }],
+            temperature: 0.2,
+            maxTokens: 120,
+            allowFallback: false,
+            signal: spotlightSignal,
+          })
+      : undefined,
+  });
+
+  const speakers = selection.speakerIds
+    .map((id) => castMembers.find((m) => m.id === id))
+    .filter((m): m is (typeof castMembers)[number] => !!m);
+
+  // 本轮没有角色需要开口：回到单条回复，交给模型自然接戏
+  if (speakers.length === 0) {
+    const responder = params.fallbackResponder;
+    const visibleTo = params.fallbackVisibilityFor(
+      responder.kind === 'auto' ? params.lead.id : responder.id
+    );
+    const placeholderAssistant = params.appendMessage(sessionId, {
+      role: 'assistant',
+      content: '...',
+      ...(visibleTo ? { visibleToCharacterIds: visibleTo } : {}),
+      speakerId: responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.id,
+      speakerName:
+        responder.kind === 'main' || responder.kind === 'auto' ? undefined : responder.name,
+    });
+    await params.runGeneration(historyWithUser, placeholderAssistant.id, false, trimmed, {
+      responder,
+    });
+    return true;
+  }
+
+  const trpgPreset = params.plot?.enabled ? (params.plot.trpgPreset ?? 'none') : 'none';
+  // 分角接力下每条气泡都只对「此刻在场的人 + 本发言人」可见：离场 / 尚未登场的人不知道这件事
+  const relayVisibilityFor = (speakerId: string): string[] | undefined =>
+    composeVisibleTo({ presentCharacterIds: sceneCastIds, targetCharacterId: speakerId });
+
+  let history = historyWithUser;
+  for (let i = 0; i < speakers.length; i += 1) {
+    const member = speakers[i];
+    const memberResponder = resolveResponderById(member.id, params.ctx);
+    const speakerVisibleTo = relayVisibilityFor(member.id);
+    const placeholderAssistant = params.appendMessage(sessionId, {
+      role: 'assistant',
+      content: '...',
+      ...(speakerVisibleTo ? { visibleToCharacterIds: speakerVisibleTo } : {}),
+      speakerId: memberResponder.kind === 'main' ? undefined : member.id,
+      speakerName: member.name,
+    });
+
+    let generatedText = '';
+    const ok = await params.runGeneration(history, placeholderAssistant.id, false, trimmed, {
+      responder: memberResponder,
+      relayInstruction: buildRelaySpeechInstruction({
+        speakerName: member.name,
+        silentTurns: member.silentTurns,
+        stance: member.stance,
+        trpgPreset,
+        remainingSpeakers: speakers.length - i - 1,
+      }),
+      // 世界账本的增量演化留到本轮最后一位角色，避免中间气泡把「还没演的」也记进去
+      skipWorldEvolve: i < speakers.length - 1,
+      onFinalText: (text) => {
+        generatedText = text;
+      },
+    });
+    if (!ok) return false;
+    if (generatedText.trim()) {
+      history = [
+        ...history,
+        {
+          id: placeholderAssistant.id,
+          role: 'assistant',
+          content: generatedText,
+          timestamp: Date.now(),
+          speakerId: memberResponder.kind === 'main' ? undefined : member.id,
+          speakerName: member.name,
+          // 带上本气泡的知情范围：下一位接话的角色按同一套迷雾规则看到它
+          ...(speakerVisibleTo ? { visibleToCharacterIds: speakerVisibleTo } : {}),
+        },
+      ];
+    }
+  }
+  return true;
 }
