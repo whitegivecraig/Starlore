@@ -31,6 +31,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "check:arch": "node scripts/arch-guard.mjs",
     "preview": "vite preview",
     "test": "node --test --test-force-exit \"tests/**/*.test.ts\"",
     "test:e2e": "node scripts/e2e-browser.mjs",

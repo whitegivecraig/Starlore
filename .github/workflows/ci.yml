@@ -28,6 +28,9 @@ jobs:
       - name: Run linter
         run: npm run lint
 
+      - name: Run architecture guardrails
+        run: npm run check:arch
+
       - name: Build production bundle
         run: npm run build
 
