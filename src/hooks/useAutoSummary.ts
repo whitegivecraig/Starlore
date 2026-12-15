@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import { releaseAutoTask, setSummaryDue, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
-import { pendingSummaryStats, summarizeSession } from '../utils/sessionMemory.ts';
+import { pendingSummaryStats } from '../utils/sessionMemory.ts';
+import { createBrowserVisibilityInterval } from '../utils/visibilityInterval.ts';
+import type { ApiConfig } from '../types/index.ts';
 
 interface AutoSummaryOptions {
   isStreaming: boolean;
@@ -10,15 +12,42 @@ interface AutoSummaryOptions {
   input: string;
 }
 
-/** 达到阈值后再安静这么久才总结，避免和刚结束的生成抢模型 */
+/** 达到阈值后再安静这么久才封存，避免和刚结束的生成抢模型 */
 const QUIET_MS = 5000;
-/** 自动总结失败后同一存档冷却 60 秒，避免每 5 秒轮询重复轰炸模型 */
+/** 自动封存失败后同一存档冷却 60 秒，避免每 5 秒轮询重复轰炸模型 */
 const FAILURE_COOLDOWN_MS = 60_000;
+/** 零费事实捕捉：至少累计这么多条新消息才扫一次 */
+const GUARD_MIN_NEW_MESSAGES = 4;
+/** 零费事实捕捉：空闲 3 秒即静默补抓，不打扰输入与生成 */
+const GUARD_QUIET_MS = 3000;
+
+export type MemoryTrack = 'engine' | 'guard' | 'off';
+
+/** 双轨判定：engine=完整幕志引擎（需用户开 autoSummary）；guard=零费事实兜底；off=全关（默认） */
+export function resolveMemoryTrack(apiConfig: ApiConfig, demoMode: boolean): MemoryTrack {
+  if (demoMode) return 'off';
+  if (apiConfig.autoSummary === true) {
+    return (apiConfig.model || '').trim() || (apiConfig.apiKey || '').trim() ? 'engine' : 'off';
+  }
+  return apiConfig.autoFactGuard === true ? 'guard' : 'off';
+}
+
+/** 封存阈值：必须早于滑窗滚出（contextWindow - 4）以消灭记忆真空带；缺省 16 */
+export function resolveSummaryThreshold(
+  apiConfig: Pick<ApiConfig, 'autoSummaryMessages' | 'contextWindow'>
+): number {
+  return Math.min(
+    apiConfig.autoSummaryMessages ?? 16,
+    Math.max(8, (apiConfig.contextWindow || 20) - 4)
+  );
+}
 
 /**
- * 长剧情自动总结：
- * 距上次总结攒够 N 条新消息、且用户没在打字/生成/设置里时，
- * 让模型把旧摘要与新剧情合并成一份长期记忆，防止人设漂移和早期剧情丢失。
+ * 长剧情自动记忆（v0.6 双轨）：
+ * - 轨道 1（autoSummary === true）：攒够阈值就在滑窗滚出前封存一幕不可变幕志，
+ *   同时把本幕事实并入会话事实账本；
+ * - 轨道 2（仅 autoFactGuard === true）：零 LLM、零网络的规则事实兜底；
+ * - 两者都关闭（默认）：完全不运行，零后台开销。
  */
 export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSummaryOptions) {
   const config = useAppConfig();
@@ -29,11 +58,11 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
   const [summarizingId, setSummarizingId] = useState<string | null>(null);
   const summaryNotice = noticeState?.sessionId === sessions.activeSession.id ? noticeState.text : null;
 
-  const enabled =
-    config.apiConfig.autoSummary === true &&
-    !demoMode &&
-    (!!config.apiConfig.model.trim() || !!config.apiConfig.apiKey.trim());
-  const threshold = Math.min(120, Math.max(8, config.apiConfig.autoSummaryMessages ?? 30));
+  // 双轨开关：完全由用户配置决定；默认 off 时完全不运行、零后台开销
+  const track = resolveMemoryTrack(config.apiConfig, demoMode);
+  const engineEnabled = track === 'engine';
+  const enabled = track !== 'off';
+  const threshold = resolveSummaryThreshold(config.apiConfig);
 
   // 定时器只读这份快照：配置 / 实体 / 存档切片各自稳定，不再整棵状态树联动
   const latest = useRef({
@@ -42,6 +71,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
     characters: entities.characters,
     activeSession: sessions.activeSession,
     addSummary: actions.addSummary,
+    updateSessionFacts: actions.updateSessionFacts,
     isStreaming,
     paused,
     demoMode,
@@ -54,6 +84,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       characters: entities.characters,
       activeSession: sessions.activeSession,
       addSummary: actions.addSummary,
+      updateSessionFacts: actions.updateSessionFacts,
       isStreaming,
       paused,
       demoMode,
@@ -80,7 +111,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
     return () => controllerRef.current?.abort();
   }, []);
   useEffect(() => {
-    // 换存档时放弃在途总结：绝不把 A 存档的剧情写进 B 存档的记忆
+    // 换存档时放弃在途封存：绝不把 A 存档的剧情写进 B 存档的记忆
     controllerRef.current?.abort();
     failure.current = null;
   }, [sessions.activeSession.id]);
@@ -104,15 +135,29 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
         return;
       }
       const session = s.activeSession;
+      const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
+
+      if (!engineEnabled) {
+        // 轨道 2：零费事实捕捉——不调模型、不占网络，只确定性扫描超出水位的新消息
+        const mark = Number.isFinite(session.memoryWatermark) ? Number(session.memoryWatermark) : 0;
+        if (session.messages.length - mark < GUARD_MIN_NEW_MESSAGES || quietMs < GUARD_QUIET_MS) return;
+        // 按需加载幕志模块，避免把封存引擎塞进首屏主包
+        const { captureGuardFactsOnly } = await import('../utils/memory/episodeSeal.ts');
+        const captured = captureGuardFactsOnly(session, mark);
+        if (captured.addedCount > 0) {
+          s.updateSessionFacts(session.id, () => captured.facts, captured.nextWatermark);
+        }
+        return;
+      }
+
       const stats = pendingSummaryStats(session, s.summaries);
-      // 导入长剧情或从深层历史派生分支且尚无摘要时，提前到 12 条即生成初始前情提要
+      // 导入长剧情或从深层历史派生分支且尚无摘要时，提前到 12 条即封存首幕
       const effectiveThreshold = !stats.latest ? Math.min(threshold, 12) : threshold;
       // 到期就通知角色卡优化让路（失败冷却期内不占优先级，免得两边都不跑）
       const failed = failure.current;
       const cooling =
         !!failed && failed.sessionId === session.id && Date.now() - failed.at < FAILURE_COOLDOWN_MS;
       setSummaryDue(stats.count >= effectiveThreshold && !cooling);
-      const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
       if (quietMs < QUIET_MS) return;
       if (cooling) return;
       if (stats.count < effectiveThreshold) return;
@@ -127,37 +172,43 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       const controller = new AbortController();
       controllerRef.current = controller;
       try {
-        const draft = await summarizeSession({
+        // 按需加载封存引擎（含实体扫描）：仅真正到阈值封存时才拉取，首屏主包零增量
+        const { pendingEpisodeRange, sealEpisode } = await import('../utils/memory/episodeSeal.ts');
+        const range = pendingEpisodeRange(session, s.summaries);
+        const sealed = await sealEpisode({
           apiConfig: s.apiConfig,
           session,
           character: main,
           cast,
-          previousSummary: stats.latest,
-          messages: stats.messages,
-          fromIndex: stats.firstIndex,
+          messages: range.messages,
+          fromIndex: range.fromIndex,
+          existingFacts: session.memoryFacts ?? [],
           signal: controller.signal,
         });
         if (controller.signal.aborted || latest.current.activeSession.id !== session.id) return;
+        const ep = sealed.episode;
+        if (!ep.content.trim()) throw new Error('这段剧情没有可封存的对话内容');
+        const episodeNo =
+          s.summaries.filter((x) => x.sessionId === session.id && x.kind === 'episode').length + 1;
         s.addSummary({
           sessionId: session.id,
-          fromIndex: draft.fromIndex,
-          toIndex: draft.toIndex,
-          messageCount: draft.toIndex,
-          content: draft.content,
+          fromIndex: ep.fromIndex,
+          toIndex: ep.toIndex,
+          messageCount: ep.toIndex,
+          content: ep.content,
           source: 'auto',
+          kind: 'episode',
+          keywords: ep.keywords,
+          ...(ep.visibleToCharacterIds ? { visibleToCharacterIds: ep.visibleToCharacterIds } : {}),
           // 用户关掉了共享就一直是关的：新摘要继承旧摘要的可见性，不能擅自重新打开
           shareable: stats.latest ? stats.latest.shareable : true,
         });
+        s.updateSessionFacts(session.id, () => sealed.facts, ep.toIndex);
         failure.current = null;
-        // 增量水位：这一轮只覆盖了预算内的部分，剩下的下一轮接着推进
-        const remaining = session.messages
-          .slice(draft.toIndex)
-          .filter((m) => m.content.trim()).length;
-        const progress =
-          `已自动总结 ${draft.covered} 条新剧情` +
-          (remaining > 0 ? `，还有 ${remaining} 条待总结` : '') +
-          (draft.truncated ? '（模型长度上限内已尽量精简，可在设置里手动补全）' : '，长期记忆已更新');
-        setNoticeState({ sessionId: session.id, text: progress });
+        setNoticeState({
+          sessionId: session.id,
+          text: `已封存第 ${episodeNo} 幕（覆盖 ${ep.covered} 条），记录 ${sealed.facts.length} 条事实（含 ${sealed.guardCapturedCount} 条规则兜底）`,
+        });
       } catch (err) {
         if ((err as Error)?.name !== 'AbortError') {
           failure.current = { sessionId: session.id, at: Date.now() };
@@ -165,7 +216,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
           const reason = err instanceof Error ? err.message.slice(0, 80) : '未知错误';
           setNoticeState({
             sessionId: session.id,
-            text: `自动总结失败（${reason}），1 分钟后重试；可在「设置 → 记忆」手动总结`,
+            text: `自动封存失败（${reason}），1 分钟后重试；可在「设置 → 记忆」手动总结`,
           });
         }
       } finally {
@@ -175,12 +226,14 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
         controllerRef.current = null;
       }
     };
-    const timer = window.setInterval(() => void check(), 5000);
+    // 后台 / 锁屏时不空转：切回前台立即补查一次再恢复 5 秒节奏
+    const timer = createBrowserVisibilityInterval(() => void check(), 5000);
+    timer.start();
     return () => {
-      window.clearInterval(timer);
+      timer.stop();
       setSummaryDue(false);
     };
-  }, [enabled, threshold]);
+  }, [enabled, engineEnabled, threshold]);
 
   return {
     summaryNotice,

@@ -7,6 +7,7 @@ import type {
 } from '../../types/index.ts';
 import type { ParsedImport, StoryDraft } from '../../utils/importAssets.ts';
 import { uid } from '../../utils/id.ts';
+import { sliceFactsForBranch } from '../../utils/memory/factStore.ts';
 import type { VariableMap } from '../../utils/macroEngine.ts';
 import { normalizePlotPlan } from '../../utils/plotPlan.ts';
 import {
@@ -76,6 +77,13 @@ export function branchSessionInState(
     branchPointPreview: branchPreview || undefined,
     branchCreatedAt: now,
     updatedAt: now,
+    // 分支只带走断点前已发生的事实，水位线同步收敛，避免未来信息泄漏进新分支
+    ...(target.memoryFacts?.length
+      ? { memoryFacts: sliceFactsForBranch(target.memoryFacts, idx) }
+      : {}),
+    ...(target.memoryWatermark !== undefined
+      ? { memoryWatermark: Math.min(target.memoryWatermark, idx + 1) }
+      : {}),
   };
   // 分支继承断点之前的长期记忆，新分支不必从零开始积累
   const branchSummaries = prev.summaries
@@ -200,23 +208,11 @@ export function updateMessageContentInState(
   extra?: Partial<ChatMessage>
 ): PersistedState {
   // 流式更新通常命中最近活跃会话与最后一条消息；从尾部定位，避免每帧扫描全部历史。
-  let sessionIndex = -1;
-  for (let i = prev.sessions.length - 1; i >= 0; i -= 1) {
-    if (prev.sessions[i].id === sessionId) {
-      sessionIndex = i;
-      break;
-    }
-  }
+  const sessionIndex = prev.sessions.findLastIndex((s) => s.id === sessionId);
   if (sessionIndex < 0) return prev;
 
   const session = prev.sessions[sessionIndex];
-  let messageIndex = -1;
-  for (let i = session.messages.length - 1; i >= 0; i -= 1) {
-    if (session.messages[i].id === messageId) {
-      messageIndex = i;
-      break;
-    }
-  }
+  const messageIndex = session.messages.findLastIndex((m) => m.id === messageId);
   if (messageIndex < 0) return prev;
 
   const message = session.messages[messageIndex];

@@ -1,4 +1,6 @@
 ﻿import type { PromptBlock } from '../utils/promptPreset.ts';
+import type { SessionFact, SummaryKind } from './memory.ts';
+export type { SessionFact, SessionFactKind, SessionFactOrigin, SessionFactStatus, SummaryKind } from './memory.ts';
 
 /** 由角色卡推断出的声音画像：决定「用什么音色、多快、什么情绪」 */
 export interface VoiceProfile {
@@ -223,6 +225,7 @@ export interface SessionSummary {
   source: 'auto' | 'manual';
   /** 关闭后不再注入其他存档，本存档自己仍可用 */
   shareable: boolean;
+  kind?: SummaryKind; visibleToCharacterIds?: string[]; keywords?: string[];
 }
 
 export interface UserPersona {
@@ -347,6 +350,8 @@ export interface ChatSession {
   branchPointPreview?: string;
   /** 分支血缘：分叉时间戳 */
   branchCreatedAt?: number;
+  memoryFacts?: SessionFact[];
+  memoryWatermark?: number;
   updatedAt: number;
 }
 
@@ -433,6 +438,7 @@ export interface ApiConfig {
   autoSummary?: boolean;
   /** 距上次总结累积多少条新消息就自动总结（默认 30） */
   autoSummaryMessages?: number;
+  autoFactGuard?: boolean;
   /** 单份长期摘要的字数上限（默认 3000，可调 1200~6000）：调大记得更细，但每次生成都会多带 Token */
   summaryCharLimit?: number;
   /** 自定义余额查询接口（留空则按厂商自动识别） */

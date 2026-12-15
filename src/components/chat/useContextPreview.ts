@@ -9,7 +9,8 @@ import type {
 } from '../../types/index.ts';
 import { useAppConfig, useAppEntities, useAppSessions } from '../../store/useAppStore.ts';
 import { buildPromptMessages, resolveSceneMode, type BuiltPromptResult } from '../../utils/promptBuilder.ts';
-import { latestSummaryOf, localMemoryText, worldMemoryText } from '../../utils/sessionMemory.ts';
+import { buildEverMemorySection } from '../../utils/memory/memoryPrompt.ts';
+import { worldMemoryText } from '../../utils/sessionMemory.ts';
 
 /**
  * 本轮上下文透视的数据源。
@@ -58,7 +59,10 @@ export function buildContextPreview(
   } = input;
   if (!activeCharacter || !activePersona || !activeSession) return null;
 
-  const localMemory = localMemoryText(latestSummaryOf(summaries, activeSession.id), summaries);
+  const { text: localMemory, stats: memoryStats } = buildEverMemorySection({
+    summaries, sessionId: activeSession.id, facts: activeSession.memoryFacts,
+    recentMessages: activeSession.messages.slice(-4), targetCharacterId: activeCharacter.id,
+  });
   const worldMemory = worldMemoryText({
     worldbook: activeWorldbook,
     sessions,
@@ -79,6 +83,7 @@ export function buildContextPreview(
     allPersonaNames: personas.map((p) => p.name),
     plot: activeSession.plot,
     localMemory,
+    memoryStats,
     worldMemory,
     variables: activeSession.variables,
     trackAffection: activeSession.trackAffection,

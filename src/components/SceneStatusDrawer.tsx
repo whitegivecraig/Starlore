@@ -238,6 +238,9 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
     },
     [worldState, commitLedger]
   );
+  const clearFlags = useCallback(() => {
+    commitLedger({ ...worldState, flags: undefined, flagOrder: undefined });
+  }, [worldState, commitLedger]);
   const addItem = useCallback(
     (holder: string, item: string) => {
       const inventory = { ...(worldState.inventory ?? {}) };
@@ -294,6 +297,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
         onMoveFlag={moveFlag}
         onAddFlag={addFlag}
         onRemoveFlag={removeFlag}
+        onClearFlags={clearFlags}
         onMoveHolder={moveHolder}
         onMoveInventoryItem={moveInventoryItem}
         onAddItem={addItem}

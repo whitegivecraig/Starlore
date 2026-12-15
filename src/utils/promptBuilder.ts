@@ -30,6 +30,7 @@ import {
   buildSceneRulesSections,
 } from './promptSections.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+import type { EverMemoryStats } from './memory/memoryPrompt.ts';
 import { extractSectionBody } from './sessionMemory.ts';
 import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch.ts';
 import {
@@ -141,6 +142,7 @@ export interface ContextBreakdown {
     hits: number;
   };
   total: { chars: number; tokens: number };
+  memoryStats?: EverMemoryStats;
 }
 
 const SECTION_LABELS: Record<BuiltinPromptKey, string> = {
@@ -243,20 +245,20 @@ function buildWorldStateSection(
   const present = (ledger.presentCharacterIds ?? []).map((id) => id.trim()).filter(Boolean);
   if (present.length > 0) lines.push(`在场角色：${present.join('、')}`);
 
+  const inventory = Object.entries(ledger.inventory ?? {}).flatMap(([owner, items]) =>
+    Array.isArray(items) && items.length > 0 ? [`${owner === 'player' ? '玩家' : nameOf(owner)}(${items.join('、')})`] : []
+  );
+  if (inventory.length > 0) lines.push(`持有物品：${inventory.join('、')}`.slice(0, 120));
+
   const flags = Object.entries(ledger.flags ?? {})
-    .filter(([key, value]) => key.trim() && (typeof value === 'string' ? value.trim() : true))
-    .map(([key, value]) => `${key.trim()}=${String(value)}`);
-  if (flags.length > 0) lines.push(`世界标记：${flags.join('，')}`);
+    .filter(([k, v]) => k.trim() && (typeof v === 'string' ? v.trim() : true))
+    .slice(-8)
+    .map(([k, v]) => `${k.trim()}=${String(v).slice(0, 24)}`);
+  if (flags.length > 0) { const s = `世界标记：${flags.join('，')}`; lines.push(s.length > 120 ? `${s.slice(0, 119)}…` : s); }
 
   const header = '【当前世界状态｜结构化事实，叙述需保持一致】';
-  // 立场是「可选提醒」，只占用剩余预算：宁可少写一位，也不能让世界状态块超过 300 字
   const usedChars = header.length + 1 + lines.join('\n').length;
-  const stanceLine = buildStanceLine({
-    ledger,
-    nameOf,
-    focusCharacterIds,
-    budgetChars: WORLD_STATE_MAX_CHARS - usedChars - 1,
-  });
+  const stanceLine = buildStanceLine({ ledger, nameOf, focusCharacterIds, budgetChars: WORLD_STATE_MAX_CHARS - usedChars - 1 });
   if (stanceLine) lines.push(stanceLine);
 
   if (lines.length === 0) return '';
@@ -297,6 +299,7 @@ export function buildPromptMessages(params: {
   targetCharacterId?: string;
   /** 结构化世界状态：用于系统提示注入与世界书条件触发 */
   worldState?: WorldLedger;
+  memoryStats?: EverMemoryStats;
 }): BuiltPromptResult {
   const { character, persona, worldbook, history, apiConfig } = params;
   const cast = params.cast ?? [];
@@ -832,6 +835,7 @@ export function buildPromptMessages(params: {
       hits: ragHitCount,
     },
     total: { chars: estimatedChars, tokens: estimatedTokens },
+    memoryStats: params.memoryStats,
   };
 
   return {

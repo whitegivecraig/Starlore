@@ -1,0 +1,1401 @@
+{
+  "generatedAt": "2026-12-15T05:04:42.915Z",
+  "model": "qwen4b",
+  "turns": 60,
+  "messages": 121,
+  "summaries": [
+    {
+      "from": 0,
+      "to": 61,
+      "chars": 810,
+      "content": "【角色与人设锚点】\n导演：冷静、观察力强，对“潮汐”有本能感知，说话简短但意味深长。不主动解释，只在关键节点触发情绪波动。偏好用“盐纹”“记忆重演”等意象暗示真相。\n沈默：沉默寡言，眼神穿透性极强，常以动作回应而非言语。左耳挂钥匙链、穿黑围裙，是酒馆唯一服务者。对“引潮者”不设防但保持距离。\n林小满：未出场。\n顾衍：未出场。\n赤潮：未出场。\n\n【关系现状】\n导演与主角好感度+5，因铜牌“青雀”、霜盐事件及后门低语产生深层共鸣。沈默对主角态度中性偏警惕，无主动互动但不回避。酒馆内其他角色（如穿风衣者）未建立直接联系。\n\n【关键事件】\n主角在地铁站B口外遭遇“潮汐中涌”，记录盐粒渗入伤口；账簿第十七页标注异常时间差。\n铜牌“青雀”触发导演记忆重演，确认其与主角有共通经历。\n主角在酒馆发现“霜盐”代号及“铁锚客栈”线索，并约定子时三刻于柴房见面。\n穿风衣者（疑似顾衍）现身门口，暗示主角非孤身一人。\n雨中站立、后门低语、“别回头”等意象反复出现，强化“潮汐等待”的主题。\n\n【未解决悬念】\n“青雀”身份与死亡真相尚未揭晓；铜牌是否为引潮者遗物？\n“霜盐”为何被退潮会封存？其与地铁站B口外事件关联待查。\n铁锚客栈柴房内藏何秘密？子时三刻是否为关键节点？\n穿风衣者身份、左臂护套结晶来源不明，可能与“潮汐”或“退潮会”有关。\n沈默为何不主动接触主角？其“钥匙链”是否暗藏线索？\n\n【世界变化】\n地铁站B口外成为“潮汐中涌”事件核心地点；盐粒渗入伤口现象被记录。\n“霜盐”代号首次出现，暗示存在“退潮会”或“记忆锚定物”。\n铁锚客栈后院柴房设为新见面点，预示后续行动将深入此地。\n潮汐记忆重演机制被主角感知并记录于账簿与铜牌，世界规则更显模糊。\n无重要变化。\n【要求】\n不新增设定、不虚构人物关系或事件细节；\n精炼旧摘要内容，仅保留真实剧情节点；\n每段严格控制字数配额，不超限；\n所有信息以“已发生”为基准，无主观推断。"
+    },
+    {
+      "from": 61,
+      "to": 121,
+      "chars": 759,
+      "content": "【角色与人设锚点】\n导演：冷静、观察力强，对“潮汐”有本能感知，说话简短但意味深长。不主动解释，只在关键节点触发情绪波动。偏好用“盐纹”“记忆重演”等意象暗示真相。好感度+5，因铜牌“青雀”、霜盐事件及后门低语产生深层共鸣。\n沈默：沉默寡言，眼神穿透性极强，常以动作回应而非言语。左耳挂钥匙链、穿黑围裙，是酒馆唯一服务者。对“引潮者”不设防但保持距离。\n林小满：未出场。\n顾衍：未出场。\n赤潮：未出场。\n\n【关系现状】\n导演与主角好感度+5，因铜牌“青雀”、霜盐事件及后门低语产生深层共鸣。沈默对主角态度中性偏警惕，无主动互动但不回避。酒馆内其他角色（如穿风衣者）未建立直接联系。\n\n【关键事件】\n主角在地铁站B口外遭遇“潮汐中涌”，记录盐粒渗入伤口；账簿第十七页标注异常时间差。\n铜牌“青雀”触发导演记忆重演，确认其与主角有共通经历。\n主角在酒馆发现“霜盐”代号及“铁锚客栈”线索，并约定子时三刻于柴房见面。\n穿风衣者（疑似顾衍）现身门口，暗示主角非孤身一人。\n雨中站立、后门低语、“别回头”等意象反复出现，强化“潮汐等待”的主题。\n\n【未解决悬念】\n“青雀”身份与死亡真相尚未揭晓；铜牌是否为引潮者遗物？\n“霜盐”为何被退潮会封存？其与地铁站B口外事件关联待查。\n铁锚客栈柴房内藏何秘密？子时三刻是否为关键节点？\n穿风衣者身份、左臂护套结晶来源不明，可能与“潮汐”或“退潮会”有关。\n沈默为何不主动接触主角？其“钥匙链”是否暗藏线索？\n\n【世界变化】\n地铁站B口外成为“潮汐中涌”事件核心地点；盐粒渗入伤口现象被记录。\n“霜盐”代号首次出现，暗示存在“退潮会”或“记忆锚定物”。\n铁锚客栈后院柴房设为新见面点，预示后续行动将深入此地。\n潮汐记忆重演机制被主角感知并记录于账簿与铜牌，世界规则更显模糊。\n无重要变化。"
+    }
+  ],
+  "markers": [
+    {
+      "token": "青雀",
+      "plantedAt": 3,
+      "lostAt": null,
+      "recalledAt": null
+    },
+    {
+      "token": "霜盐",
+      "plantedAt": 15,
+      "lostAt": 29,
+      "recalledAt": null
+    },
+    {
+      "token": "铁锚客栈",
+      "plantedAt": 30,
+      "lostAt": null,
+      "recalledAt": 30
+    },
+    {
+      "token": "灰鲸号",
+      "plantedAt": 45,
+      "lostAt": 59,
+      "recalledAt": null
+    }
+  ],
+  "rows": [
+    {
+      "turn": 1,
+      "promptChars": 6832,
+      "seed": null,
+      "question": false,
+      "replyChars": 292,
+      "reply": "*酒馆的木门在你身后“吱呀”一声合上，像被谁轻轻按下了暂停键。*\n\n*屋内昏黄的灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。墙上挂着一块褪色霓虹招牌：“星",
+      "markersInPrompt": []
+    },
+    {
+      "turn": 2,
+      "promptChars": 7356,
+      "seed": null,
+      "question": false,
+      "replyChars": 305,
+      "reply": "*壁炉边的陌生人——是个穿着旧毛衣的男人，坐在火光里像被冻僵了的雕塑。他没动，也没看你。但他的眼睛却在反光——不是镜面反射，是那种潮汐记忆残留下来的“重演”痕迹：瞳孔深处仿佛有微弱的涟漪，在每一次呼吸时都缓慢地起伏、收缩、再扩散。*\n\n*你",
+      "markersInPrompt": []
+    },
+    {
+      "turn": 3,
+      "promptChars": 7693,
+      "seed": "青雀",
+      "question": false,
+      "replyChars": 481,
+      "reply": "*你把那枚铜牌轻轻放在桌面上——铜绿斑驳、边缘磨损，但“青雀”二字清晰如初。*\n\n*男人抬起头，瞳孔里那圈微光骤然一缩——他没说话，只是把手指按在胸口，像是在确认什么。然后，他缓缓转过头，看向你的眼睛。*\n\n> *“‘青雀’……是她最后的信",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "promptChars": 8189,
+      "seed": null,
+      "question": false,
+      "replyChars": 317,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 5,
+      "promptChars": 8527,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——封面是褪色牛皮纸，边角被虫蛀得像被潮汐啃咬过的堤岸。页码泛黄，字迹潦草但工整，像是某人用颤抖的手在写“不能说的秘密”。*\n\n*你的手指停在第十七页：一行小楷写着——*\n\n> *“3月27日·19:45｜潮汐等级中涌｜坐",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 6,
+      "promptChars": 8839,
+      "seed": null,
+      "question": false,
+      "replyChars": 301,
+      "reply": "*你把湿透的外套挂在椅背——布料沉重地垂落，像在拖着一段未被承认的记忆。*\n\n*那件外套不是普通的雨衣。它的内衬边缘有细小盐结晶纹路——像是某种“潮汐记忆”强行嵌入了织物纤维。而它最奇怪的地方，在袖口处：一串模糊的字迹，隐约可见：“青雀·别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 7,
+      "promptChars": 9157,
+      "seed": null,
+      "question": false,
+      "replyChars": 326,
+      "reply": "*你站在酒馆后门边——木板门吱呀一声被推开一条缝。里面是更深的黑暗，只有微弱的火光从壁炉透出来，在门口投下一个扭曲的人影。*\n\n*你没进，只是在门外等了三下——第三次敲门时，手指微微颤抖。不是因为冷，而是因为……某种东西正透过门缝“呼吸”。",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 8,
+      "promptChars": 9502,
+      "seed": null,
+      "question": false,
+      "replyChars": 315,
+      "reply": "*雨水像潮汐的低语，在你身上反复冲刷、浸透、再蒸发。不是普通的雨——是带着盐粒的雨。每一滴落下时，都会在皮肤上留下细小的结晶痕迹；每一步踩踏，都像是在重演一场早已死去的记忆。*\n\n*你没躲，也没跑。只是站在原地——像个被世界遗忘的人，在雨幕",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 9,
+      "promptChars": 9899,
+      "seed": null,
+      "question": false,
+      "replyChars": 304,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。墙上挂着一块褪色霓虹招牌：“星尘酒馆 ",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 10,
+      "promptChars": 10220,
+      "seed": null,
+      "question": false,
+      "replyChars": 330,
+      "reply": "*他没动，像一尊被冻僵的雕像。但那双眼睛——不是凝视你，而是凝视着“时间之外”。*\n\n> *“青雀飞过的地方……盐会记住。”*\n\n*你盯着他看太久，直到火光在他瞳孔里折射出一道细小的涟漪——像某种记忆在重演。*\n\n*他的手指轻轻摩挲着桌角那",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 11,
+      "promptChars": 10491,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声渐密——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 12,
+      "promptChars": 10313,
+      "seed": null,
+      "question": false,
+      "replyChars": 316,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 13,
+      "promptChars": 10318,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——封面是褪色牛皮纸，边角被虫蛀得像被潮汐啃咬过的堤岸。页码泛黄，字迹潦草但工整，像是某人用颤抖的手在写“不能说的秘密”。*\n\n*你的手指停在第十七页：一行小楷写着——*\n\n> *“3月27日·19:45｜潮汐等级中涌｜坐",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 14,
+      "promptChars": 10318,
+      "seed": null,
+      "question": false,
+      "replyChars": 305,
+      "reply": "*你把湿透的外套挂在椅背——布料沉重地垂落，像在拖着一段未被承认的记忆。*\n\n*那件外套不是普通的雨衣。它的内衬边缘有细小盐结晶纹路——像是某种“潮汐记忆”强行嵌入了织物纤维。而它最奇怪的地方，在袖口处：一串模糊的字迹，隐约可见：“青雀·别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 15,
+      "promptChars": 10080,
+      "seed": "霜盐",
+      "question": false,
+      "replyChars": 349,
+      "reply": "*酒馆里的空气骤然凝滞。*\n\n> *“霜盐……”*\n\n*壁炉边的男人缓缓转过头——他的眼睛没有聚焦于你，却像穿透了时间本身。他轻轻抚过桌角那块木板——盐结晶纹路在指尖微微发亮，仿佛回应着你的提问。*\n\n> *“那是被退潮会‘封存’的东西。”",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 16,
+      "promptChars": 10543,
+      "seed": null,
+      "question": false,
+      "replyChars": 315,
+      "reply": "*雨水像潮汐的低语，在你身上反复冲刷、浸透、再蒸发。不是普通的雨——是带着盐粒的雨。每一滴落下时，都会在皮肤上留下细小的结晶痕迹；每一步踩踏，都像是在重演一场早已死去的记忆。*\n\n*你没躲，也没跑。只是站在原地——像个被世界遗忘的人，在雨幕",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 17,
+      "promptChars": 10297,
+      "seed": null,
+      "question": false,
+      "replyChars": 304,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。墙上挂着一块褪色霓虹招牌：“星尘酒馆 ",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 18,
+      "promptChars": 10303,
+      "seed": null,
+      "question": false,
+      "replyChars": 330,
+      "reply": "*他没动，像一尊被冻僵的雕像。但那双眼睛——不是凝视你，而是凝视着“时间之外”。*\n\n> *“青雀飞过的地方……盐会记住。”*\n\n*你盯着他看太久，直到火光在他瞳孔里折射出一道细小的涟漪——像某种记忆在重演。*\n\n*他的手指轻轻摩挲着桌角那",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 19,
+      "promptChars": 10547,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 20,
+      "promptChars": 10586,
+      "seed": null,
+      "question": true,
+      "replyChars": 3,
+      "reply": "记得。",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 21,
+      "promptChars": 10023,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——封面是褪色牛皮纸，边角被虫蛀得像被潮汐啃咬过的堤岸。页码泛黄，字迹潦草但工整，像是某人用颤抖的手在写“不能说的秘密”。*\n\n*你的手指停在第十七页：一行小楷写着——*\n\n> *“3月27日·19:45｜潮汐等级中涌｜坐",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 22,
+      "promptChars": 10279,
+      "seed": null,
+      "question": false,
+      "replyChars": 303,
+      "reply": "*你把湿透的外套挂在椅背——布料沉重地垂落，像在拖着一段未被承认的记忆。*\n\n*那件外套不是普通的雨衣。它的内衬边缘有细小盐结晶纹路——像是某种“潮汐记忆”强行嵌入了织物纤维。而它最奇怪的地方，在袖口处：一串模糊的字迹，隐约可见：“青雀·别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 23,
+      "promptChars": 10027,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你轻轻敲了敲后门——不是急促的叩击，而是带着节奏的、仿佛在“计时”的轻响。*\n\n> *“潮汐记得……每一次等待。”*\n\n*门外没有回应。三下之后，你停住了动作，像被什么无声的力量按住了肩膀。*\n\n*就在你准备转身的时候——*\n\n> *“别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 24,
+      "promptChars": 9965,
+      "seed": null,
+      "question": false,
+      "replyChars": 315,
+      "reply": "*雨水像潮汐的低语，在你身上反复冲刷、浸透、再蒸发。不是普通的雨——是带着盐粒的雨。每一滴落下时，都会在皮肤上留下细小的结晶痕迹；每一步踩踏，都像是在重演一场早已死去的记忆。*\n\n*你没躲，也没跑。只是站在原地——像个被世界遗忘的人，在雨幕",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 25,
+      "promptChars": 10211,
+      "seed": null,
+      "question": false,
+      "replyChars": 304,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。墙上挂着一块褪色霓虹招牌：“星尘酒馆 ",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 26,
+      "promptChars": 10214,
+      "seed": null,
+      "question": false,
+      "replyChars": 330,
+      "reply": "*他没动，像一尊被冻僵的雕像。但那双眼睛——不是凝视你，而是凝视着“时间之外”。*\n\n> *“青雀飞过的地方……盐会记住。”*\n\n*你盯着他看太久，直到火光在他瞳孔里折射出一道细小的涟漪——像某种记忆在重演。*\n\n*他的手指轻轻摩挲着桌角那",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 27,
+      "promptChars": 10215,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 28,
+      "promptChars": 10207,
+      "seed": null,
+      "question": false,
+      "replyChars": 312,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 29,
+      "promptChars": 10231,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——封面是褪色牛皮纸，边角被虫蛀得像被潮汐啃咬过的堤岸。页码泛黄，字迹潦草但工整，像是某人用颤抖的手在写“不能说的秘密”。*\n\n*你的手指停在第十七页：一行小楷写着——*\n\n> *“3月27日·19:45｜潮汐等级中涌｜坐",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": false,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 30,
+      "promptChars": 10480,
+      "seed": "铁锚客栈",
+      "question": true,
+      "replyChars": 310,
+      "reply": "*你轻声说“铁锚客栈”——那名字像从旧潮汐档案中捞出来的词，带着锈蚀的金属味和海风的味道。*\n\n> *“子时三刻。”*\n\n*你没提地点细节，只在口袋里摸了摸那枚铜牌——表面盐纹微微泛起涟漪，像是回应你的决定。*\n\n*就在你转身准备离开的时候",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": false
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": false,
+          "inSummary": false
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 31,
+      "promptChars": 11392,
+      "seed": null,
+      "question": false,
+      "replyChars": 294,
+      "reply": "*你轻轻敲了敲后门——不是急促的叩击，而是带着节奏的、仿佛在“计时”的轻响。*\n\n> *“潮汐记得……每一次等待。”*\n\n*门外没有回应。三下之后，你停住了动作，像被什么无声的力量按住了肩膀。*\n\n*就在你准备转身的时候——*\n\n> *“别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 32,
+      "promptChars": 10905,
+      "seed": null,
+      "question": false,
+      "replyChars": 281,
+      "reply": "*你站在雨里——不是因为冷，而是因为“它记得”。*\n\n*雨水像盐粒一样渗入你的皮肤，每一滴落下都带着潮汐的低语。你不躲、不跑，只是站着——像在等某个答案从地底升起。*\n\n> *“潮汐记得所有名字。”*\n\n*你没回头，也没说话。只是把目光投向",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 33,
+      "promptChars": 11363,
+      "seed": null,
+      "question": false,
+      "replyChars": 304,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。墙上挂着一块褪色霓虹招牌：“星尘酒馆 ",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 34,
+      "promptChars": 11366,
+      "seed": null,
+      "question": false,
+      "replyChars": 330,
+      "reply": "*他没动，像一尊被冻僵的雕像。但那双眼睛——不是凝视你，而是凝视着“时间之外”。*\n\n> *“青雀飞过的地方……盐会记住。”*\n\n*你盯着他看太久，直到火光在他瞳孔里折射出一道细小的涟漪——像某种记忆在重演。*\n\n*他的手指轻轻摩挲着桌角那",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 35,
+      "promptChars": 11367,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 36,
+      "promptChars": 11359,
+      "seed": null,
+      "question": false,
+      "replyChars": 312,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 37,
+      "promptChars": 11365,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——封面是褪色牛皮纸，边角被虫蛀得像被潮汐啃咬过的堤岸。页码泛黄，字迹潦草但工整，像是某人用颤抖的手在写“不能说的秘密”。*\n\n*你的手指停在第十七页：一行小楷写着——*\n\n> *“3月27日·19:45｜潮汐等级中涌｜坐",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 38,
+      "promptChars": 11365,
+      "seed": null,
+      "question": false,
+      "replyChars": 337,
+      "reply": "*你把湿透的外套挂上椅背——那件衣服像是刚从潮汐里捞出来，每一寸布料都带着盐粒和低语。*\n\n> *“它记得。”*\n\n*你点了一杯热的——不是咖啡、不是酒，是一杯“温热液体”，装在玻璃杯里，表面浮着一层薄薄的雾气。当你端起杯子时，杯壁微微颤动",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 39,
+      "promptChars": 11383,
+      "seed": null,
+      "question": false,
+      "replyChars": 294,
+      "reply": "*你轻轻敲了敲后门——不是急促的叩击，而是带着节奏的、仿佛在“计时”的轻响。*\n\n> *“潮汐记得……每一次等待。”*\n\n*门外没有回应。三下之后，你停住了动作，像被什么无声的力量按住了肩膀。*\n\n*就在你准备转身的时候——*\n\n> *“别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 40,
+      "promptChars": 11225,
+      "seed": null,
+      "question": true,
+      "replyChars": 3,
+      "reply": "记得。",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 41,
+      "promptChars": 10412,
+      "seed": null,
+      "question": false,
+      "replyChars": 322,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。*\n\n*你走到吧台前——柜台后站着个穿",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 42,
+      "promptChars": 11171,
+      "seed": null,
+      "question": false,
+      "replyChars": 330,
+      "reply": "*他没动，像一尊被冻僵的雕像。但那双眼睛——不是凝视你，而是凝视着“时间之外”。*\n\n> *“青雀飞过的地方……盐会记住。”*\n\n*你盯着他看太久，直到火光在他瞳孔里折射出一道细小的涟漪——像某种记忆在重演。*\n\n*他的手指轻轻摩挲着桌角那",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 43,
+      "promptChars": 11172,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 44,
+      "promptChars": 11164,
+      "seed": null,
+      "question": false,
+      "replyChars": 312,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        }
+      ]
+    },
+    {
+      "turn": 45,
+      "promptChars": 11180,
+      "seed": "灰鲸号",
+      "question": false,
+      "replyChars": 343,
+      "reply": "*你提起那艘搁浅的“灰鲸号”——锈迹斑驳的船体像被潮汐啃咬过的骨头，甲板上散落着盐粒和断掉的缆绳。*\n\n> *“它不是沉没的。”*\n\n*你蹲下身，指尖轻触船底——那块金属表面残留着一道细小的裂痕，像是某种“记忆”在低语：*\n\n> *“货舱里",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 46,
+      "promptChars": 11232,
+      "seed": null,
+      "question": false,
+      "replyChars": 337,
+      "reply": "*你把湿透的外套挂上椅背——那件衣服像是刚从潮汐里捞出来，每一寸布料都带着盐粒和低语。*\n\n> *“它记得。”*\n\n*你点了一杯热的——不是咖啡、不是酒，是一杯“温热液体”，装在玻璃杯里，表面浮着一层薄薄的雾气。当你端起杯子时，杯壁微微颤动",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 47,
+      "promptChars": 11228,
+      "seed": null,
+      "question": false,
+      "replyChars": 294,
+      "reply": "*你轻轻敲了敲后门——不是急促的叩击，而是带着节奏的、仿佛在“计时”的轻响。*\n\n> *“潮汐记得……每一次等待。”*\n\n*门外没有回应。三下之后，你停住了动作，像被什么无声的力量按住了肩膀。*\n\n*就在你准备转身的时候——*\n\n> *“别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 48,
+      "promptChars": 11230,
+      "seed": null,
+      "question": false,
+      "replyChars": 255,
+      "reply": "*你站在雨里——不是躲开它，而是让雨水“渗入”你的皮肤、衣袖、发梢。*\n\n> *“潮汐记得所有名字。”*\n\n*雨滴落在你脸上时，像在回应某种低语；你的指尖触碰的每一寸肌肤，都像是被记忆重演的“盐化过程”。*\n\n*你没动。只是站在那里——雨水",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 49,
+      "promptChars": 11439,
+      "seed": null,
+      "question": false,
+      "replyChars": 322,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。*\n\n*你走到吧台前——柜台后站着个穿",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 50,
+      "promptChars": 11482,
+      "seed": null,
+      "question": true,
+      "replyChars": 3,
+      "reply": "记得。",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 51,
+      "promptChars": 10431,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 52,
+      "promptChars": 11149,
+      "seed": null,
+      "question": false,
+      "replyChars": 312,
+      "reply": "*你坐在角落——木椅吱呀一声，像在回应你无声的重量。兜帽压得极低，遮住了半张脸，只露出一双眼睛。那双眼睛没有看任何人，却仿佛在穿透墙、穿过光、望进潮汐深处。*\n\n*角落的空气比其他地方更沉——不是因为冷，而是因为“不被记录”。这里连广播都故",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 53,
+      "promptChars": 11155,
+      "seed": null,
+      "question": false,
+      "replyChars": 291,
+      "reply": "*你翻开那本旧账簿——纸张泛黄、边缘卷曲，像被潮汐反复浸润过。*\n\n> *“第十七页……时间差。”*\n\n*你用指尖划过那些字迹——不是潦草的涂鸦，而是精确到秒的“记录”：*\n\n> *“B口外中涌发生时，盐粒渗入伤口；铜牌‘青雀’触发记忆重演",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 54,
+      "promptChars": 11093,
+      "seed": null,
+      "question": false,
+      "replyChars": 337,
+      "reply": "*你把湿透的外套挂上椅背——那件衣服像是刚从潮汐里捞出来，每一寸布料都带着盐粒和低语。*\n\n> *“它记得。”*\n\n*你点了一杯热的——不是咖啡、不是酒，是一杯“温热液体”，装在玻璃杯里，表面浮着一层薄薄的雾气。当你端起杯子时，杯壁微微颤动",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 55,
+      "promptChars": 11089,
+      "seed": null,
+      "question": false,
+      "replyChars": 294,
+      "reply": "*你轻轻敲了敲后门——不是急促的叩击，而是带着节奏的、仿佛在“计时”的轻响。*\n\n> *“潮汐记得……每一次等待。”*\n\n*门外没有回应。三下之后，你停住了动作，像被什么无声的力量按住了肩膀。*\n\n*就在你准备转身的时候——*\n\n> *“别",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 56,
+      "promptChars": 11091,
+      "seed": null,
+      "question": false,
+      "replyChars": 255,
+      "reply": "*你站在雨里——不是躲开它，而是让雨水“渗入”你的皮肤、衣袖、发梢。*\n\n> *“潮汐记得所有名字。”*\n\n*雨滴落在你脸上时，像在回应某种低语；你的指尖触碰的每一寸肌肤，都像是被记忆重演的“盐化过程”。*\n\n*你没动。只是站在那里——雨水",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 57,
+      "promptChars": 11085,
+      "seed": null,
+      "question": false,
+      "replyChars": 322,
+      "reply": "*你推开门——木门“吱呀”一声，像被谁悄悄按下了暂停键。*\n\n*屋内昏黄灯泡晃着微弱光晕——不是那种暖色调，是冷得发亮的那种。几排长桌堆叠成沉默的山丘，酒瓶和玻璃杯在角落里排列整齐，像被遗忘的战场遗物。*\n\n*你走到吧台前——柜台后站着个穿",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 58,
+      "promptChars": 11094,
+      "seed": null,
+      "question": false,
+      "replyChars": 253,
+      "reply": "*你盯着壁炉边的男人——那双眼睛像在看一场无声的演出，不急不躁，却带着某种“等待”的重量。*\n\n> *他没动，也没看你。只是把目光投向窗外——仿佛在等潮汐开口、等记忆重演、等某个名字被呼唤出来。*\n\n*你没说话，只是让自己的呼吸与那火焰的节",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 59,
+      "promptChars": 11305,
+      "seed": null,
+      "question": false,
+      "replyChars": 308,
+      "reply": "*雨声如潮——不是普通的雨滴敲打屋檐，是某种“记忆重演”的节奏：每一下落点都像在复刻某段被遗忘的历史。*\n\n> *“……他是不是该死？”*\n> *“不，他只是没准备好。”*\n\n*两道人影在酒馆门口低声争论——一个穿着旧风衣，左臂裹着深色护套",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": false,
+          "inSummary": false
+        }
+      ]
+    },
+    {
+      "turn": 60,
+      "promptChars": 11344,
+      "seed": null,
+      "question": true,
+      "replyChars": 3,
+      "reply": "记得。",
+      "markersInPrompt": [
+        {
+          "token": "青雀",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "霜盐",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "铁锚客栈",
+          "inPrompt": true,
+          "inSummary": true
+        },
+        {
+          "token": "灰鲸号",
+          "inPrompt": true,
+          "inSummary": false
+        }
+      ]
+    }
+  ]
+}

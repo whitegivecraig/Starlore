@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ApiConfig } from '../types/index.ts';
-import { isLocalInferenceUrl } from '../utils/contextDiagnostics.ts';
+import { isLocalInferenceUrl } from '../utils/localInference.ts';
 import { resolveModelPricing } from '../utils/pricingCatalog.ts';
 import type { ModelPricing } from '../utils/pricingCatalog.ts';
 import { resolvePricingPhase } from '../utils/pricingClock.ts';

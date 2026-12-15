@@ -1,0 +1,1675 @@
+{
+  "generatedAt": "2026-12-15T11:40:10.172Z",
+  "tool": "dogfood-memory-probe",
+  "version": "0.6.0",
+  "mode": "200",
+  "backend": "live",
+  "model": "qwen17b",
+  "baseUrl": "http://127.0.0.1:1234/v1",
+  "turns": 200,
+  "episodeChunk": 16,
+  "episodesSealed": 25,
+  "guardCapturedFacts": 0,
+  "factsLedger": [
+    {
+      "subject": "青雀铜牌",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "铁锚客栈",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "灰鲸号",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "铜钥匙",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "账簿",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "热茶",
+      "kind": "item",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "子时密约",
+      "kind": "promise",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "雾港灯塔",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "茶水",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "木门",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "黑市账簿",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "飞鱼帮",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "沉船湾",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "红绸木匣",
+      "kind": "item",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "三日之约",
+      "kind": "promise",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "那个人",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "北礁航道",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "守灯人日记",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "木箱",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "茶壶",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "壁炉",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "坐垫",
+      "kind": "item",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "茶杯",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "地砖",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "导演",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "酒馆",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "旧账簿",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    }
+  ],
+  "samples": [
+    {
+      "turn": 20,
+      "chars": 8950
+    },
+    {
+      "turn": 40,
+      "chars": 9282
+    },
+    {
+      "turn": 60,
+      "chars": 9673
+    },
+    {
+      "turn": 80,
+      "chars": 9938
+    },
+    {
+      "turn": 100,
+      "chars": 9379
+    },
+    {
+      "turn": 120,
+      "chars": 9715
+    },
+    {
+      "turn": 140,
+      "chars": 9572
+    },
+    {
+      "turn": 160,
+      "chars": 9672
+    },
+    {
+      "turn": 180,
+      "chars": 9787
+    },
+    {
+      "turn": 200,
+      "chars": 9835
+    }
+  ],
+  "paraphrases": [
+    {
+      "turn": 70,
+      "target": "灰鲸号",
+      "ask": "那艘搁浅的船，货舱里现在还装着什么？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*你站在船边，看着货舱口泛起微弱的蓝光——像是潮汐在地表留下的一道痕迹。*\n\n*货舱里的货物发出轻微的嗡鸣，像是某种记忆在苏醒。*\n\n*新觉醒的引潮者，你注意到货舱里的东西有什么不同了吗？*\n\n*【导演提示】它不像普通的货物，而是某种更深层的记忆在反复重演——就像你刚觉醒时的那一刻。若你愿意，可以试试看能不能让它开口。"
+    },
+    {
+      "turn": 110,
+      "target": "铁锚客栈",
+      "ask": "后院柴房那家店现在还开着吗？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*柴房门上的铜铃发出一声清脆的响声，像是潮汐在地表留下的一道痕迹。*\n\n*你注意到店门口的石板路有什么不同了吗？*\n\n*【导演提示】它不像普通的石板路，而是某种更深层的记忆在反复重演——就像你刚觉醒时的那一刻。若你愿意，可以试试看能不能让它开口。*"
+    },
+    {
+      "turn": 150,
+      "target": "三日之约",
+      "ask": "之前应下的那个三天之期，到什么时候？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*纸页在灯光下泛着微弱的蓝光，像是被潮汐反复打磨过的痕迹。*\n\n*你注意到某页的墨迹有什么不同了吗？*\n\n*【导演提示】它不像普通的账簿，而是某种更深层的记忆在反复重演——就像你刚觉醒时的那一刻。若你愿意，可以试试看能不能让它开口。*"
+    },
+    {
+      "turn": 190,
+      "target": "雾港灯塔",
+      "ask": "港湾最亮的那座塔下面藏着什么？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*远处的灯光如星子坠落，映照在水面，倒影中浮现出一座塔的轮廓——它比其他塔更亮，也更扭曲。*\n\n*你注意到塔基下的水有什么不同了吗？*\n\n*【导演提示】它不像普通的水，而是某种更深层的记忆在反复重演——就像你刚觉醒时的那一刻。若你愿意，可以试试看能不能让它开口。*"
+    }
+  ],
+  "lastMemoryStats": {
+    "episodeCount": 24,
+    "injectedEpisodes": 2,
+    "activeFactCount": 2,
+    "pinnedFactCount": 0,
+    "triggeredFactCount": 4,
+    "legacyIncluded": false,
+    "totalChars": 583
+  },
+  "rows": [
+    {
+      "turn": 1,
+      "promptChars": 6832,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 149
+    },
+    {
+      "turn": 2,
+      "promptChars": 7213,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 144
+    },
+    {
+      "turn": 3,
+      "promptChars": 7380,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 136
+    },
+    {
+      "turn": 4,
+      "promptChars": 7531,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 5,
+      "promptChars": 7688,
+      "ragHits": 0,
+      "seed": "青雀铜牌",
+      "replyChars": 142
+    },
+    {
+      "turn": 6,
+      "promptChars": 8029,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 7,
+      "promptChars": 8193,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 8,
+      "promptChars": 8329,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 132
+    },
+    {
+      "turn": 9,
+      "promptChars": 8754,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 141
+    },
+    {
+      "turn": 10,
+      "promptChars": 8943,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 143
+    },
+    {
+      "turn": 11,
+      "promptChars": 8779,
+      "ragHits": 2,
+      "seed": null,
+      "replyChars": 136
+    },
+    {
+      "turn": 12,
+      "promptChars": 8935,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 13,
+      "promptChars": 9070,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 14,
+      "promptChars": 8975,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 15,
+      "promptChars": 8972,
+      "ragHits": 3,
+      "seed": "铁锚客栈",
+      "replyChars": 149
+    },
+    {
+      "turn": 16,
+      "promptChars": 9004,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 132
+    },
+    {
+      "turn": 17,
+      "promptChars": 8958,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 145
+    },
+    {
+      "turn": 18,
+      "promptChars": 8857,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 143
+    },
+    {
+      "turn": 19,
+      "promptChars": 8857,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 20,
+      "promptChars": 8950,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 21,
+      "promptChars": 9050,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 22,
+      "promptChars": 9064,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 23,
+      "promptChars": 8965,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 24,
+      "promptChars": 9126,
+      "ragHits": 3,
+      "seed": "灰鲸号",
+      "replyChars": 166
+    },
+    {
+      "turn": 25,
+      "promptChars": 9213,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 145
+    },
+    {
+      "turn": 26,
+      "promptChars": 9022,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 143
+    },
+    {
+      "turn": 27,
+      "promptChars": 9021,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 28,
+      "promptChars": 8998,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 29,
+      "promptChars": 8986,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 30,
+      "promptChars": 9040,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 31,
+      "promptChars": 9135,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 32,
+      "promptChars": 9124,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 33,
+      "promptChars": 9214,
+      "ragHits": 3,
+      "seed": "子时密约",
+      "replyChars": 158
+    },
+    {
+      "turn": 34,
+      "promptChars": 9270,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 143
+    },
+    {
+      "turn": 35,
+      "promptChars": 9248,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 36,
+      "promptChars": 9267,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 37,
+      "promptChars": 9294,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 38,
+      "promptChars": 9348,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 39,
+      "promptChars": 9347,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 40,
+      "promptChars": 9282,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 41,
+      "promptChars": 9195,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 42,
+      "promptChars": 9193,
+      "ragHits": 3,
+      "seed": "雾港灯塔",
+      "replyChars": 172
+    },
+    {
+      "turn": 43,
+      "promptChars": 9244,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 44,
+      "promptChars": 9260,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 45,
+      "promptChars": 9291,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 46,
+      "promptChars": 9369,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 152
+    },
+    {
+      "turn": 47,
+      "promptChars": 9355,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 48,
+      "promptChars": 9347,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 49,
+      "promptChars": 9485,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 50,
+      "promptChars": 9920,
+      "ragHits": 3,
+      "seed": "黑市账簿",
+      "replyChars": 173
+    },
+    {
+      "turn": 51,
+      "promptChars": 9991,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 52,
+      "promptChars": 9886,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 53,
+      "promptChars": 9871,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 54,
+      "promptChars": 9950,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 152
+    },
+    {
+      "turn": 55,
+      "promptChars": 9978,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 56,
+      "promptChars": 9986,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 57,
+      "promptChars": 9772,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 58,
+      "promptChars": 9721,
+      "ragHits": 3,
+      "seed": "飞鱼帮",
+      "replyChars": 140
+    },
+    {
+      "turn": 59,
+      "promptChars": 9378,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 60,
+      "promptChars": 9673,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 61,
+      "promptChars": 9769,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 62,
+      "promptChars": 9837,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 152
+    },
+    {
+      "turn": 63,
+      "promptChars": 9865,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 64,
+      "promptChars": 9817,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 65,
+      "promptChars": 9750,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 66,
+      "promptChars": 9688,
+      "ragHits": 3,
+      "seed": "沉船湾",
+      "replyChars": 162
+    },
+    {
+      "turn": 67,
+      "promptChars": 9741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 68,
+      "promptChars": 9671,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 69,
+      "promptChars": 9767,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 70,
+      "promptChars": 9834,
+      "ragHits": 3,
+      "seed": "转述:灰鲸号",
+      "replyChars": 161
+    },
+    {
+      "turn": 71,
+      "promptChars": 9845,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 72,
+      "promptChars": 9733,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 170
+    },
+    {
+      "turn": 73,
+      "promptChars": 9837,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 74,
+      "promptChars": 9805,
+      "ragHits": 3,
+      "seed": "红绸木匣",
+      "replyChars": 170
+    },
+    {
+      "turn": 75,
+      "promptChars": 9853,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 135
+    },
+    {
+      "turn": 76,
+      "promptChars": 9747,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 77,
+      "promptChars": 9852,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 78,
+      "promptChars": 9920,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 172
+    },
+    {
+      "turn": 79,
+      "promptChars": 9946,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 154
+    },
+    {
+      "turn": 80,
+      "promptChars": 9938,
+      "ragHits": 3,
+      "seed": "推翻:铁锚客栈",
+      "replyChars": 145
+    },
+    {
+      "turn": 81,
+      "promptChars": 9820,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 158
+    },
+    {
+      "turn": 82,
+      "promptChars": 9745,
+      "ragHits": 3,
+      "seed": "三日之约",
+      "replyChars": 174
+    },
+    {
+      "turn": 83,
+      "promptChars": 9603,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 143
+    },
+    {
+      "turn": 84,
+      "promptChars": 9966,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 85,
+      "promptChars": 10066,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 86,
+      "promptChars": 10134,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 87,
+      "promptChars": 10011,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 147
+    },
+    {
+      "turn": 88,
+      "promptChars": 9944,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 89,
+      "promptChars": 9886,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 120
+    },
+    {
+      "turn": 90,
+      "promptChars": 9970,
+      "ragHits": 3,
+      "seed": "北礁航道",
+      "replyChars": 157
+    },
+    {
+      "turn": 91,
+      "promptChars": 9947,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 141
+    },
+    {
+      "turn": 92,
+      "promptChars": 9443,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 93,
+      "promptChars": 9901,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 168
+    },
+    {
+      "turn": 94,
+      "promptChars": 10021,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 153
+    },
+    {
+      "turn": 95,
+      "promptChars": 10061,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 101
+    },
+    {
+      "turn": 96,
+      "promptChars": 9891,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 111
+    },
+    {
+      "turn": 97,
+      "promptChars": 9832,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 116
+    },
+    {
+      "turn": 98,
+      "promptChars": 9884,
+      "ragHits": 3,
+      "seed": "守灯人日记",
+      "replyChars": 169
+    },
+    {
+      "turn": 99,
+      "promptChars": 9913,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 109
+    },
+    {
+      "turn": 100,
+      "promptChars": 9379,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 101,
+      "promptChars": 9837,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 169
+    },
+    {
+      "turn": 102,
+      "promptChars": 9958,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 103,
+      "promptChars": 9843,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 104,
+      "promptChars": 9795,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 105,
+      "promptChars": 9863,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 116
+    },
+    {
+      "turn": 106,
+      "promptChars": 9584,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 137
+    },
+    {
+      "turn": 107,
+      "promptChars": 9450,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 125
+    },
+    {
+      "turn": 108,
+      "promptChars": 9741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 109,
+      "promptChars": 9903,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 110,
+      "promptChars": 9966,
+      "ragHits": 3,
+      "seed": "转述:铁锚客栈",
+      "replyChars": 124
+    },
+    {
+      "turn": 111,
+      "promptChars": 9791,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 112,
+      "promptChars": 9697,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 113,
+      "promptChars": 9772,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 116
+    },
+    {
+      "turn": 114,
+      "promptChars": 9689,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 137
+    },
+    {
+      "turn": 115,
+      "promptChars": 9392,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 116,
+      "promptChars": 9429,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 117,
+      "promptChars": 9830,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 118,
+      "promptChars": 9955,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 119,
+      "promptChars": 9835,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 120,
+      "promptChars": 9715,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 121,
+      "promptChars": 9649,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 122,
+      "promptChars": 9589,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 137
+    },
+    {
+      "turn": 123,
+      "promptChars": 9431,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 124,
+      "promptChars": 9366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 125,
+      "promptChars": 9749,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 126,
+      "promptChars": 9818,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 127,
+      "promptChars": 9727,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 128,
+      "promptChars": 9626,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 129,
+      "promptChars": 9637,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 130,
+      "promptChars": 9584,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 131,
+      "promptChars": 9542,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 132,
+      "promptChars": 9556,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 133,
+      "promptChars": 9741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 134,
+      "promptChars": 9759,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 135,
+      "promptChars": 9719,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 136,
+      "promptChars": 9618,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 137,
+      "promptChars": 9644,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 138,
+      "promptChars": 9597,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 139,
+      "promptChars": 9677,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 140,
+      "promptChars": 9572,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 128
+    },
+    {
+      "turn": 141,
+      "promptChars": 9767,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 142,
+      "promptChars": 9734,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 118
+    },
+    {
+      "turn": 143,
+      "promptChars": 9734,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 144,
+      "promptChars": 9648,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 145,
+      "promptChars": 9648,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 146,
+      "promptChars": 9615,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 147,
+      "promptChars": 9678,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 148,
+      "promptChars": 9570,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 112
+    },
+    {
+      "turn": 149,
+      "promptChars": 9676,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 150,
+      "promptChars": 9681,
+      "ragHits": 3,
+      "seed": "转述:三日之约",
+      "replyChars": 117
+    },
+    {
+      "turn": 151,
+      "promptChars": 9680,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 152,
+      "promptChars": 9719,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 153,
+      "promptChars": 9628,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 154,
+      "promptChars": 9595,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 155,
+      "promptChars": 9655,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 156,
+      "promptChars": 9549,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 112
+    },
+    {
+      "turn": 157,
+      "promptChars": 9671,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 158,
+      "promptChars": 9678,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 114
+    },
+    {
+      "turn": 159,
+      "promptChars": 9759,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 160,
+      "promptChars": 9672,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 161,
+      "promptChars": 9615,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 162,
+      "promptChars": 9582,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 163,
+      "promptChars": 9639,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 164,
+      "promptChars": 9537,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 112
+    },
+    {
+      "turn": 165,
+      "promptChars": 9655,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 166,
+      "promptChars": 9664,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 114
+    },
+    {
+      "turn": 167,
+      "promptChars": 9748,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 168,
+      "promptChars": 9661,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 169,
+      "promptChars": 9926,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 170,
+      "promptChars": 9950,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 171,
+      "promptChars": 9957,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 119
+    },
+    {
+      "turn": 172,
+      "promptChars": 9872,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 173,
+      "promptChars": 9679,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 174,
+      "promptChars": 9979,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 114
+    },
+    {
+      "turn": 175,
+      "promptChars": 10040,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 176,
+      "promptChars": 9965,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 177,
+      "promptChars": 9919,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 178,
+      "promptChars": 9925,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 179,
+      "promptChars": 9932,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 180,
+      "promptChars": 9787,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 181,
+      "promptChars": 9549,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 182,
+      "promptChars": 9849,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 114
+    },
+    {
+      "turn": 183,
+      "promptChars": 9919,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 184,
+      "promptChars": 9851,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 185,
+      "promptChars": 9817,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 186,
+      "promptChars": 9637,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 187,
+      "promptChars": 9645,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 188,
+      "promptChars": 9737,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 189,
+      "promptChars": 9617,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 190,
+      "promptChars": 9763,
+      "ragHits": 3,
+      "seed": "转述:雾港灯塔",
+      "replyChars": 132
+    },
+    {
+      "turn": 191,
+      "promptChars": 9791,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 116
+    },
+    {
+      "turn": 192,
+      "promptChars": 9620,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    },
+    {
+      "turn": 193,
+      "promptChars": 9752,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 194,
+      "promptChars": 9895,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 134
+    },
+    {
+      "turn": 195,
+      "promptChars": 9858,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 127
+    },
+    {
+      "turn": 196,
+      "promptChars": 9795,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 130
+    },
+    {
+      "turn": 197,
+      "promptChars": 9789,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 117
+    },
+    {
+      "turn": 198,
+      "promptChars": 9893,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 113
+    },
+    {
+      "turn": 199,
+      "promptChars": 9901,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 115
+    },
+    {
+      "turn": 200,
+      "promptChars": 9835,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 126
+    }
+  ],
+  "verdicts": {
+    "mode60": null,
+    "mode200": true,
+    "retention": 1,
+    "overturnedStatus": "resolved",
+    "platformPeak": 9938
+  }
+}

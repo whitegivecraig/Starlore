@@ -5,7 +5,12 @@ import {
   hasWorldStatePatch,
   parseWorldStatePatch,
 } from '../src/utils/worldEvolve.ts';
-import { applyWorldStatePatch, MAX_STANCE_CHARS, normalizeWorldLedger } from '../src/utils/worldState.ts';
+import {
+  applyWorldStatePatch,
+  MAX_STANCE_CHARS,
+  MAX_WORLD_FLAGS,
+  normalizeWorldLedger,
+} from '../src/utils/worldState.ts';
 import type { WorldLedger } from '../src/types/index.ts';
 
 const CAST = [
@@ -216,4 +221,49 @@ test('worldEvolve: hasWorldStatePatch 认 stances（含显式删除），旧账�
   const upgraded = applyWorldStatePatch(legacy, { location: '码头' });
   assert.equal(upgraded.location, '码头');
   assert.equal('stances' in upgraded, false);
+});
+
+test('worldEvolve: 过滤一次性对话微动作标记、限制单轮条数与值长，并支持 flagsRemove 与上限淘汰', () => {
+  const patch = parseWorldStatePatch(
+    JSON.stringify({
+      flags: {
+        林小满已道歉: true,
+        林小满已提议闲聊: true,
+        林小满已透露封印异常: true,
+        封印状态: '潮汐四十七号封印补完后，读数下降至一半停滞，疑似下方有东西顶住',
+        雾港封锁: true,
+        潮汐警报: 2,
+        多余第四条: true,
+      },
+      flagsRemove: ['旧过期标记', '__proto__'],
+    }),
+    CAST
+  );
+  const keys = Object.keys(patch.flags ?? {});
+  assert.deepEqual(keys, ['封印状态', '雾港封锁', '潮汐警报'], '应过滤对话小动作并限制单轮最多 3 条');
+  assert.ok(Array.from(String(patch.flags?.封印状态)).length <= 25, '超长标记值应截短');
+  assert.deepEqual(patch.flagsRemove, ['旧过期标记']);
+  assert.equal(hasWorldStatePatch({ flagsRemove: ['旧过期标记'] }), true);
+
+  // 合并时先删除 flagsRemove，再淘汰超出 MAX_WORLD_FLAGS 的最老条目
+  const baseFlags: Record<string, string | number | boolean> = { 旧过期标记: true };
+  for (let i = 1; i <= MAX_WORLD_FLAGS; i += 1) {
+    baseFlags[`标记${i}`] = i;
+  }
+  const merged = applyWorldStatePatch(
+    normalizeWorldLedger({ flags: baseFlags }),
+    patch
+  );
+  const mergedFlags = merged.flags ?? {};
+  assert.equal('旧过期标记' in mergedFlags, false, 'flagsRemove 应从账本删除');
+  assert.equal(Object.keys(mergedFlags).length, MAX_WORLD_FLAGS, '合并后总数严格受 MAX_WORLD_FLAGS 约束');
+  assert.equal(mergedFlags.雾港封锁, true, '新写入的标记必须保留');
+
+  // 提示词应展示超过 8 条的现存标记，防止模型看不见而重复造近义键
+  const prompt = buildWorldStatePatchPrompt({
+    ledger: { flags: baseFlags },
+    recentMessages: [{ role: 'user', content: '继续观察。' }],
+    cast: CAST,
+  });
+  assert.ok(prompt.includes('标记10=10'), '第 9 条以后的已有标记也应喂给模型防重');
 });

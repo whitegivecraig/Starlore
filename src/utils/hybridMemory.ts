@@ -1,10 +1,11 @@
-import type { ApiConfig, ChatMessage, OpenAIMessage, SessionSummary } from '../types/index.ts';
+import type { ApiConfig, ChatMessage, OpenAIMessage, SessionFact, SessionSummary } from '../types/index.ts';
 import {
   getWebSessionEmbeddings,
   makeEmbeddingKey,
   putWebSessionEmbeddings,
 } from './embeddingCache.ts';
 import type { RagSnippet } from './ragMemory.ts';
+import { expandRecallQueryWithFacts, isAllowedInScene, isVisibleToTarget, pickArchivedSummariesForRecall } from './memory/recallFilter.ts';
 import { normalizeRelayBaseUrl } from './llmModels.ts';
 import { nativeFetch } from './nativeHttp.ts';
 import { retrieveRelevantHistoryAsync } from './workerBridge.ts';
@@ -136,8 +137,16 @@ export async function retrieveHybridHistory(params: {
   queryMessages: OpenAIMessage[];
   apiConfig: ApiConfig;
   topK?: number;
-  /** 本存档的长期摘要：Schema v2 起一并进 FTS5 索引，折叠归档后的内容也能被召回 */
+  /** 本存档的长期摘要：往期幕志单独进 FTS5 深层召回，最近 2 幕由提示词常驻注入 */
   summaries?: SessionSummary[];
+  /** 当前发言角色 id：战争迷雾隔离，只召回 ta 可见的消息与幕志 */
+  targetCharacterId?: string;
+  /** 场景模式：solo 时只召回当前面具的发言 */
+  sceneMode?: 'multi' | 'solo';
+  /** solo 模式下的当前面具 id（仅该模式传给 Rust 侧过滤） */
+  activePersonaId?: string;
+  /** 会话事实账本：把「换个说法」扩展成主锚点词，提升旧幕/旧消息召回 */
+  facts?: readonly SessionFact[];
 }): Promise<RagSnippet[]> {
   const { sessionId, allMessages, omittedCount, queryMessages, apiConfig } = params;
   const topK = params.topK ?? apiConfig.ragTopK ?? 3;
@@ -150,8 +159,13 @@ export async function retrieveHybridHistory(params: {
     .trim();
   if (!queryText) return [];
 
+  // P4：别名扩展查询串 + 挑出不在常驻区的往期幕志（战争迷雾已过滤）
+  const expandedQuery = expandRecallQueryWithFacts(queryText, params.facts, params.targetCharacterId);
+  const extraQueryTerms = expandedQuery.length > queryText.length ? expandedQuery.slice(queryText.length).trim() : '';
+  const archivedSummaries = pickArchivedSummariesForRecall(params.summaries ?? [], sessionId, params.targetCharacterId);
+
   const invoke = getTauriInvoke();
-  let candidates: Array<{ msgIndex: number; role: 'user' | 'assistant'; content: string; score: number }> = [];
+  let candidates: Array<{ msgIndex: number; role: 'user' | 'assistant'; content: string; score: number; archived?: boolean }> = [];
   const summarySnippets: RagSnippet[] = [];
 
   if (invoke && sessionId) {
@@ -178,6 +192,8 @@ export async function retrieveHybridHistory(params: {
           msgId: m.id,
           role: m.role,
           content: m.content,
+          ...(m.visibleToCharacterIds?.length ? { visibleTo: m.visibleToCharacterIds } : {}),
+          ...(m.personaId ? { personaId: m.personaId } : {}),
         }));
         await invoke<number>('memory_index_session', {
           sessionId,
@@ -191,10 +207,8 @@ export async function retrieveHybridHistory(params: {
         });
       }
 
-      // 摘要索引：按「摘要集合签名」判断是否需要重写，避免每轮都清表重建
-      const scoped = (params.summaries ?? [])
-        .filter((s) => s.sessionId === sessionId)
-        .slice(-20);
+      // 往期幕志索引：只挑不在常驻区的早期 episode（迷雾已过滤），按签名增量重写
+      const scoped = archivedSummaries.slice(-20);
       const signature = scoped.map((s) => `${s.id}:${s.content.length}`).join('|');
       if (summaryIndexCache.get(sessionId) !== signature && (scoped.length > 0 || summaryIndexCache.has(sessionId))) {
         await invoke<number>('memory_index_summaries', {
@@ -203,6 +217,7 @@ export async function retrieveHybridHistory(params: {
             summaryId: s.id,
             content: s.content,
             createdAt: s.createdAt,
+            ...(s.visibleToCharacterIds?.length ? { visibleTo: s.visibleToCharacterIds } : {}),
           })),
         });
         summaryIndexCache.set(sessionId, signature);
@@ -210,11 +225,13 @@ export async function retrieveHybridHistory(params: {
 
       const hits = await invoke<MemorySearchHit[]>('memory_search_fts', {
         sessionId,
-        query: queryText,
+        query: expandedQuery,
         maxMsgIndex: omittedCount,
         limit: topK * 4,
-        // 摘要与消息同表同索引，只差 doc_type；是否召回摘要由调用参数决定
-        includeSummaries: (params.summaries ?? []).length > 0,
+        // 只索引了往期幕志；target/persona 由 Rust 侧做战争迷雾与单线隔离
+        includeSummaries: archivedSummaries.length > 0,
+        targetCharacterId: params.targetCharacterId,
+        personaId: params.sceneMode === 'solo' ? params.activePersonaId : undefined,
       });
 
       // 摘要命中单独收集：它们没有消息下标，不能参与 msgIndex 映射与向量重排
@@ -223,7 +240,7 @@ export async function retrieveHybridHistory(params: {
           summarySnippets.push({
             index: -1,
             role: 'assistant',
-            content: `【长期摘要】${snippetPreview(h.content)}`,
+            content: `【往期幕志】${snippetPreview(h.content)}`,
             score: h.score,
           });
         }
@@ -243,18 +260,42 @@ export async function retrieveHybridHistory(params: {
   }
 
   if (candidates.length === 0) {
-    const omittedOpenAI: OpenAIMessage[] = allMessages
-      .slice(0, omittedCount)
-      .map((m) => ({ role: m.role, content: m.content }));
+    // 先按战争迷雾 / solo 单线过滤，再交给 BM25；记录原始下标用于回填
+    const omittedIdx: number[] = [];
+    const omittedOpenAI: OpenAIMessage[] = [];
+    for (let i = 0; i < omittedCount; i += 1) {
+      const m = allMessages[i];
+      if (!m) continue;
+      if (!isVisibleToTarget(m.visibleToCharacterIds, params.targetCharacterId)) continue;
+      if (!isAllowedInScene(m.personaId, params.sceneMode, params.activePersonaId)) continue;
+      omittedIdx.push(i);
+      omittedOpenAI.push({ role: m.role, content: m.content });
+    }
     // BM25 重计算移到独立 Web Worker，避免超长存档在主线程卡顿（Node/受限环境自动回退同步）
-    const bm25Hits = await retrieveRelevantHistoryAsync(omittedOpenAI, queryMessages, topK * 3);
-    candidates = bm25Hits.map((h) => ({
-      msgIndex: h.index,
-      role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
-      content: allMessages[h.index]?.content ?? h.content,
-      score: h.score,
-    }));
+    const bm25Hits = await retrieveRelevantHistoryAsync(omittedOpenAI, queryMessages, topK * 3, {
+      extraQueryTerms,
+      archivedSummaries,
+    });
+    candidates = bm25Hits.map((h) => {
+      const originIdx = h.index >= 0 ? omittedIdx[h.index] : undefined;
+      return {
+        msgIndex: originIdx ?? h.index,
+        role: h.role === 'user' ? ('user' as const) : ('assistant' as const),
+        content: h.archived ? h.content : allMessages[originIdx ?? h.index]?.content ?? h.content,
+        score: h.score,
+        ...(h.archived ? { archived: true } : {}),
+      };
+    });
   }
+
+  // 双重兜底：embedding 补召回的候选也统一过一遍战争迷雾 / solo 隔离
+  candidates = candidates.filter((c) => {
+    if (c.archived) return true;
+    const msg = allMessages[c.msgIndex];
+    if (!msg) return false;
+    return isVisibleToTarget(msg.visibleToCharacterIds, params.targetCharacterId) &&
+      isAllowedInScene(msg.personaId, params.sceneMode, params.activePersonaId);
+  });
 
   // 可选 Embedding 语义重排 + 跨同义词召回
   const embModel = apiConfig.embeddingModel?.trim();
@@ -391,11 +432,13 @@ export async function retrieveHybridHistory(params: {
     .map((c) => ({
       index: c.msgIndex,
       role: c.role,
-      content: snippetPreview(c.content),
+      // 往期幕志已在 ragMemory 侧按 280 字裁剪并加前缀，这里不再二次截断
+      content: c.archived ? c.content : snippetPreview(c.content),
       score: c.score,
+      ...(c.archived ? { archived: true } : {}),
     }));
 
-  // 摘要条目统一置顶（index=-1），并在提示词里以「长期摘要」标记区分
+  // 往期幕志条目统一置顶（index=-1），已在内容里带【往期幕志】标记
   const seenSummary = new Set<string>();
   const uniqueSummaries = summarySnippets.filter((s) => {
     if (seenSummary.has(s.content)) return false;

@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.5.8"
+version = "0.6.0"
 description = "Starlore (星语剧场) - Local-first multi-character AI roleplay app"
 authors = ["whitegivecraig"]
 license = "MIT"
@@ -26,6 +26,9 @@ log = "0.4"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls-no-provider", "stream", "gzip", "deflate"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std", "async-await"] }
 rustls = { version = "0.23.49", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+# 内置 Mozilla 根证书：配合 reqwest::ClientBuilder::tls_certs_only 绕开 rustls-platform-verifier，
+# 避免 Android 端因未初始化平台 verifier JNI 而 panic 挂死 IPC。
+webpki-root-certs = "1"
 # 流式分片以 base64 经 Tauri Event 传输，避免多字节 UTF-8 跨片损坏。
 base64 = "0.23.1"
 # 流式任务：abort 取消信号（watch channel）+ select! 宏并发等待。

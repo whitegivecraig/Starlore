@@ -517,6 +517,18 @@ test('跨端房间口令：RM-...@relay 往返解析并过滤 tauri.localhost', 
   assert.equal(buildRoomCrossAppToken(code, 'http://tauri.localhost/sync-relay'), code);
 });
 
+test('裸邀请码：RM-... 不带中转也能解析（与 SLP- 配对码行为对齐）', () => {
+  const { code } = createRoomInvitation();
+  // 之前这里返回 null，靠 RoomModal 的兜底才没炸；其它入口直接依赖就会静默失败。
+  assert.deepEqual(extractRoomInviteFromUrl(code), { code });
+  assert.deepEqual(extractRoomInviteFromUrl(`  ${code}  `), { code });
+  // 粘贴时常带上说明文字或换行：取第一个片段
+  assert.deepEqual(extractRoomInviteFromUrl(`${code}\n（复制这段发给我）`), { code });
+  // 前缀对但格式不对的输入仍然拒绝
+  assert.equal(extractRoomInviteFromUrl('RM-'), null);
+  assert.equal(extractRoomInviteFromUrl('RM-xxx@not-a-url'), null);
+});
+
 test('deriveMemberKeyStr：无 crypto.subtle（http 内网）回退纯 JS SHA-256，与 WebCrypto 输出完全一致', async () => {
   const { keyStr } = createRoomInvitation();
   const secret = createMemberSecret();

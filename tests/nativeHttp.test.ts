@@ -323,3 +323,54 @@ test('非 Tauri 环境：FormData / 二进制 body 原样透传全局 fetch', as
     globalThis.fetch = originalFetch
   }
 })
+
+test('原生非流式请求在 invoke 挂起时响应 AbortSignal 立即中断', async () => {
+  __setNativeHttpRuntimeForTests({
+    invoke: () => new Promise(() => {}),
+  })
+  try {
+    const controller = new AbortController()
+    const pending = nativeFetch('https://api.deepseek.com/v1/models', { signal: controller.signal })
+    controller.abort()
+    await assert.rejects(pending, (err: unknown) => err instanceof DOMException && err.name === 'AbortError')
+  } finally {
+    __setNativeHttpRuntimeForTests(null)
+  }
+})
+
+test('原生流式请求在等待 headers 阶段点击停止也能立即中止并清理订阅', async () => {
+  const abortedIds: string[] = []
+  let unlistened = false
+  __setNativeHttpRuntimeForTests({
+    listen: async () => async () => {
+      unlistened = true
+    },
+    invoke: async (cmd, args) => {
+      if (cmd === 'native_http_stream_start') {
+        const req = args?.req as { requestId?: string } | undefined
+        return req?.requestId ?? ''
+      }
+      if (cmd === 'native_http_stream_abort') {
+        abortedIds.push(String(args?.requestId ?? ''))
+        return null
+      }
+      return null
+    },
+  })
+  try {
+    const controller = new AbortController()
+    const pending = nativeFetch('https://api.deepseek.com/v1/chat/completions', {
+      method: 'POST',
+      body: '{}',
+      stream: true,
+      signal: controller.signal,
+    })
+    await new Promise((r) => setTimeout(r, 15))
+    controller.abort()
+    await assert.rejects(pending, (err: unknown) => err instanceof DOMException && err.name === 'AbortError')
+    assert.equal(abortedIds.length, 1, '应通知 Rust 侧 abort 正在连接的流式任务')
+    assert.equal(unlistened, true, '应清理 Tauri 事件监听防止泄漏')
+  } finally {
+    __setNativeHttpRuntimeForTests(null)
+  }
+})

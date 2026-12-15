@@ -3,14 +3,13 @@ import type { Character, Worldbook, WorldLedger } from '../../types/index.ts';
 import { createAudioVisibilityGate } from '../../utils/audioLifecycle.ts';
 import {
   AMBIENT_CHANGE_EVENT,
-  ambientPlayer,
-  bgmPlayer,
   readAmbientPrefs,
   resolveAmbientGain,
   resolveAmbientKindFromWorldState,
   resolveSceneBgmUrl,
   type AmbientPrefs,
-} from '../../utils/bgmPlayer.ts';
+} from '../../utils/sceneAudioPrefs.ts';
+import { isSceneAudioLoaded, loadSceneAudio, withSceneAudio } from '../../utils/sceneAudioRuntime.ts';
 
 interface UseSceneAudioOptions {
   worldState?: WorldLedger;
@@ -22,6 +21,9 @@ interface UseSceneAudioOptions {
 
 /**
  * 场景音频：BGM 与声景 2.0 两条独立音轨 + 前后台闸门。
+ *
+ * 音频播放器走按需加载（`sceneAudioRuntime`）：首屏只算「该放哪首曲」，
+ * 用户真的开启 BGM / 声景时才下载播放器模块；关闭与卸载路径不会反向触发下载。
  *
  * 后台挂起、回前台只恢复原本在播的层；部分 Android WebView 只稳定触发 pagehide/pageshow，
  * 因此两个入口都接。监听只挂一次，开关状态从 ref 读取，避免反复重挂。
@@ -35,21 +37,20 @@ export function useSceneAudio({ worldState, character, worldbook, mood }: UseSce
   );
 
   useEffect(() => {
-    if (bgmOn) {
-      void bgmPlayer.crossfade(activeBgmUrl);
-    }
+    if (!bgmOn) return;
+    void loadSceneAudio().then((mod) => mod.bgmPlayer.crossfade(activeBgmUrl));
   }, [bgmOn, activeBgmUrl]);
 
-  useEffect(() => () => bgmPlayer.stop(), []);
+  useEffect(() => () => withSceneAudio((mod) => mod.bgmPlayer.stop()), []);
 
   const toggleBgm = useCallback(() => {
     if (bgmOn) {
-      bgmPlayer.stop();
+      withSceneAudio((mod) => mod.bgmPlayer.stop());
       setBgmOn(false);
       return;
     }
-    bgmPlayer.start(activeBgmUrl);
     setBgmOn(true);
+    void loadSceneAudio().then((mod) => mod.bgmPlayer.start(activeBgmUrl));
   }, [bgmOn, activeBgmUrl]);
 
   const [ambientPrefs, setAmbientPrefs] = useState<AmbientPrefs>(() => readAmbientPrefs());
@@ -61,16 +62,15 @@ export function useSceneAudio({ worldState, character, worldbook, mood }: UseSce
 
   useEffect(() => {
     if (!ambientPrefs.enabled) {
-      ambientPlayer.stop();
+      withSceneAudio((mod) => mod.ambientPlayer.stop());
       return;
     }
     const kind = resolveAmbientKindFromWorldState(worldState) ?? ambientPrefs.kind;
-    ambientPlayer.play(kind, {
-      volume: resolveAmbientGain(ambientPrefs.kindVolume, ambientPrefs.masterVolume),
-    });
+    const volume = resolveAmbientGain(ambientPrefs.kindVolume, ambientPrefs.masterVolume);
+    void loadSceneAudio().then((mod) => mod.ambientPlayer.play(kind, { volume }));
   }, [ambientPrefs, worldState]);
 
-  useEffect(() => () => ambientPlayer.stop(), []);
+  useEffect(() => () => withSceneAudio((mod) => mod.ambientPlayer.stop()), []);
 
   const audioIntentRef = useRef({ bgm: bgmOn, ambient: ambientPrefs.enabled });
   useEffect(() => {
@@ -79,12 +79,12 @@ export function useSceneAudio({ worldState, character, worldbook, mood }: UseSce
 
   useEffect(() => {
     const bgmGate = createAudioVisibilityGate({
-      onSuspend: () => bgmPlayer.suspend(),
-      onResume: () => bgmPlayer.resume(),
+      onSuspend: () => withSceneAudio((mod) => mod.bgmPlayer.suspend()),
+      onResume: () => withSceneAudio((mod) => mod.bgmPlayer.resume()),
     });
     const ambientGate = createAudioVisibilityGate({
-      onSuspend: () => ambientPlayer.suspend(),
-      onResume: () => ambientPlayer.resume(),
+      onSuspend: () => withSceneAudio((mod) => mod.ambientPlayer.suspend()),
+      onResume: () => withSceneAudio((mod) => mod.ambientPlayer.resume()),
     });
     const applyVisibility = (hidden: boolean) => {
       bgmGate.setActive(audioIntentRef.current.bgm);
@@ -105,5 +105,6 @@ export function useSceneAudio({ worldState, character, worldbook, mood }: UseSce
     };
   }, []);
 
-  return { bgmOn, toggleBgm, activeBgmUrl };
+  /** 播放器是否已加载：设置面板等调用方可用它决定要不要显示「首次播放会加载音频」 */
+  return { bgmOn, toggleBgm, activeBgmUrl, sceneAudioLoaded: isSceneAudioLoaded() };
 }

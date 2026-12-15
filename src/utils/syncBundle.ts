@@ -4,6 +4,7 @@ import type { ChatSession, SessionSummary } from '../types/index.ts';
 import { ensureApiProfiles } from './apiProfiles.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizeSummary } from './sessionMemory.ts';
+import { mergeSessionFacts } from './memory/factStore.ts';
 import { aeadOpenAsync, aeadSealAsync } from './workerBridge.ts';
 import { uid } from './id.ts';
 import { inheritApiSecrets, inheritMediaSecrets, stripStateSecrets } from './syncSecrets.ts';
@@ -305,12 +306,17 @@ export function mergePersistedState(
       cur.messages[cur.messages.length - 1]?.id === inc.messages[inc.messages.length - 1]?.id;
     const curTime = cur.updatedAt || 0;
     const incTime = inc.updatedAt || 0;
+    // 两边都带事实账本时按时间戳/主体合并，避免同步把旧端事实整批丢掉
+    const sharedFacts =
+      cur.memoryFacts?.length && inc.memoryFacts?.length
+        ? { memoryFacts: mergeSessionFacts(cur.memoryFacts, inc.memoryFacts) }
+        : {};
 
     if (sameLength && sameLastId) {
-      sessionMap.set(inc.id, incTime >= curTime ? inc : cur);
+      sessionMap.set(inc.id, { ...(incTime >= curTime ? inc : cur), ...sharedFacts });
     } else {
-      const winner = incTime >= curTime ? inc : cur;
-      const loser = incTime >= curTime ? cur : inc;
+      const winner = { ...(incTime >= curTime ? inc : cur), ...sharedFacts };
+      const loser = { ...(incTime >= curTime ? cur : inc), ...sharedFacts };
       sessionMap.set(inc.id, winner);
       conflictCopies.push({
         ...loser,

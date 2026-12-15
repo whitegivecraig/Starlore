@@ -420,6 +420,9 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
               去「剧情记忆」打开 RAG →
             </button>
           )}
+          {breakdown.memoryStats && (
+            <div>不可变幕志 注入 <strong className="text-fg">{breakdown.memoryStats.injectedEpisodes}/{breakdown.memoryStats.episodeCount}</strong> 幕 · 活跃事实 <strong className="text-fg">{breakdown.memoryStats.activeFactCount}</strong> 条（置顶 {breakdown.memoryStats.pinnedFactCount} · 本轮触发 {breakdown.memoryStats.triggeredFactCount}）</div>
+          )}
         </div>
       </SectionCard>
 

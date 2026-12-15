@@ -3,6 +3,7 @@ import type {
   Character,
   ChatMessage,
   PlotPlan,
+  SessionFact,
   SessionSummary,
   TrpgRulePreset,
   UserPersona,
@@ -18,12 +19,7 @@ import {
   type SpotlightCastMember,
 } from '../../utils/directorEngine.ts';
 import { isSidecarTaskEnabled, requestTaskChatCompletion } from '../../utils/sidecarClient.ts';
-import {
-  buildWorldStatePatchPrompt,
-  hasWorldStatePatch,
-  parseWorldStatePatch,
-  type WorldCastRef,
-} from '../../utils/worldEvolve.ts';
+import type { WorldCastRef } from '../../utils/worldEvolve.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
 import type { RagSnippet } from '../../utils/ragMemory.ts';
 import { AUTO_REPLY } from './types.ts';
@@ -270,7 +266,7 @@ export async function prefetchRagHits(params: {
   sessionId: string;
   history: ChatMessage[];
   apiConfig: ApiConfig;
-  summaries: SessionSummary[];
+  summaries: SessionSummary[]; facts?: SessionFact[]; targetCharacterId?: string; sceneMode?: 'multi' | 'solo'; activePersonaId?: string;
 }): Promise<RagSnippet[] | undefined> {
   const windowSize = Math.max(4, params.apiConfig.contextWindow || 16);
   const approxOmitted = Math.max(0, params.history.length - windowSize);
@@ -288,7 +284,7 @@ export async function prefetchRagHits(params: {
       })),
       apiConfig: params.apiConfig,
       // 已折叠归档的长期摘要一并进索引，长对话也能被检索召回
-      summaries: params.summaries,
+      summaries: params.summaries, facts: params.facts, targetCharacterId: params.targetCharacterId, sceneMode: params.sceneMode, activePersonaId: params.activePersonaId,
     });
   } catch {
     return undefined;
@@ -371,6 +367,10 @@ export function createWorldEvolver(deps: {
 }): (params: WorldEvolverParams) => Promise<void> {
   return async ({ history, latestText, signal, config }) => {
     if (signal.aborted) return;
+    // 世界演化只在「自动世界状态」开启且真的跑到这里时才需要，动态加载避免进首屏主包
+    const { buildWorldStatePatchPrompt, hasWorldStatePatch, parseWorldStatePatch } = await import(
+      '../../utils/worldEvolve.ts'
+    );
     const cast: WorldCastRef[] = [
       { id: deps.lead.id, name: deps.lead.name },
       ...deps.cast.map((c) => ({ id: c.id, name: c.name })),

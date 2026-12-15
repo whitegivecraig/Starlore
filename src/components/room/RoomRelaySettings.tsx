@@ -4,6 +4,7 @@
 
 import React from 'react';
 import { Badge, Button, Input } from '../ui/index.ts';
+import { SelfHostRelayGuide } from '../sync/SelfHostRelayGuide.tsx';
 
 export interface RelayProbeState {
   ok?: boolean;
@@ -73,13 +74,11 @@ export function RoomRelaySettings({
                 恢复默认
               </Button>
             )}
-            <span className="text-[10px] text-fg-subtle">
-              部署教程见仓库 <code className="font-mono">docs/deploy-relay.md</code>
-            </span>
           </div>
           {probe && (
             <p className={probe.ok === false ? 'text-danger-fg' : 'text-fg-muted'}>{probe.msg}</p>
           )}
+          <SelfHostRelayGuide />
         </div>
       )}
     </div>

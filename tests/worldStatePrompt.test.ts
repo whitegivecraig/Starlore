@@ -565,3 +565,20 @@ test('promptBuilder: 本存档记忆是已发生事实，跨存档记忆有中�
   assert.equal(sys.includes('【其他存档的共享背景｜仅作参考'), false);
   assert.equal(sys.includes('以下是已确立的事实'), false);
 });
+
+test('promptBuilder: 世界标记过多时自动限流，绝不把在场角色立场挤出 300 字预算', () => {
+  const noisyFlags: Record<string, string | boolean> = {};
+  for (let i = 1; i <= 12; i += 1) {
+    noisyFlags[`世界事件标记编号${i}`] = '一段很长的状态描述文本用来测试是否会挤掉立场预算';
+  }
+  const block = worldStateBlockOf({
+    location: '西堤三号观测点',
+    timeLabel: '黄昏',
+    presentCharacterIds: ['char-a', 'char-b'],
+    flags: noisyFlags,
+    stances: { 'char-b': '暗中盯着观测仪读数，提防异常波动' },
+  });
+  assert.ok(block.length <= 300, `世界状态块长度 ${block.length} 超出 300`);
+  assert.ok(block.includes('世界标记：'), '应保留精简后的世界标记');
+  assert.ok(block.includes('角色当前意图：陈默=暗中盯着观测仪读数'), '世界标记限流后角色立场仍必须保留');
+});

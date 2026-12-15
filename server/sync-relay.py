@@ -39,7 +39,7 @@ from socketserver import ThreadingMixIn
 
 DATA_DIR = os.environ.get('SYNC_DATA_DIR', '/var/lib/starlore-sync')
 HOST = os.environ.get('SYNC_HOST', '127.0.0.1')
-PORT = int(os.environ.get('SYNC_PORT', '8099'))
+PORT = int(os.environ.get('PORT') or os.environ.get('SYNC_PORT') or '8099')
 TTL = int(os.environ.get('SYNC_TTL', str(7 * 24 * 3600)))
 ROOM_TTL = int(os.environ.get('SYNC_ROOM_TTL', str(12 * 3600)))
 MAX_PAYLOAD = int(os.environ.get('SYNC_MAX', str(12 * 1024 * 1024)))

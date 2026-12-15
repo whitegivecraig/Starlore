@@ -2,20 +2,45 @@
  * 同步链接中的密钥只能放在 URL fragment 中：fragment 不会随首次页面请求发送到服务器，
  * 也不会进入常规服务端访问日志。query 读取仅用于兼容升级前已经生成的链接。
  */
-export function extractSyncCodeFromUrl(rawUrl: string): string | null {
+import { parseRoomInvitation } from './roomCode.ts';
+/**
+ * 从同步链接（#sync=SL-...&relay=https://... 或旧版 ?sync=...）中提取同步码与可选自定义中转。
+ */
+export function extractSyncInviteFromUrl(
+  rawUrl: string
+): { code: string; relayUrl?: string } | null {
   try {
     const url = new URL(rawUrl);
     const fragmentParams = new URLSearchParams(url.hash.replace(/^#/, ''));
-    const fragment = fragmentParams.get('sync')?.trim();
-    if (fragment) return fragment;
-    return url.searchParams.get('sync')?.trim() || null;
+    const code = (fragmentParams.get('sync') || url.searchParams.get('sync') || '').trim();
+    if (!code) return null;
+    const rawRelay = (fragmentParams.get('relay') || url.searchParams.get('relay') || '').trim();
+    const relayUrl =
+      rawRelay && /^https?:\/\//i.test(rawRelay) && !isTauriOrigin(rawRelay)
+        ? rawRelay.replace(/\/+$/, '')
+        : undefined;
+    return relayUrl ? { code, relayUrl } : { code };
   } catch {
     return null;
   }
 }
 
-export function buildSyncShareUrl(origin: string, pathname: string, code: string): string {
-  return `${origin}${pathname}#sync=${encodeURIComponent(code)}`;
+export function extractSyncCodeFromUrl(rawUrl: string): string | null {
+  return extractSyncInviteFromUrl(rawUrl)?.code ?? null;
+}
+
+export function buildSyncShareUrl(
+  origin: string,
+  pathname: string,
+  code: string,
+  relayUrl?: string
+): string {
+  const trimmedRelay = relayUrl?.trim().replace(/\/+$/, '');
+  const base = `${origin}${pathname}#sync=${encodeURIComponent(code)}`;
+  if (trimmedRelay && /^https?:\/\//i.test(trimmedRelay) && !isTauriOrigin(trimmedRelay)) {
+    return `${base}&relay=${encodeURIComponent(trimmedRelay)}`;
+  }
+  return base;
 }
 
 /**
@@ -62,9 +87,17 @@ export function extractRoomInviteFromUrl(
   const trimmed = rawInput.trim();
   if (!trimmed) return null;
   if (trimmed.startsWith('RM-')) {
+    // 裸码（RM-<roomId>.<key>，不带中转）与配对码 SLP- 对齐：直接返回 code，
+    // 由调用方决定用默认中转还是提示用户补填。
     const atIdx = trimmed.indexOf('@');
-    if (atIdx <= 0) return null;
+    if (atIdx < 0) {
+      // 粘贴时常带上说明文字 / 换行：取第一段，并校验邀请码格式本身是否合法
+      const candidate = trimmed.split(/\s+/)[0].trim();
+      return parseRoomInvitation(candidate) ? { code: candidate } : null;
+    }
+    if (atIdx === 0) return null;
     const code = trimmed.slice(0, atIdx).trim();
+    if (!parseRoomInvitation(code)) return null;
     const rawRelay = trimmed.slice(atIdx + 1).trim();
     const relayUrl =
       rawRelay && /^https?:\/\//i.test(rawRelay) && !isTauriOrigin(rawRelay)

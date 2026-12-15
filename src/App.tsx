@@ -1,6 +1,6 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, GripVertical, Undo2, X } from 'lucide-react';
-import { useAppStore } from './store/useAppStore.ts';
+import { useAppActions, useAppSessions } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
 import { ChatView } from './components/ChatView.tsx';
 import { SessionsDrawer } from './components/SessionsDrawer.tsx';
@@ -28,7 +28,7 @@ import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
 import {
   extractPairInviteFromUrl,
   extractRoomInviteFromUrl,
-  extractSyncCodeFromUrl,
+  extractSyncInviteFromUrl,
 } from './utils/syncUrl.ts';
 import { useAutoSyncRunner } from './hooks/useAutoSync.ts';
 import { useViewportInsets } from './hooks/useViewportInsets.ts';
@@ -136,7 +136,9 @@ const AutoSyncRunner = () => {
 
 /** 删除消息/存档后的撤销条：6 秒内可反悔，避免误触丢剧情 */
 const UndoToast = () => {
-  const { pendingDelete, undoDelete, dismissUndo } = useAppStore();
+  // 只订阅待撤销快照与两个动作：这个常驻组件不该跟着流式吐字一起重渲
+  const { pendingDelete } = useAppSessions();
+  const { undoDelete, dismissUndo } = useAppActions();
   if (!pendingDelete) return null;
 
   return (
@@ -161,9 +163,10 @@ export function App() {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('characters');
-  const [urlSyncCode, setUrlSyncCode] = useState<string | null>(() => {
-    return extractSyncCodeFromUrl(window.location.href);
-  });
+  const [urlSyncInvite, setUrlSyncInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
+    extractSyncInviteFromUrl(window.location.href)
+  );
+  const urlSyncCode = urlSyncInvite?.code ?? null;
   const [urlRoomInvite, setUrlRoomInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
     extractRoomInviteFromUrl(window.location.href)
   );
@@ -672,10 +675,11 @@ export function App() {
                   open={Boolean(urlSyncCode || urlPairInvite)}
                   initialMode="import"
                   initialCode={urlSyncCode ?? ''}
+                  initialSyncRelay={urlSyncInvite?.relayUrl}
                   initialPairInvite={urlPairInvite}
                   onConsumeInitialPair={() => setUrlPairInvite(null)}
                   onClose={() => {
-                    setUrlSyncCode(null);
+                    setUrlSyncInvite(null);
                     setUrlPairInvite(null);
                   }}
                 />

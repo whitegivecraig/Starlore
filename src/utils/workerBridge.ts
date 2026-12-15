@@ -1,4 +1,4 @@
-import type { OpenAIMessage, Worldbook } from '../types/index.ts';
+import type { OpenAIMessage, SessionSummary, Worldbook } from '../types/index.ts';
 import type { ComputeWorkerRequest, ComputeWorkerResponse } from '../workers/computeWorker.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
 import { compactWorldbookLossless } from './worldbookCompressor.ts';
@@ -73,16 +73,26 @@ async function runInWorker<T>(
   }
 }
 
-/** 异步 BM25 历史召回：优先走 Web Worker，失败或 Node 测试环境自动回退同步主线程 */
+/**
+ * 异步 BM25 历史召回：优先走 Web Worker，失败或 Node 测试环境自动回退同步主线程。
+ * opts 用于 P4 深层召回：archivedSummaries 必须与消息统一打分，无法经固定 Worker 协议传递，
+ * 故存在幕志时直接同步计算；仅有 extraQueryTerms 时折进 queryMessages 仍走 Worker。
+ */
 export function retrieveRelevantHistoryAsync(
   omittedMessages: OpenAIMessage[],
   queryMessages: OpenAIMessage[],
-  topK = 3
+  topK = 3,
+  opts?: { extraQueryTerms?: string; archivedSummaries?: readonly SessionSummary[] }
 ): Promise<RagSnippet[]> {
+  const extra = opts?.extraQueryTerms?.trim();
+  if (opts?.archivedSummaries && opts.archivedSummaries.length > 0) {
+    return Promise.resolve(retrieveRelevantHistory(omittedMessages, queryMessages, topK, opts));
+  }
+  const effectiveQuery = extra ? [...queryMessages, { role: 'user' as const, content: extra }] : queryMessages;
   return runInWorker(
     'rag_retrieve',
-    { omittedMessages, queryMessages, topK },
-    () => retrieveRelevantHistory(omittedMessages, queryMessages, topK)
+    { omittedMessages, queryMessages: effectiveQuery, topK },
+    () => retrieveRelevantHistory(omittedMessages, effectiveQuery, topK)
   );
 }
 

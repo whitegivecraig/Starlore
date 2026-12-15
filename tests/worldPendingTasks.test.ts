@@ -344,3 +344,54 @@ test('向后兼容: 旧存档无待办字段时不凭空出现，普通补丁不
     derivePendingTaskId('char-lin', '林晚', '找线人')
   );
 });
+
+// ── 多对象输出解析：小模型常把补丁拆成相连的多个 JSON 对象 ───────────────────
+
+test('解析: 两个相连 JSON 对象时字段全部收齐（地点 + pendingTasksAdd）', () => {
+  const raw =
+    '{"location":"码头","timeLabel":"清晨"},{"pendingTasksAdd":[{"who":"林晚","task":"去北礁航道查航标","dueHint":"天亮前回来"}]}';
+  const patch = parseWorldStatePatch(raw, CAST);
+  assert.equal(patch.location, '码头');
+  assert.equal(patch.timeLabel, '清晨');
+  assert.ok(Array.isArray(patch.pendingTasksAdd));
+  assert.equal((patch.pendingTasksAdd as unknown[]).length, 1);
+  assert.equal(hasWorldStatePatch(patch), true);
+});
+
+test('解析: 跨对象的 pendingTasksAdd 求并集、按内容去重', () => {
+  const raw =
+    '{"presentCharacters":["陈默"],"pendingTasksAdd":[{"who":"林晚","task":"查航标"}]}' +
+    ',{"pendingTasksAdd":[{"who":"陈默","task":"修船"},{"who":"林晚","task":"查航标"}]}' +
+    ',{"flags":{"北礁":"已探明"}}';
+  const patch = parseWorldStatePatch(raw, CAST);
+  assert.deepEqual(patch.presentCharacterIds, ['char-chen']);
+  assert.equal(patch.flags?.['北礁'], '已探明');
+  const adds = (patch.pendingTasksAdd as Array<{ characterName?: string; task?: string }>) ?? [];
+  assert.equal(adds.length, 2);
+  assert.deepEqual(
+    adds.map((a) => `${a.characterName}:${a.task}`).sort(),
+    ['林晚:查航标', '陈默:修船']
+  );
+});
+
+test('解析: 坏对象跳过，后续合法对象仍被采用', () => {
+  const raw = '{这不是 JSON},{"pendingTasksDone":["林晚"]}';
+  const patch = parseWorldStatePatch(raw, CAST);
+  assert.deepEqual(patch.pendingTasksDone, ['林晚']);
+  assert.equal(patch.location, undefined);
+});
+
+test('解析: 同名字段先到者优先，后出现的值不覆盖', () => {
+  const raw = '{"location":"码头"},{"location":"客栈"},{"weather":"雨"}';
+  const patch = parseWorldStatePatch(raw, CAST);
+  assert.equal(patch.location, '码头');
+  assert.equal(patch.weather, '雨');
+});
+
+test('解析: 前后解释文字与 ```json 围栏下多对象依旧可用', () => {
+  const raw =
+    '根据发展给出补丁：\n```json\n{"location":"渡口"}\n```\n再补充待办：\n```\n{"pendingTasksAdd":[{"who":"林晚","task":"买干粮"}]}\n```';
+  const patch = parseWorldStatePatch(raw, CAST);
+  assert.equal(patch.location, '渡口');
+  assert.equal((patch.pendingTasksAdd as unknown[]).length, 1);
+});

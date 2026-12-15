@@ -12,26 +12,20 @@ export type { PendingWorldTask };
 /** 原型污染相关的键：来自外部存档 / 同步包时直接丢弃 */
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
-/** 单个角色立场 / 意图的最大字数（提示词里按 15~30 字要求，这里只做硬限长） */
+/** 世界标记上限：自动演化合并时超出则淘汰最老条目，防止流水账撑爆账本 */
+export const MAX_WORLD_FLAGS = 12;
 export const MAX_STANCE_CHARS = 40;
-
-/** 离队角色「到点自动回来」待办的最大条数 */
 export const MAX_PENDING_TASKS = 6;
-/** 待办角色名的最大码点数 */
 export const MAX_PENDING_NAME_CHARS = 24;
-/** 待办内容（去做什么）的最大码点数 */
 export const MAX_PENDING_TASK_CHARS = 40;
-/** 返程预计说明的最大码点数 */
 export const MAX_PENDING_DUE_CHARS = 24;
-
-/**
- * 带离队待办的账本：pendingTasks 已并入 WorldLedger，这里保留别名兼容旧引用。
- * 字段全部可选，旧存档没有该字段完全兼容。
- */
+/** 带离队待办的账本别名（pendingTasks 已并入 WorldLedger，保留兼容旧引用） */
 export type WorldLedgerWithTasks = WorldLedger;
 
-/** 世界状态补丁：账本字段之外，额外支持离队待办的增量指令（均可选） */
+/** 世界状态补丁：账本字段之外，额外支持离队待办与过期标记的增量指令（均可选） */
 export type WorldStatePatch = Partial<WorldLedger> & {
+  /** 本轮已过期或被替代的旧世界标记键名（从账本中移除） */
+  flagsRemove?: string[];
   /** 本轮被派出去执行任务的角色（追加或覆盖同角色同名待办） */
   pendingTasksAdd?: PendingWorldTask[];
   /** 本轮已归来 / 任务完结的角色：按待办 id、角色 id 或角色名移除 */
@@ -324,7 +318,16 @@ export function applyWorldStatePatch(
       : cleanStringList([...(base.presentCharacterIds ?? []), ...next.presentCharacterIds]);
   }
   if (next.inventory) merged.inventory = { ...(base.inventory ?? {}), ...next.inventory };
-  if (next.flags) merged.flags = { ...(base.flags ?? {}), ...next.flags };
+  const rawFlagsRemove = Array.isArray(patch?.flagsRemove) ? patch.flagsRemove : [];
+  if (next.flags || rawFlagsRemove.length > 0) {
+    const combined: Record<string, FlagValue> = { ...(base.flags ?? {}) };
+    for (const k of rawFlagsRemove) { if (typeof k === 'string') delete combined[k.trim()]; }
+    for (const [k, v] of Object.entries(next.flags ?? {})) { delete combined[k]; combined[k] = v; }
+    const entries = Object.entries(combined);
+    const trimmed = entries.length > MAX_WORLD_FLAGS ? entries.slice(-MAX_WORLD_FLAGS) : entries;
+    if (trimmed.length > 0) merged.flags = Object.fromEntries(trimmed);
+    else delete merged.flags;
+  }
   // 立场表允许增量合并与删除：脏数据（空串 / null）视为删除该角色的立场
   const rawPatchStances = (patch as WorldLedger | null | undefined)?.stances;
   if (isPlainObject(rawPatchStances)) {

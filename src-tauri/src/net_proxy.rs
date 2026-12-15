@@ -246,10 +246,15 @@ pub(crate) fn should_follow_redirect(previous: usize) -> bool {
 }
 
 /// 重定向策略：最多 5 次，且只允许停留在 http/https（阻止降级到奇异 scheme）。
+pub(crate) fn is_safe_redirect_scheme(scheme: &str) -> bool {
+  let lower = scheme.trim().to_ascii_lowercase();
+  lower == "http" || lower == "https"
+}
+
 pub(crate) fn redirect_policy() -> reqwest::redirect::Policy {
   reqwest::redirect::Policy::custom(|attempt| {
     let scheme = attempt.url().scheme().to_string();
-    if !is_safe_scheme(&scheme) {
+    if !is_safe_redirect_scheme(&scheme) {
       return attempt.error(format!("redirect to non-http(s) scheme blocked: {scheme}"));
     }
     if should_follow_redirect(attempt.previous().len()) {
@@ -318,9 +323,25 @@ fn status_text(status: reqwest::StatusCode) -> String {
   status.canonical_reason().unwrap_or("").to_string()
 }
 
-/// 非流式客户端：总超时 + 连接超时 + 受限重定向。
+/// 内置 Mozilla 根证书池（缓存一次）：使用 `tls_certs_only` 显式走 WebPKI 校验，
+/// 彻底绕开 `rustls-platform-verifier`，解决 Android APK 未初始化平台 verifier JNI 时 panic 挂死的问题。
+static WEBPKI_CERTS: OnceLock<Vec<reqwest::Certificate>> = OnceLock::new();
+
+pub(crate) fn webpki_root_certificates() -> Vec<reqwest::Certificate> {
+  WEBPKI_CERTS
+    .get_or_init(|| {
+      webpki_root_certs::TLS_SERVER_ROOT_CERTS
+        .iter()
+        .filter_map(|der| reqwest::Certificate::from_der(der.as_ref()).ok())
+        .collect()
+    })
+    .clone()
+}
+
+/// 非流式客户端：总超时 + 连接超时 + 受限重定向 + 纯 WebPKI 根证书。
 fn build_client(total_timeout: Duration) -> Result<reqwest::Client, String> {
   reqwest::Client::builder()
+    .tls_certs_only(webpki_root_certificates())
     .redirect(redirect_policy())
     .timeout(total_timeout)
     .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
@@ -328,9 +349,10 @@ fn build_client(total_timeout: Duration) -> Result<reqwest::Client, String> {
     .map_err(|e| e.to_string())
 }
 
-/// 流式客户端：不设置总超时（SSE 可能长时间存活），仅限制连接建立。
+/// 流式客户端：不设置总超时（SSE 可能长时间存活），仅限制连接建立 + 纯 WebPKI 根证书。
 fn build_stream_client() -> Result<reqwest::Client, String> {
   reqwest::Client::builder()
+    .tls_certs_only(webpki_root_certificates())
     .redirect(redirect_policy())
     .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
     .build()
@@ -410,6 +432,34 @@ fn emit_stream_event(app: &AppHandle, request_id: &str, event: StreamEvent) -> t
   app.emit(&event_name, event)
 }
 
+/// 异常退出守卫：若流式任务在发完终态事件前意外 panic / 提前返回，Drop 时补发 error，
+/// 确保前端绝不会永远卡在 headersReady / 流式等待态。
+struct StreamFinishGuard {
+  app: AppHandle,
+  request_id: String,
+  settled: bool,
+}
+
+impl StreamFinishGuard {
+  fn mark_settled(&mut self) {
+    self.settled = true;
+  }
+}
+
+impl Drop for StreamFinishGuard {
+  fn drop(&mut self) {
+    if !self.settled {
+      let _ = emit_stream_event(
+        &self.app,
+        &self.request_id,
+        StreamEvent::Error {
+          message: "native http stream terminated unexpectedly".to_string(),
+        },
+      );
+    }
+  }
+}
+
 /// 启动流式请求（SSE 聊天）：后台读取字节流并经 Tauri Event 推送分片。
 #[tauri::command]
 pub(crate) async fn native_http_stream_start(
@@ -439,21 +489,35 @@ pub(crate) async fn native_http_stream_start(
     let request_id = task_request_id;
     // 守卫随任务存活；任务结束即从注册表移除，abort 之后天然失效。
     let _guard = registration;
+    let mut finish_guard = StreamFinishGuard {
+      app: app.clone(),
+      request_id: request_id.clone(),
+      settled: false,
+    };
     let mut builder = client.request(method, &url).headers(headers);
     if let Some(bytes) = body {
       builder = builder.body(bytes);
     }
-    let response = match builder.send().await {
-      Ok(response) => response,
-      Err(err) => {
-        let _ = emit_stream_event(
-          &app,
-          &request_id,
-          StreamEvent::Error {
-            message: err.to_string(),
-          },
-        );
+    let response = tokio::select! {
+      _ = receiver.wait_for(|aborted| *aborted) => {
+        finish_guard.mark_settled();
         return;
+      }
+      sent = builder.send() => {
+        match sent {
+          Ok(response) => response,
+          Err(err) => {
+            finish_guard.mark_settled();
+            let _ = emit_stream_event(
+              &app,
+              &request_id,
+              StreamEvent::Error {
+                message: err.to_string(),
+              },
+            );
+            return;
+          }
+        }
       }
     };
 
@@ -474,6 +538,7 @@ pub(crate) async fn native_http_stream_start(
         changed = receiver.changed() => {
           // 收到 abort 信号，或发送端被清理（任务已被外部移除）：终止上游读取。
           if changed.is_err() || *receiver.borrow() {
+            finish_guard.mark_settled();
             break;
           }
         }
@@ -482,10 +547,12 @@ pub(crate) async fn native_http_stream_start(
             Some(Ok(bytes)) => {
               let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
               if emit_stream_event(&app, &request_id, StreamEvent::Chunk { data: encoded }).is_err() {
+                finish_guard.mark_settled();
                 break;
               }
             }
             Some(Err(err)) => {
+              finish_guard.mark_settled();
               let _ = emit_stream_event(
                 &app,
                 &request_id,
@@ -494,6 +561,7 @@ pub(crate) async fn native_http_stream_start(
               break;
             }
             None => {
+              finish_guard.mark_settled();
               let _ = emit_stream_event(&app, &request_id, StreamEvent::End);
               break;
             }
@@ -776,5 +844,21 @@ mod tests {
       .decode(body.as_bytes())
       .expect("response body decode");
     assert_eq!(roundtrip, multipart);
+  }
+
+  #[test]
+  fn redirect_scheme_and_webpki_client_build_work_without_platform_verifier() {
+    assert!(is_safe_redirect_scheme("http"));
+    assert!(is_safe_redirect_scheme("https"));
+    assert!(is_safe_redirect_scheme("HTTPS"));
+    assert!(!is_safe_redirect_scheme("file"));
+    assert!(!is_safe_redirect_scheme("javascript"));
+    assert!(!is_safe_redirect_scheme(""));
+
+    ensure_crypto_provider();
+    let certs = webpki_root_certificates();
+    assert!(certs.len() > 50, "webpki root bundle should contain CA certs");
+    assert!(build_client(Duration::from_secs(10)).is_ok());
+    assert!(build_stream_client().is_ok());
   }
 }

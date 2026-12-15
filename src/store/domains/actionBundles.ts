@@ -32,6 +32,7 @@ import {
   setCharacterVoiceProfileInState,
   upsertCharacterInState,
 } from './characterActions.ts';
+import { promoteFactToWorldbookInState, updateSessionFactsInState } from './memoryFactActions.ts';
 import {
   addSummaryInState,
   deletePersonaInState,
@@ -91,6 +92,8 @@ export type SessionActions = Pick<
   | 'updateSessionVariables'
   | 'updateWorldState'
   | 'setMessageVisibility'
+  | 'updateSessionFacts'
+  | 'promoteFactToWorldbook'
 >;
 
 export function createSessionActions(ctx: ActionContext): SessionActions {
@@ -157,6 +160,13 @@ export function createSessionActions(ctx: ActionContext): SessionActions {
         setMessageVisibilityInState(prev, sessionId, messageId, visibleToCharacterIds)
       );
     },
+    updateSessionFacts: (sessionId, updater, watermark) =>
+      commitState((prev) => updateSessionFactsInState(prev, sessionId, updater, watermark)),
+    promoteFactToWorldbook: (sessionId, factId) =>
+      applyDomain((prev) => {
+        const res = promoteFactToWorldbookInState(prev, sessionId, factId);
+        return { state: res.state, result: res.entryId };
+      }),
   };
 }
 

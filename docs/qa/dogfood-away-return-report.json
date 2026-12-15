@@ -1,0 +1,190 @@
+{
+  "generatedAt": "2026-12-15T17:45:50.454Z",
+  "tool": "dogfood-away-return",
+  "version": "0.6.0",
+  "backend": "live",
+  "model": "gemma12b",
+  "turns": 12,
+  "awayCharacter": "阿岚",
+  "metrics": {
+    "taskAddedAt": 1,
+    "firstReturnAt": 12,
+    "doneAppliedAt": 6,
+    "wokenTurns": 5,
+    "promptedTurns": 5,
+    "finalPromptHasSection": false
+  },
+  "verdict": {
+    "taskAdded": true,
+    "reminderConsistent": true,
+    "wokenWhileAway": true,
+    "returnedByModel": true,
+    "doneApplied": true,
+    "reminderClearedAfterReturn": true
+  },
+  "pass": true,
+  "rows": [
+    {
+      "turn": 1,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（注：当前场景为地铁站中涌现场，且此时玩家尚未正式进入剧情逻辑中的互动环节。根据你的指令，你正以「新觉醒的引潮者」的身份进行操作。由于阿岚目前不在该场景中，且此对话似乎跳过了开场的中涌变故，我将作为导演处理这一突兀的指令。）*\n\n*地铁站",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完后回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 2,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*（由于当前场景处于「地铁站中涌」的开场阶段，你的描述似乎跳跃到了一个完全不同的时空——那是潮汐尚未爆发前的宁静，或是你意识中的某种片段。作为导演，我将这一幕处理为一种由「记忆化」现象引发的感官错位。）*\n\n*就在那一瞬间，地铁站里的喧嚣、",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完后回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*（你继续沉溺在那片虚幻的温暖中。客栈里的木质梁柱似乎在微微颤动，那是某种极其细微的共振，仿佛整座建筑都在随着窗外的雨声而呼吸。）*\n\n*“……所以，我们必须在潮水涨上来之前把那些东西运走。”一个沙哑且压抑的声音从檐下传来。*\n*“运走？你",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完后回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*（你试图维持这份宁静。指尖划过外套的布料，那种潮湿的、冰冷的触感似乎真实得令人安心。你甚至能感觉到外套上的水滴正顺着纤维缓缓下滑。）*\n\n*然而，随着你挂起外套的动作，客栈里的“环境”开始变得诡异起来。那件原本只是湿润的外套，在挂上椅背的",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完后回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 5,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*（你继续在这片虚构的宁静中沉浮。意识像是在深水中漂浮的木块，外界的喧嚣被厚重的雾气隔绝在外。）*\n\n*窗外的夜色浓稠得化不开，海风带着咸腥的味道穿过缝隙，发出呜咽般的哨音。远处的灯塔正规律地旋转着光束，那道白光划破黑暗，每一次闪烁都像是某",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完后回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 6,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*（随着黎明的微光破开浓重的海雾，原本被“记忆化”扭曲的空间似乎在缓慢地回缩、重组。客栈里的那种压抑的盐晶震动逐渐平息，那些滞后的影子重新贴合到了物体上。）*\n\n*你站在码头的木质栈桥上。清晨的海水泛着灰青色的光泽，浪花拍打着腐朽的桩柱。就",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 7,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（你站在岸边，目光穿过层层叠叠的雾气与错落的船只。清晨的码头像是一座巨大的、处于半梦半醒状态的迷宫。搬运工在推着沉重的货架发出刺耳的摩擦声，渔民们正忙着将冰冷的鱼获装上车，这些嘈杂的声音此起彼伏，掩盖了任何细微的动静。）*\n\n*阿岚站在你",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 8,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（场景如潮水般退去，又重新在你的意识中凝固成这一方狭小的空间。）*\n\n*客栈的内室里，空气沉重且干燥。你坐在柜台前，面前是一杯早已冷却、只剩下一层薄膜的茶水。窗外的雨似乎变成了永恒的背景音，不仅是听觉上的细碎撞击，甚至连视觉上的阴影都在随",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 9,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（客栈里的光影随着那道忽明忽暗的灯塔光束不断跳跃。你坐在柜台前，目光落在那杯不断自我重演、旋转却从未被端起的“热汤”上。）*\n\n*就在这时，在隔壁那个被厚重窗帘遮挡的房间里，传来了压抑的低语声。那是两个人的声音，其中一个显然带着一种由于过",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 10,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（你伸手去拿那杯“热汤”。就在你的手指即将触碰到瓷碗的一瞬间，一种违背常理的感官错位发生了。）*\n\n*原本在桌面上不断自我重演、旋转的水花突然静止了。那一刻，客栈里的所有声音——窗外的雨声、隔壁的低语、甚至是你自己的呼吸声——仿佛都被按下",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 11,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（你端起那碗异常冰冷的“热汤”，任由那种违背常理的寒意顺着指尖传导到手心。虽然它看起来依然冒着氤氲的水汽，但当你喝下一口时，一股如同吞入碎冰般的清冽感瞬间在喉咙里炸裂开来，那并不是食物的滋味，更像是一种直接作用于神经的、带着咸味的刺激。）",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 12,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*（你重新将那件已经布满白霜的外套挂回椅子上。随着衣服的重量压在椅背上，那一小块结晶化的盐粒似乎因为受压而产生了一阵极其细微的“咔哒”声，就像是某种干枯的骨骼在错位重组。）*\n\n*你靠在椅背上，目光重新投向窗外那片浓稠的海雾。这里的时间流速",
+      "present": [
+        "c-4"
+      ],
+      "tasks": null
+    }
+  ]
+}

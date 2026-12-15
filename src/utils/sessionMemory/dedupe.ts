@@ -45,8 +45,19 @@ export function absorbDuplicateSummary(
   next: SessionSummary
 ): SessionSummary | null {
   if (previous.sessionId !== next.sessionId || previous.id === next.id) return null;
+  // 不可变幕志（episode）是历史里程碑，绝不与任何摘要互相吸收
+  if (previous.kind === 'episode' || next.kind === 'episode') return null;
   // 水位不许回退：新摘要覆盖到的位置必须不早于旧摘要
   if (next.toIndex < previous.toIndex) return null;
+  // 零增量复读：区间变大了，但正文没有明显变长、且没有超出旧摘要的新句子时，
+  // 说明新快照只是把旧摘要又抄了一遍——此时吞掉会永久掩埋漏总结的新消息。
+  const prevText = previous.content.trim();
+  const nextText = next.content.trim();
+  const grew = nextText.length > prevText.length + Math.max(4, Math.ceil(prevText.length * 0.05));
+  if (!grew && next.toIndex > previous.toIndex) {
+    const identical = normalizeFactLine(nextText) === normalizeFactLine(prevText);
+    if (identical || summaryContainment(nextText, prevText) >= 0.95) return null;
+  }
   if (summaryContainment(previous.content, next.content) < 0.7) return null;
   return {
     ...next,

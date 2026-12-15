@@ -10,12 +10,13 @@
 
 import type { PersistedState } from '../store/useAppStore.ts';
 import { uid } from './id.ts';
+// 只用基元层：邀请码与密文封装，不把整份房间协议拉进主包
 import {
   createRoomInvitation,
   parseRoomInvitation,
   sealRoomPayload,
   unpackRoomPayload,
-} from './roomProtocol.ts';
+} from './roomShared.ts';
 import type { RoomTransport } from './roomTransport.ts';
 import { buildSyncBundle, type SyncBundle } from './syncBundle.ts';
 import { collectMediaRefs } from './mediaVault.ts';

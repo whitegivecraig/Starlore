@@ -17,12 +17,21 @@
  * 既有边界一致，后续如需可再升级为 host 代持的非对称密钥对。
  */
 
-import { aeadOpen, aeadSeal } from './chacha.ts';
 import type { WorldLedger } from '../types/index.ts';
+// 基元层（邀请码 / 加密封装 / 通道键）在 roomShared 中实现，这里 re-export 保持既有调用点不变。
+import { bytesToBase64Url, roomChannelKey } from './roomShared.ts';
+
+export {
+  ROOM_INVITATION_PREFIX,
+  ROOM_ID_ALPHABET,
+  createRoomInvitation,
+  parseRoomInvitation,
+  roomChannelKey,
+  sealRoomPayload,
+  unpackRoomPayload,
+} from './roomShared.ts';
 
 export const ROOM_SCHEMA_VERSION = 1;
-/** 邀请码前缀：RM-<roomId>.<keyStr>（与同步码 SL- 平行，互不混用） */
-export const ROOM_INVITATION_PREFIX = 'RM-';
 /** 单个房间最多在快照亮累积的事件条数，超出丢旧留新，防止快照无限膨胀 */
 export const ROOM_EVENT_LIMIT = 30;
 /** 成员上行槽位前缀；host 用 /index 列举该前缀发现成员 */
@@ -31,10 +40,6 @@ export const ROOM_UPLINK_PREFIX = '#u/';
 export const ROOM_FOG_PREFIX = '#f/';
 /** 房主移交控制帧后缀：`R<roomId>#ctl`（主密钥密封，guest 轮询感知） */
 export const ROOM_CONTROL_SUFFIX = '#ctl';
-export const ROOM_ID_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const KEY_BYTES = 32;
-const NONCE_BYTES = 12;
-const SCHEME_ROOM = 3;
 
 // ── 类型 ─────────────────────────────────────────────────────────────────────
 
@@ -248,48 +253,7 @@ export interface RoomControlPayload {
   at: number;
 }
 
-// ── 邀请码与 id ──────────────────────────────────────────────────────────────
-
-function randomFromAlphabet(length: number): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(length));
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += ROOM_ID_ALPHABET[bytes[i] % ROOM_ID_ALPHABET.length];
-  }
-  return out;
-}
-
-export function createRoomInvitation(): { roomId: string; keyStr: string; code: string } {
-  const roomId = randomFromAlphabet(8);
-  const keyBytes = crypto.getRandomValues(new Uint8Array(KEY_BYTES));
-  const keyStr = bytesToBase64Url(keyBytes);
-  return { roomId, keyStr, code: `${ROOM_INVITATION_PREFIX}${roomId}.${keyStr}` };
-}
-
-/** 解析邀请码：RM-<roomId>.<keyStr>；非法输入一律返回 null */
-export function parseRoomInvitation(raw: string): { roomId: string; keyStr: string } | null {
-  const trimmed = raw.trim();
-  if (!trimmed.startsWith(ROOM_INVITATION_PREFIX)) return null;
-  const body = trimmed.slice(ROOM_INVITATION_PREFIX.length);
-  const dotIdx = body.indexOf('.');
-  if (dotIdx <= 0 || dotIdx >= body.length - 1) return null;
-  const roomId = body.slice(0, dotIdx);
-  const keyStr = body.slice(dotIdx + 1);
-  if (!/^[A-Z0-9]{4,32}$/.test(roomId)) return null;
-  try {
-    if (base64UrlToBytes(keyStr).length !== KEY_BYTES) return null;
-  } catch {
-    return null;
-  }
-  return { roomId, keyStr };
-}
-
 // ── 通道键命名（与普通同步码隔离，一律以 R 开头） ────────────────────────────
-
-/** host 快照键：`R<roomId>` */
-export function roomChannelKey(roomId: string): string {
-  return `R${roomId}`;
-}
 
 /** 成员上行槽位键：`R<roomId>#u/<peerId>` */
 export function roomUplinkKey(roomId: string, peerId: string): string {
@@ -538,64 +502,6 @@ export function isEventVisibleTo(
   return !stillExists;
 }
 
-// ── 加密封装（格式与 syncBundle 同构，方案字节 3 = 房间） ────────────────────
-
-function bytesToBase64Url(bytes: Uint8Array): string {
-  let binary = '';
-  const chunkSize = 0x8000;
-  for (let i = 0; i < bytes.length; i += chunkSize) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function base64UrlToBytes(str: string): Uint8Array {
-  const padded = str.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((str.length + 3) % 4);
-  const binary = atob(padded);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes;
-}
-
-async function compressBytes(raw: Uint8Array): Promise<Uint8Array> {
-  if (typeof CompressionStream === 'undefined') return raw;
-  const stream = new Blob([raw as BlobPart]).stream().pipeThrough(new CompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function decompressBytes(compressed: Uint8Array): Promise<Uint8Array> {
-  if (typeof DecompressionStream === 'undefined') return compressed;
-  const stream = new Blob([compressed as BlobPart])
-    .stream()
-    .pipeThrough(new DecompressionStream('gzip'));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-export async function sealRoomPayload(value: unknown, keyStr: string): Promise<string> {
-  const rawKey = base64UrlToBytes(keyStr);
-  if (rawKey.length !== KEY_BYTES) {
-    throw new Error('邀请码里的密钥长度不对，可能复制时截断了');
-  }
-  const jsonBytes = new TextEncoder().encode(JSON.stringify(value));
-  const hasCompression = typeof CompressionStream !== 'undefined';
-  const compressed = hasCompression ? await compressBytes(jsonBytes) : jsonBytes;
-  const plainWithFlag = new Uint8Array(1 + compressed.length);
-  plainWithFlag[0] = hasCompression ? 1 : 0;
-  plainWithFlag.set(compressed, 1);
-
-  const nonce = crypto.getRandomValues(new Uint8Array(NONCE_BYTES));
-  const sealed = aeadSeal(rawKey, nonce, plainWithFlag);
-
-  const packed = new Uint8Array(1 + NONCE_BYTES + sealed.length);
-  packed[0] = SCHEME_ROOM;
-  packed.set(nonce, 1);
-  packed.set(sealed, 1 + NONCE_BYTES);
-
-  return bytesToBase64Url(packed);
-}
-
 /**
  * 世界账本增量：只带真正变化的字段（location / weather / presentCharacterIds）。
  * 返回 null 表示没有可广播的变化。删除语义用 undefined 表达（恢复到「无信息」）。
@@ -617,31 +523,6 @@ export function buildWorldPatch(
     ? [...next.presentCharacterIds]
     : undefined;
   return Object.keys(patch).length > 1 ? patch : null;
-}
-
-/** 解密并返回原始 JSON 对象（不做结构校验，调用方各自 normalize） */
-export async function unpackRoomPayload(payload: string, keyStr: string): Promise<unknown> {
-  const packed = base64UrlToBytes(payload);
-  if (packed.length < 1 + NONCE_BYTES + 16) {
-    throw new Error('房间数据包损坏或格式不正确');
-  }
-  if (packed[0] !== SCHEME_ROOM) {
-    throw new Error('房间数据包使用了不支持的加密方案，请升级到最新版本');
-  }
-  const nonce = packed.subarray(1, 1 + NONCE_BYTES);
-  const sealed = packed.subarray(1 + NONCE_BYTES);
-  const rawKey = base64UrlToBytes(keyStr);
-  if (rawKey.length !== KEY_BYTES) {
-    throw new Error('邀请码里的密钥长度不对，可能复制时截断了');
-  }
-  const plainWithFlag = aeadOpen(rawKey, nonce, sealed);
-  if (!plainWithFlag) {
-    throw new Error('解密失败：邀请码与房间数据不匹配（密钥被截断或内容被改动）');
-  }
-  const flag = plainWithFlag[0];
-  const body = plainWithFlag.subarray(1);
-  const jsonBytes = flag === 1 ? await decompressBytes(body) : body;
-  return JSON.parse(new TextDecoder().decode(jsonBytes)) as unknown;
 }
 
 // ── 归一化（防御性解析对端数据，避免脏字段让整个房间崩掉） ────────────────────

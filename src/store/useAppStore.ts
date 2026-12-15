@@ -14,6 +14,7 @@ import type {
   ImageGenConfig,
   MediaConfig,
   MessageImage,
+  SessionFact,
   SessionSummary,
   StarloreExtension,
   UserPersona,
@@ -113,6 +114,10 @@ export interface AppStoreContextValue extends PersistedState {
   updateWorldState: (sessionId: string, patch: Partial<WorldLedger>, opts?: { replace?: boolean; replacePresent?: boolean }) => void;
   /** 设置单条消息的知情角色：undefined / 空数组 = 全场公开 */
   setMessageVisibility: (sessionId: string, messageId: string, visibleToCharacterIds?: string[]) => void;
+  /** 重算会话事实账本（守卫/演化写入），可选同步水位线 */
+  updateSessionFacts: (sessionId: string, updater: (facts: SessionFact[]) => SessionFact[], watermark?: number) => void;
+  /** 把一条会话事实晋升成世界书条目，返回新条目 id；已晋升过则幂等返回原 id */
+  promoteFactToWorldbook: (sessionId: string, factId: string) => string | null;
 
   /** 保存角色卡：markManualEdit 重置新剧情水位线；refineMeta 由调用方写入本次水位线 */
   upsertCharacter: (

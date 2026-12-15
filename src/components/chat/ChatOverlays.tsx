@@ -10,12 +10,21 @@
  * 懒加载、错误边界 + Suspense 包裹与原有 props / 文案 / aria-label 全部保持原样。
  */
 
-import React, { Suspense, useMemo } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { ScrollText, X } from 'lucide-react';
-import { useAppStore } from '../../store/useAppStore.ts';
+import {
+  useAppActions,
+  useAppConfig,
+  useAppEntities,
+  useAppSessions,
+} from '../../store/useAppStore.ts';
 import { detectEmotion } from '../../utils/emotionSprite.ts';
 import { getSidecarHintReason } from '../../utils/sidecarHint.ts';
+import {
+  MEMORY_REMINDER_STORAGE_KEY,
+  shouldShowMemoryReminder,
+} from '../../utils/memory/reminderPolicy.ts';
 import { PanelErrorBoundary } from '../ErrorBoundary.tsx';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { ImageLightbox } from '../MessageImage.tsx';
@@ -37,6 +46,8 @@ const StageDock = lazyWithRetry(() => import('../StageDock.tsx').then((m) => ({ 
 const StageVnView = lazyWithRetry(() => import('../StageVnView.tsx').then((m) => ({ default: m.StageVnView })));
 const StoryGraphModal = lazyWithRetry(() => import('../StoryGraphModal.tsx').then((m) => ({ default: m.StoryGraphModal })));
 const ContextInspectorModal = lazyWithRetry(() => import('../ContextInspectorModal.tsx').then((m) => ({ default: m.ContextInspectorModal })));
+// 记忆引擎提醒：只在满足策略时挂载，整体懒加载，首屏主包 0 字节
+const MemoryReminderModal = lazyWithRetry(() => import('./MemoryReminderModal.tsx').then((m) => ({ default: m.MemoryReminderModal })));
 // 跑团条：只有出现待判定检定或打开骰盘时才渲染
 const TrpgBar = lazyWithRetry(() => import('./TrpgBar.tsx').then((m) => ({ default: m.TrpgBar })));
 // 剧场导演条：只在挂机剧场打开时才渲染
@@ -82,7 +93,10 @@ export const ChatStageLayer: React.FC<ChatStageLayerProps> = ({
   speakingId,
   onOpenSettings,
 }) => {
-  const { activeSession, activeCharacter, activeSessionCast, updateSessionMeta } = useAppStore();
+  // 只订阅需要的切片：本组件不碰消息正文以外的配置项，流式吐字时不被无关字段带着重渲
+  const { activeSession } = useAppSessions();
+  const { activeCharacter, activeSessionCast } = useAppEntities();
+  const { updateSessionMeta } = useAppActions();
   const lastAssistant = useMemo(() => {
     const msgs = activeSession.messages;
     for (let i = msgs.length - 1; i >= 0; i -= 1) {
@@ -189,10 +203,26 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
   paused, isEditing, liveEntries, pinToBottom,
   onOpenSettings, contentFullWidth,
 }) => {
-  const {
-    activeSession, activeCharacter, activePersona, activeSessionCast,
-    personas, apiConfig, mediaConfig, storageError, updateSessionMeta, setMessageImage,
-  } = useAppStore();
+  const { activeSession } = useAppSessions();
+  const { activeCharacter, activePersona, activeSessionCast, personas } = useAppEntities();
+  const { apiConfig, mediaConfig, storageError } = useAppConfig();
+  const { updateSessionMeta, setMessageImage } = useAppActions();
+  // 记忆引擎提醒：忽略标记持久化在 localStorage，跨会话生效
+  const [memoryReminderDismissed, setMemoryReminderDismissed] = useState(() => {
+    try {
+      return localStorage.getItem(MEMORY_REMINDER_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+  const showMemoryReminder = shouldShowMemoryReminder({
+    demoMode: gen.demoMode,
+    autoSummary: apiConfig.autoSummary,
+    autoFactGuard: apiConfig.autoFactGuard,
+    messageCount: activeSession.messages.length,
+    contextWindow: apiConfig.contextWindow,
+    dismissed: memoryReminderDismissed,
+  });
 
   const {
     diceTrayOpen, setDiceTrayOpen,
@@ -352,6 +382,12 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
         <OverlayModal>
           <ContextInspectorModal open onClose={onCloseInspector}
             onOpenSettings={(tab) => { onCloseInspector(); onOpenSettings(tab); }} />
+        </OverlayModal>
+      )}
+
+      {showMemoryReminder && (
+        <OverlayModal>
+          <MemoryReminderModal open onClose={() => setMemoryReminderDismissed(true)} />
         </OverlayModal>
       )}
     </>

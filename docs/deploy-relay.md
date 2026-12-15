@@ -9,52 +9,70 @@
 
 ## 一、方案对比与选择
 
-| 部署方式 | 适合人群 | 费用 / 依赖 | 房间通道过期 | 同步码过期 |
-| --- | --- | --- | --- | --- |
-| **Cloudflare Workers + KV** | 无服务器、想 3 分钟免费上线 | Cloudflare 免费额度即可 | 12 小时（自动清理） | 7 天 |
-| **Docker Compose** | 有自己的 Linux VPS / NAS | Docker + Docker Compose | 12 小时（可改 `SYNC_ROOM_TTL`） | 7 天（可改 `SYNC_TTL`） |
-| **Python + systemd + Nginx** | 想零第三方依赖跑在宿主机 | Python 3.6+（标准库无外部包） | 12 小时（可改 `SYNC_ROOM_TTL`） | 7 天（可改 `SYNC_TTL`） |
-| **局域网零配置（内置）** | 同 Wi-Fi 下电脑与手机本地联机 | Node.js（`VITE_LAN_SYNC=1`） | 24 小时（内存级，重启清空） | 24 小时 |
+| 部署方式 | 适合人群 | 费用 / 依赖 | 包含能力 |
+| --- | --- | --- | --- |
+| **Cloudflare Workers 一键部署（推荐）** | 无服务器、3 分钟免费上线 | Cloudflare 免费额度即可 | 同步 + 联机 + 可选 `/llm-proxy` 跨域代理（二合一） |
+| **Render 云容器一键部署** | 不想折腾 `workers.dev` 访问或命令行 | Render 免费/基础容器 | 同步 + 联机 + 可选 `/llm-proxy` 跨域代理（三合一） |
+| **Docker 单行命令 / Compose** | 有自己的 Linux VPS / 群晖 / 飞牛 NAS | Docker（支持 amd64 & arm64） | 同步 + 联机 + 可选 `/llm-proxy` 跨域代理（三合一） |
+| **Python + systemd + Nginx** | 想零第三方依赖跑在宿主机 | Python 3.6+（标准库无外部包） | 同步 + 联机 + 可选 `/llm-proxy` 跨域代理 |
+| **局域网零配置（内置）** | 同 Wi-Fi 下电脑与手机本地联机 | Node.js（`VITE_LAN_SYNC=1`） | 24 小时内存级同步与联机 |
 
 ---
 
-## 二、方案一：Cloudflare Workers + KV（零服务器推荐）
+## 二、方案一：Cloudflare Workers 二合一（零服务器推荐）
 
-仓库代码：[workers/sync-worker.js](../workers/sync-worker.js)、[workers/wrangler.toml.example](../workers/wrangler.toml.example)
+仓库代码：[workers/all-in-one-worker.js](../workers/all-in-one-worker.js)、[workers/wrangler.jsonc](../workers/wrangler.jsonc)（旧版拆分的 `sync-worker.js` / `llm-proxy.js` 仍保留兼容）。
 
-### 方式 A：网页控制台部署（无需命令行）
+### 方式 A：官方一键部署（免命令行、自动建 KV）
 
-1. 登录 Cloudflare Dashboard，进入 **Storage & Databases → KV**，新建一个 Namespace（例如命名 `SYNC_KV`）。
-2. 进入 **Workers & Pages → Create → Create Worker**，命名（例如 `starlore-sync-relay`）并部署默认模板。
-3. 点击 **Edit code**，把仓库里 [workers/sync-worker.js](../workers/sync-worker.js) 的全部内容粘贴覆盖进去，点击 **Deploy**。
-4. 进入该 Worker 的 **Settings → Bindings → Add → KV Namespace**：
-   - **Variable name**：严格填写 `SYNC_KV`
-   - **KV namespace**：选择第 1 步创建的 `SYNC_KV`
-5. 保存后访问你的 Worker 地址（如 `https://starlore-sync-relay.<你的子域>.workers.dev`），看到 `{"ok":true,"service":"starlore-sync-relay"}` 即部署成功。
+1. 点击一键部署链接：  
+   `https://deploy.workers.cloudflare.com/?url=https://github.com/whitegivecraig/textai/tree/main/workers`
+2. 登录 Cloudflare 账号，按页面提示确认创建 KV `SYNC_KV` 并点击 **Deploy**。
+3. （可选）如需同时为 Web 端提供 **CORS 跨域模型代理**，进入该 Worker 的 **Settings → Variables and Secrets**，新增一个 Secret：`PROXY_AUTH_TOKEN`（自定义长随机口令）。
+4. 访问你的 Worker 地址（如 `https://starlore-sync-relay.<你的子域>.workers.dev`），看到 `{"ok":true,"service":"starlore-sync-relay",...}` 即部署成功。
 
-### 方式 B：Wrangler CLI 一键部署
+### 方式 B：网页控制台手动复制（无需 GitHub 授权）
+
+1. 登录 Cloudflare Dashboard，进入 **Storage & Databases → KV**，新建 Namespace（例如 `SYNC_KV`）。
+2. 进入 **Workers & Pages → Create → Create Worker**，点击 **Edit code**，把 [workers/all-in-one-worker.js](../workers/all-in-one-worker.js) 粘贴覆盖并 **Deploy**（应用内「同步/联机中转设置 → 3 分钟免费自建」也支持一键复制该代码）。
+3. 在 **Settings → Bindings → Add → KV Namespace** 中绑定变量名 `SYNC_KV` 到第 1 步创建的 Namespace；如需跨域代理，再添 `PROXY_AUTH_TOKEN` 变量。
+
+### 方式 C：Wrangler CLI 部署
 
 ```bash
 cd workers
-cp wrangler.toml.example wrangler.toml
-
-# 1. 登录 Cloudflare
 npx wrangler login
-
-# 2. 创建 KV Namespace，并把输出里的 id 填进 wrangler.toml
-npx wrangler kv namespace create SYNC_KV
-
-# 3. 发布 Worker
+npx wrangler kv namespace create SYNC_KV   # 把输出的 id 填进 wrangler.jsonc
 npx wrangler deploy
 ```
 
-> **提示**：国内部分网络环境访问默认 `*.workers.dev` 域名可能较慢或受阻，在 Cloudflare Worker 的 **Settings → Domains & Routes** 中绑定一个自己的自定义域名即可稳定直连。
+> **提示**：国内部分网络环境访问默认 `*.workers.dev` 域名可能较慢或受阻，在 Cloudflare Worker 的 **Settings → Domains & Routes** 中绑定一个自己的自定义域名即可稳定直连；或直接改用下方 Render / Docker 方案。
 
 ---
 
-## 三、方案二：Docker Compose 一键部署（VPS / NAS）
+## 二点五、方案一点五：Render 云容器一键部署
 
-仓库模板：[server/Dockerfile](../server/Dockerfile)、[server/docker-compose.yml](../server/docker-compose.yml)
+仓库蓝图：[render.yaml](../render.yaml)
+
+1. 访问：`https://render.com/deploy?repo=https://github.com/whitegivecraig/textai`
+2. 按提示确认创建 Web Service（可选填写 `PROXY_AUTH_TOKEN` 开启 `/llm-proxy`）。
+3. 等待构建完成后，复制分配的 `https://*.onrender.com` 地址填进应用即可。
+
+---
+
+## 三、方案二：Docker 单行命令 / Compose（VPS / 群晖 / 飞牛 NAS）
+
+仓库镜像会自动推送到 GitHub Container Registry（支持 `linux/amd64` 与 `linux/arm64`），连 `git clone` 都不用，一行命令直接跑起：
+
+```bash
+docker run -d --name starlore-relay --restart unless-stopped \
+  -p 8099:8099 \
+  -v starlore_relay_data:/data \
+  -e PROXY_AUTH_TOKEN="替换为你的长随机口令" \
+  ghcr.io/whitegivecraig/starlore-relay:latest
+```
+
+如果你更习惯从源码目录用 Compose 管理（见 [server/Dockerfile](../server/Dockerfile)、[server/docker-compose.yml](../server/docker-compose.yml)）：
 
 ```bash
 git clone https://github.com/whitegivecraig/textai.git

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Brain, Database, Plus, RefreshCw, Save, Trash2 } from 'lucide-react';
+import { Brain, Database, Plus, RefreshCw } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import type { SessionSummary } from '../../types/index.ts';
 import {
@@ -14,16 +14,19 @@ import {
   inspectWorldMemory,
   latestSummaryOf,
   pendingSummaryStats,
+  refineSummary,
   resolveSummaryCharLimit,
   SUMMARY_CHAR_LIMIT_MAX,
   SUMMARY_CHAR_LIMIT_MIN,
   type WorldMemoryItem,
   type WorldMemorySkipReason,
   type WorldMemorySkippedItem,
-  summarizeSession,
 } from '../../utils/sessionMemory.ts';
+import { pendingEpisodeRange, sealEpisode } from '../../utils/memory/episodeSeal.ts';
 import { releaseAutoTask, tryAcquireAutoTask } from '../../utils/autoTaskLock.ts';
-import { Alert, Badge, Button, Field, IconButton, Input, Range, Switch, Textarea } from '../ui/index.ts';
+import { Alert, Badge, Button, Field, Input, Range, Switch, Textarea } from '../ui/index.ts';
+import { MemoryFactsSection } from './MemoryFactsSection.tsx';
+import { SummaryCardList } from './SummaryCardList.tsx';
 
 /**
  * 记忆管理：手动/自动摘要、摘要管理与世界观共享记忆。
@@ -49,6 +52,7 @@ export const MemoryPanel: React.FC = () => {
     addSummary,
     updateSummary,
     deleteSummary,
+    updateSessionFacts,
     upsertWorldbook,
     updateApiConfig,
     updateSessionMeta,
@@ -60,6 +64,7 @@ export const MemoryPanel: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
+  const [refiningId, setRefiningId] = useState<string | null>(null);
   const [dbStats, setDbStats] = useState<MemoryDbStats | null>(null);
   const [embTesting, setEmbTesting] = useState(false);
   const [embTestMsg, setEmbTestMsg] = useState<string | null>(null);
@@ -171,56 +176,54 @@ export const MemoryPanel: React.FC = () => {
       return;
     }
     const fresh = pendingSummaryStats(activeSession, summaries);
-    const usePending = fresh.count > 0;
-    const messages = usePending ? fresh.messages : activeSession.messages.slice(-12);
-    const fromIndex = usePending
-      ? fresh.firstIndex
-      : Math.max(0, activeSession.messages.length - messages.length);
-    if (messages.length === 0) {
-      setError('这段剧情还没有可总结的对话');
+    // 不可变幕志：只封存水位之后的新切片，逐幕追加，绝不覆写旧幕
+    const range = pendingEpisodeRange(activeSession, summaries);
+    if (range.count === 0) {
+      setError(fresh.count > 0 ? '这段剧情已经封存过了' : '这段剧情还没有可封存的对话');
       return;
     }
-    // 和自动总结共用同一把锁：并发跑两轮会生成两份区间重叠的重复摘要
+    // 和自动封存共用同一把锁：并发跑两轮会生成两份区间重叠的重复幕志
     if (!tryAcquireAutoTask('session-summary')) {
-      setNotice('自动总结正在进行，等它结束后可以再手动补一轮');
+      setNotice('自动封存正在进行，等它结束后可以再手动补一轮');
       return;
     }
     setBusy(true);
     setNotice(null);
     setError(null);
     try {
-      const draft = await summarizeSession({
+      const sealed = await sealEpisode({
         apiConfig,
         session: activeSession,
         character: main,
         cast,
-        previousSummary: fresh.latest,
-        messages,
-        fromIndex,
+        messages: range.messages,
+        fromIndex: range.fromIndex,
+        existingFacts: activeSession.memoryFacts ?? [],
       });
-      // 待总结队列走增量水位；「重总结最近 12 条」时旧摘要本就覆盖到末尾，区间仍算到最新一条
-      const rangeEnd = usePending ? draft.toIndex : activeSession.messages.length;
+      const ep = sealed.episode;
+      if (!ep.content.trim()) throw new Error('这段剧情没有可封存的对话内容');
       addSummary({
         sessionId: activeSession.id,
-        fromIndex: draft.fromIndex,
-        toIndex: rangeEnd,
-        messageCount: rangeEnd,
-        content: draft.content,
+        fromIndex: ep.fromIndex,
+        toIndex: ep.toIndex,
+        messageCount: ep.toIndex,
+        content: ep.content,
         source: 'manual',
-        // 沿用上一份摘要的共享开关：玩家明确关掉共享的存档，补总结不该偷偷重新开放
+        kind: 'episode',
+        keywords: ep.keywords,
+        ...(ep.visibleToCharacterIds ? { visibleToCharacterIds: ep.visibleToCharacterIds } : {}),
+        // 沿用上一份摘要的共享开关：玩家明确关掉共享的存档，补封存不该偷偷重新开放
         shareable: fresh.latest ? fresh.latest.shareable : true,
       });
-      // 增量：一次只覆盖预算内的剧情，剩下的提示用户再点一次继续
-      const remaining = usePending
-        ? activeSession.messages.slice(draft.toIndex).filter((m) => m.content.trim()).length
-        : 0;
+      updateSessionFacts(activeSession.id, () => sealed.facts, ep.toIndex);
+      // 一次只覆盖一个切片（16 条），剩下的提示用户再点一次继续
+      const remaining = activeSession.messages.slice(ep.toIndex).filter((m) => m.content.trim()).length;
       setNotice(
-        `总结完成：已覆盖 ${draft.covered} 条剧情` +
-          (remaining > 0 ? `，还有 ${remaining} 条待总结，可再次点击继续` : '') +
-          (draft.truncated ? '（模型长度上限内已尽量精简）' : '，新的长期记忆会在下一次回复开始生效')
+        `已封存一幕：覆盖 ${ep.covered} 条剧情，记录 ${sealed.facts.length} 条事实` +
+          (remaining > 0 ? `，还有 ${remaining} 条待封存，可再次点击继续` : '')
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : '总结失败');
+      setError(err instanceof Error ? err.message : '幕志封存失败');
     } finally {
       setBusy(false);
       releaseAutoTask('session-summary');
@@ -233,6 +236,31 @@ export const MemoryPanel: React.FC = () => {
       setNotice('摘要已更新');
     }
     setEditingId(null);
+  };
+
+  const handleRefineSummary = async (summary: SessionSummary) => {
+    if (busy || refiningId) return;
+    if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
+      setError('还没配置模型：请先在「模型与数据」里连上本地服务或填入 API Key');
+      return;
+    }
+    if (!tryAcquireAutoTask('session-summary')) {
+      setNotice('自动总结正在进行，等它结束后再提炼');
+      return;
+    }
+    setRefiningId(summary.id);
+    setNotice(null);
+    setError(null);
+    try {
+      const res = await refineSummary({ apiConfig, summary });
+      updateSummary(summary.id, { content: res.content });
+      setNotice(`提炼完成：${res.beforeChars} 字 → ${res.afterChars} 字，核心事实已保留`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'AI 提炼失败');
+    } finally {
+      setRefiningId(null);
+      releaseAutoTask('session-summary');
+    }
   };
 
   // 方案 V：直接复用提示词侧的同一套检测，UI 展示的与实际注入的完全一致
@@ -308,9 +336,16 @@ export const MemoryPanel: React.FC = () => {
             </Button>
           }
         >
-          为避免后台悄悄消耗按量付费 API 额度，<b>长剧情自动总结</b>已默认关闭。你可以随时点右侧一键开启（推荐配合旁路小模型使用），或在下方手动点「立即总结」。
+          为避免后台悄悄消耗按量付费 API 额度，<b>长剧情自动总结</b>已默认关闭。你可以随时点右侧一键开启（推荐配合旁路小模型使用），或在下方手动点「立即封存一幕」。
         </Alert>
       )}
+
+      <Switch
+        checked={apiConfig.autoFactGuard === true}
+        onChange={(checked) => updateApiConfig({ autoFactGuard: checked })}
+        label="零费事实捕捉（不调用模型）"
+        description="只用确定性规则扫描新消息里的锚点词并入库事实账本，不花任何 Token；想零成本防漂移时开它。"
+      />
 
       {notice && <Alert tone="success">{notice}</Alert>}
       {error && <Alert tone="danger">{error}</Alert>}
@@ -369,7 +404,7 @@ export const MemoryPanel: React.FC = () => {
                   );
                   if (!archive || removeIds.length === 0) return;
                   for (const id of removeIds) deleteSummary(id);
-                  addSummary(archive);
+                  addSummary({ ...archive, kind: 'episode' });
                   setNotice(`已将早期 ${removeIds.length} 份摘要折叠为 1 份「往期幕纲要」（保留最近 2 份完整摘要）`);
                 }}
                 title="把较早的多份历史摘要合并为 1 份幕纲要，节省上下文空间"
@@ -390,12 +425,12 @@ export const MemoryPanel: React.FC = () => {
               disabled={busy}
               onClick={() => void handleSummarize()}
             >
-              {busy ? '总结中…' : '立即总结'}
+              {busy ? '封存中…' : '立即封存一幕'}
             </Button>
           </div>
         </div>
         <p className="text-[11px] leading-relaxed text-fg-subtle">
-          自动总结在「设置 → 模型与数据 → 生成参数」里开关，默认每攒 30 条新消息、且你停下来之后自动跑一次。
+          自动封存在「设置 → 模型与数据 → 生成参数」里开关（默认关闭），开启后攒够 16 条新消息且你停下来就跑一次；也可只开上方「零费事实捕捉」。
         </p>
 
         <div className="rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2.5">
@@ -413,95 +448,32 @@ export const MemoryPanel: React.FC = () => {
             aria-label="摘要字数上限"
           />
           <p className="mt-1 text-[11px] leading-relaxed text-fg-subtle">
-            单份长期记忆最多保留多少字（{SUMMARY_CHAR_LIMIT_MIN}–{SUMMARY_CHAR_LIMIT_MAX}）。
-            调大能记住更多细节，但每次生成都会多带 Token；调小更省上下文，久远的细枝末节会被压掉。
-            五段标题始终保留，超出部分按比例裁剪。
+            单份摘要的字数上限（{SUMMARY_CHAR_LIMIT_MIN}–{SUMMARY_CHAR_LIMIT_MAX}）。
+            每次总结都会生成独立的分段卡片（不再覆写旧卡片），数量多时可一键「折叠早期摘要」；单条偏长可点「AI 提炼」浓缩。
           </p>
         </div>
 
-        {own.length === 0 ? (
-          <p className="rounded-[var(--radius-control)] border border-dashed border-line px-3 py-3 text-[11px] text-fg-subtle">
-            还没有摘要。点「立即总结」把这段剧情变成长期记忆。
-          </p>
-        ) : (
-          <div className="space-y-2">
-            {own.map((summary) => (
-              <div
-                key={summary.id}
-                className="space-y-2 rounded-[var(--radius-control)] border border-line bg-inset p-2.5"
-              >
-                <div className="flex flex-wrap items-center gap-2 text-[11px] text-fg-muted">
-                  <span>{new Date(summary.createdAt).toLocaleString()}</span>
-                  <span className="text-fg-subtle">
-                    第 {summary.fromIndex}–{summary.toIndex} 条
-                  </span>
-                  <span className="text-fg-subtle">
-                    {summary.source === 'manual' ? '手动总结' : '自动总结'}
-                  </span>
-                  <span className="tabular-nums text-fg-subtle">{summary.content.length} 字</span>
-                  <label className="ml-auto flex items-center gap-1 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={summary.shareable}
-                      onChange={(e) =>
-                        updateSummary(summary.id, { shareable: e.target.checked })
-                      }
-                      className="accent-accent"
-                      title="关掉后这份摘要不再传给同世界观的其他存档"
-                    />
-                    允许共享
-                  </label>
-                  <IconButton
-                    size="icon-sm"
-                    label="删除这条摘要"
-                    onClick={() => deleteSummary(summary.id)}
-                  >
-                    <Trash2 className="h-3 w-3" />
-                  </IconButton>
-                </div>
-                {editingId === summary.id ? (
-                  <>
-                    <Textarea
-                      rows={8}
-                      value={editingText}
-                      onChange={(e) => setEditingText(e.target.value)}
-                      className="text-[11px]"
-                    />
-                    <div className="flex justify-end gap-1.5">
-                      <Button size="xs" onClick={() => setEditingId(null)}>
-                        取消
-                      </Button>
-                      <Button
-                        size="xs"
-                        variant="primary"
-                        icon={<Save className="h-3 w-3" />}
-                        onClick={() => saveEdit(summary)}
-                      >
-                        保存
-                      </Button>
-                    </div>
-                  </>
-                ) : (
-                  <>
-                    <pre className="max-h-32 overflow-y-auto whitespace-pre-wrap font-sans text-[11px] leading-relaxed text-fg-muted">
-                      {summary.content}
-                    </pre>
-                    <Button
-                      size="xs"
-                      onClick={() => {
-                        setEditingId(summary.id);
-                        setEditingText(summary.content);
-                      }}
-                    >
-                      编辑
-                    </Button>
-                  </>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <SummaryCardList
+          items={own}
+          summaryLimit={summaryLimit}
+          editingId={editingId}
+          editingText={editingText}
+          refiningId={refiningId}
+          busy={busy}
+          onStartEdit={(summary) => {
+            setEditingId(summary.id);
+            setEditingText(summary.content);
+          }}
+          onChangeEditText={setEditingText}
+          onCancelEdit={() => setEditingId(null)}
+          onSaveEdit={saveEdit}
+          onRefine={(summary) => void handleRefineSummary(summary)}
+          onToggleShareable={(id, shareable) => updateSummary(id, { shareable })}
+          onDelete={deleteSummary}
+        />
       </section>
+
+      <MemoryFactsSection />
 
       <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
         <div className="text-xs font-medium text-fg">世界观共享记忆</div>

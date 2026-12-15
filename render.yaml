@@ -1,0 +1,28 @@
+# Render 一键部署蓝图：星语剧场多端加密同步 + 联机房间 + 可选 CORS 代理（三合一）
+# 使用方式：点击 https://render.com/deploy?repo=https://github.com/whitegivecraig/textai
+services:
+  - type: web
+    name: starlore-sync-relay
+    runtime: docker
+    dockerfilePath: ./server/Dockerfile
+    dockerContext: ./server
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: SYNC_HOST
+        value: 0.0.0.0
+      - key: SYNC_PORT
+        value: "8099"
+      - key: SYNC_DATA_DIR
+        value: /tmp/starlore-sync
+      - key: SYNC_PREFIX
+        value: ""
+      - key: SYNC_TTL
+        value: "604800"
+      - key: SYNC_ROOM_TTL
+        value: "43200"
+      - key: SYNC_ALLOWED_ORIGIN
+        value: "*"
+      # 如需顺带开启 Web 端 /llm-proxy CORS 跨域代理，请在 Render 控制台填一个长随机口令
+      - key: PROXY_AUTH_TOKEN
+        sync: false

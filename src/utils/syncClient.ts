@@ -9,7 +9,7 @@ import {
 } from './syncBundle.ts';
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { SyncManifest } from './syncDelta.ts';
-import { extractSyncCodeFromUrl } from './syncUrl.ts';
+import { extractSyncCodeFromUrl, extractSyncInviteFromUrl } from './syncUrl.ts';
 import { readRelayJson } from './relayJson.ts';
 
 export interface CloudSyncUploadResult {
@@ -161,13 +161,25 @@ export async function pingRelay(
         lastResult = { ok: false, detail: `HTTP ${res.status}` };
         continue;
       }
-      const data = (await res.json().catch(() => null)) as { service?: string; ttl?: number } | null;
+      const data = (await res.json().catch(() => null)) as {
+        service?: string;
+        ttl?: number;
+        capabilities?: { sync?: boolean; room?: boolean; llmProxy?: boolean };
+      } | null;
       if (!data) {
         lastResult = { ok: false, detail: '返回的不是 JSON，地址可能填错了' };
         continue;
       }
+      if (data.capabilities && data.capabilities.sync === false) {
+        lastResult = {
+          ok: false,
+          detail: 'Worker 已上线，但尚未绑定 KV 命名空间 SYNC_KV',
+        };
+        continue;
+      }
       const days = data.ttl ? `，保留 ${Math.round(data.ttl / 86400)} 天` : '';
-      return { ok: true, detail: `${data.service || '服务正常'}${days}` };
+      const proxyHint = data.capabilities?.llmProxy ? ' · 支持跨域代理' : '';
+      return { ok: true, detail: `${data.service || '服务正常'}${days}${proxyHint}` };
     } catch (err) {
       lastResult = { ok: false, detail: err instanceof Error ? err.message : '网络不可达' };
     }
@@ -330,7 +342,10 @@ export async function resolveSyncInput(
     throw new Error('无法识别同步码格式（应为 SL-xxx.yyy、SL1:... 或 JSON）');
   }
 
-  const explicitBase = normalizeRelayUrl(relayUrl);
+  const embeddedRelay = /^https?:\/\//i.test(raw.trim())
+    ? extractSyncInviteFromUrl(raw.trim())?.relayUrl
+    : undefined;
+  const explicitBase = normalizeRelayUrl(embeddedRelay || relayUrl);
   const candidates = explicitBase ? [explicitBase] : getRelayCandidates();
   if (candidates.length === 0) {
     throw new Error('导入云端同步码需要先填写「同步中转服务地址」');

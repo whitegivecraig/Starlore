@@ -12,6 +12,12 @@ pub struct MemoryMsgInput {
   pub msg_id: String,
   pub role: String,
   pub content: String,
+  /// 战争迷雾：空 / None 表示全场公开
+  #[serde(default)]
+  pub visible_to: Option<Vec<String>>,
+  /// solo 单线隔离：本条发言所属面具 id
+  #[serde(default)]
+  pub persona_id: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -35,6 +41,9 @@ pub struct MemorySummaryInput {
   /// 预留：摘要生成时间，当前仅用于前端排序决策，索引侧不单独落库
   #[allow(dead_code)]
   pub created_at: i64,
+  /// 战争迷雾：往期幕志的知情角色白名单
+  #[serde(default)]
+  pub visible_to: Option<Vec<String>>,
 }
 
 #[derive(Serialize)]
@@ -66,6 +75,11 @@ pub struct MemoryStats {
 pub const DOC_TYPE_MESSAGE: &str = "message";
 pub const DOC_TYPE_SUMMARY: &str = "summary";
 
+/// 把可选白名单序列化成 JSON 文本入库；None 保持 NULL，语义即「全场公开」。
+fn option_strings_json(v: &Option<Vec<String>>) -> Option<String> {
+  v.as_ref().map(|l| serde_json::to_string(l).unwrap_or_else(|_| "[]".into()))
+}
+
 fn db_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
   let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
   fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
@@ -85,9 +99,11 @@ fn table_columns(conn: &Connection, table: &str) -> Result<Vec<String>, String> 
 }
 
 /// Schema v2 迁移：为 docs 与 FTS 增加 doc_type，使长期摘要也能被 CJK bigram 检索召回。
+/// Schema v3：为 docs 原地 ALTER 追加 visibility_json / persona_id（战争迷雾与 solo 隔离）。
 ///
 /// 旧库（v1）只在表缺少 doc_type 时走 ALTER / 重建 FTS，已有消息索引与向量缓存全部保留：
 /// - `memory_docs` 用 ALTER TABLE 加列，默认值 'message'，行数据与 rowid 不变；
+/// - v3 两列可空、无默认值，纯 ALTER 追加，不重建 FTS5、不丢旧数据；
 /// - FTS5 虚拟表不支持 ALTER，改为「建新表 → 搬数据 → 删旧表 → 改名」，
 ///   搬运时把历史行标记为 message，因此旧索引等同于被原地保留。
 fn migrate_schema(conn: &Connection) -> Result<(), String> {
@@ -99,6 +115,14 @@ fn migrate_schema(conn: &Connection) -> Result<(), String> {
         [],
       )
       .map_err(|e| e.to_string())?;
+  }
+
+  // v3：缺列才 ALTER，重复执行幂等；两列均为可空 TEXT，旧行自动为 NULL（公开）。
+  for (col, ddl) in [
+    ("visibility_json", "ALTER TABLE memory_docs ADD COLUMN visibility_json TEXT"),
+    ("persona_id", "ALTER TABLE memory_docs ADD COLUMN persona_id TEXT"),
+  ] {
+    if !doc_cols.iter().any(|c| c == col) { conn.execute(ddl, []).map_err(|e| e.to_string())?; }
   }
 
   let fts_cols = table_columns(conn, "memory_fts")?;
@@ -151,6 +175,8 @@ fn ensure_schema(conn: &Connection) -> Result<(), String> {
         content TEXT NOT NULL,
         embedding BLOB,
         doc_type TEXT NOT NULL DEFAULT 'message',
+        visibility_json TEXT,
+        persona_id TEXT,
         PRIMARY KEY (session_id, msg_index)
       );
       CREATE VIRTUAL TABLE IF NOT EXISTS memory_fts USING fts5(
@@ -277,7 +303,7 @@ fn index_session_conn(
   {
     let mut insert_doc = tx
       .prepare(
-        "INSERT OR REPLACE INTO memory_docs (session_id, msg_index, msg_id, role, content, doc_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT OR REPLACE INTO memory_docs (session_id, msg_index, msg_id, role, content, doc_type, visibility_json, persona_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
       )
       .map_err(|e| e.to_string())?;
     let mut insert_fts = tx
@@ -289,6 +315,7 @@ fn index_session_conn(
         continue;
       }
       let tokens = cjk_bigram_tokens(&msg.content);
+      let visibility = option_strings_json(&msg.visible_to);
       insert_doc
         .execute(params![
           session_id,
@@ -296,7 +323,9 @@ fn index_session_conn(
           &msg.msg_id,
           &msg.role,
           &msg.content,
-          DOC_TYPE_MESSAGE
+          DOC_TYPE_MESSAGE,
+          visibility,
+          &msg.persona_id
         ])
         .map_err(|e| e.to_string())?;
       if !tokens.is_empty() {
@@ -367,7 +396,7 @@ fn index_summaries_conn(
   {
     let mut insert_doc = tx
       .prepare(
-        "INSERT OR REPLACE INTO memory_docs (session_id, msg_index, msg_id, role, content, doc_type) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        "INSERT OR REPLACE INTO memory_docs (session_id, msg_index, msg_id, role, content, doc_type, visibility_json, persona_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
       )
       .map_err(|e| e.to_string())?;
     let mut insert_fts = tx
@@ -381,6 +410,7 @@ fn index_summaries_conn(
       }
       let idx = summary_msg_index(position);
       let tokens = cjk_bigram_tokens(content);
+      let visibility = option_strings_json(&summary.visible_to);
       insert_doc
         .execute(params![
           session_id,
@@ -388,7 +418,9 @@ fn index_summaries_conn(
           &summary.summary_id,
           DOC_TYPE_SUMMARY,
           content,
-          DOC_TYPE_SUMMARY
+          DOC_TYPE_SUMMARY,
+          visibility,
+          Option::<String>::None
         ])
         .map_err(|e| e.to_string())?;
       if !tokens.is_empty() {
@@ -431,6 +463,27 @@ fn build_fts_query(query: &str) -> String {
   terms.join(" OR ")
 }
 
+/// 战争迷雾：NULL / 空数组 / 未传目标都视为公开；非空白名单须含目标。脏数据按公开放行。
+fn visible_to_target(visibility_json: Option<&str>, target: Option<&str>) -> bool {
+  match (visibility_json, target) {
+    (Some(raw), Some(t)) => serde_json::from_str::<Vec<String>>(raw)
+      .map(|l| l.is_empty() || l.iter().any(|id| id == t))
+      .unwrap_or(true),
+    _ => true,
+  }
+}
+
+/// solo 单线隔离：仅在传入当前面具（solo 模式）时生效；未传则不过滤。
+/// 带 personaId 的发言必须匹配当前面具，无 personaId 的消息（主角/用户）始终放行。
+fn allowed_in_scene(msg_persona: Option<&str>, solo_active: Option<&str>) -> bool {
+  match solo_active {
+    None => true,
+    Some(active) => msg_persona.is_none_or(|p| p == active),
+  }
+}
+
+// 参数平铺是 IPC 协议与检索语义的直接映射，豁免个数 lint。
+#[allow(clippy::too_many_arguments)]
 fn search_fts_conn(
   conn: &Connection,
   session_id: &str,
@@ -438,16 +491,21 @@ fn search_fts_conn(
   max_msg_index: usize,
   limit: usize,
   include_summaries: bool,
+  target_character_id: Option<&str>,
+  persona_id: Option<&str>,
 ) -> Result<Vec<MemorySearchHit>, String> {
   let fts_query = build_fts_query(query);
   if fts_query.is_empty() {
     return Ok(Vec::new());
   }
 
+  // 先按 limit * 3 粗取，再在 Rust 侧过战争迷雾 / 单线后截取 limit 条。
+  let fetch_limit = limit.max(1) * 3;
   let mut stmt = conn
     .prepare(
       "
-      SELECT d.msg_index, d.msg_id, d.role, d.content, d.doc_type, bm25(memory_fts) AS rank
+      SELECT d.msg_index, d.msg_id, d.role, d.content, d.doc_type, bm25(memory_fts) AS rank,
+             d.visibility_json, d.persona_id
       FROM memory_fts
       JOIN memory_docs d
         ON d.session_id = memory_fts.session_id
@@ -470,29 +528,44 @@ fn search_fts_conn(
         session_id,
         if include_summaries { 1i64 } else { 0i64 },
         max_msg_index as i64,
-        limit.max(1) as i64
+        fetch_limit as i64
       ],
       |row| {
         let rank: f64 = row.get(5)?;
-        Ok(MemorySearchHit {
-          msg_index: row.get::<_, i64>(0)?,
-          msg_id: row.get(1)?,
-          role: row.get(2)?,
-          content: row.get(3)?,
-          doc_type: row.get(4)?,
-          score: -rank,
-        })
+        Ok((
+          MemorySearchHit {
+            msg_index: row.get::<_, i64>(0)?,
+            msg_id: row.get(1)?,
+            role: row.get(2)?,
+            content: row.get(3)?,
+            doc_type: row.get(4)?,
+            score: -rank,
+          },
+          row.get::<_, Option<String>>(6)?,
+          row.get::<_, Option<String>>(7)?,
+        ))
       },
     )
     .map_err(|e| e.to_string())?;
 
   let mut out = Vec::new();
-  for r in rows.flatten() {
-    out.push(r);
+  for (hit, visibility_json, msg_persona) in rows.flatten() {
+    if !visible_to_target(visibility_json.as_deref(), target_character_id) {
+      continue;
+    }
+    if !allowed_in_scene(msg_persona.as_deref(), persona_id) {
+      continue;
+    }
+    out.push(hit);
+    if out.len() >= limit.max(1) {
+      break;
+    }
   }
   Ok(out)
 }
 
+// Tauri 命令参数需与前端 invoke 的平铺键一一对应，豁免个数 lint。
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub async fn memory_search_fts(
   app: tauri::AppHandle,
@@ -501,6 +574,10 @@ pub async fn memory_search_fts(
   max_msg_index: usize,
   limit: usize,
   include_summaries: Option<bool>,
+  // 战争迷雾：只召回该角色可见的消息与幕志；None 表示不限
+  target_character_id: Option<String>,
+  // solo 单线隔离：仅传当前面具 id（非 solo 场景保持 None）
+  persona_id: Option<String>,
 ) -> Result<Vec<MemorySearchHit>, String> {
   tauri::async_runtime::spawn_blocking(move || {
     let (conn, _) = open_db(&app)?;
@@ -511,6 +588,8 @@ pub async fn memory_search_fts(
       max_msg_index,
       limit,
       include_summaries.unwrap_or(false),
+      target_character_id.as_deref(),
+      persona_id.as_deref(),
     )
   })
   .await
@@ -782,7 +861,16 @@ mod tests {
       msg_id: format!("m{index}"),
       role: role.to_string(),
       content: content.to_string(),
+      visible_to: None,
+      persona_id: None,
     }
+  }
+
+  fn msg_with(index: usize, content: &str, vis: Option<Vec<&str>>, persona: Option<&str>) -> MemoryMsgInput {
+    let mut m = msg(index, "assistant", content);
+    m.visible_to = vis.map(|v| v.into_iter().map(String::from).collect());
+    m.persona_id = persona.map(str::to_string);
+    m
   }
 
   #[test]
@@ -859,7 +947,7 @@ mod tests {
     assert_eq!(meta_count, 1);
 
     // 旧索引迁移后仍然可检索
-    let hits = search_fts_conn(&conn, "s1", "生锈的铜钥匙", 9999, 5, false).unwrap();
+    let hits = search_fts_conn(&conn, "s1", "生锈的铜钥匙", 9999, 5, false, None, None).unwrap();
     assert_eq!(hits.len(), 1);
     assert_eq!(hits[0].msg_index, 0);
     assert_eq!(hits[0].doc_type, DOC_TYPE_MESSAGE);
@@ -884,11 +972,13 @@ mod tests {
       summary_id: "sum-1".into(),
       content: "第一幕：两人在雨夜找到北门密室的铜钥匙，约定次日同去。".into(),
       created_at: 1000,
+      visible_to: None,
     }];
     index_summaries_conn(&mut conn, "s1", &summaries).unwrap();
 
     // 召回摘要（摘要内容独有的词）
-    let with_summary = search_fts_conn(&conn, "s1", "北门密室的铜钥匙", 9999, 10, true).unwrap();
+    let with_summary =
+      search_fts_conn(&conn, "s1", "北门密室的铜钥匙", 9999, 10, true, None, None).unwrap();
     assert!(with_summary.iter().any(|h| h.doc_type == DOC_TYPE_SUMMARY));
     let summary_hit = with_summary
       .iter()
@@ -898,11 +988,12 @@ mod tests {
     assert_eq!(summary_hit.msg_id, "sum-1");
 
     // 不勾选摘要时只返回消息
-    let messages_only = search_fts_conn(&conn, "s1", "北门密室的铜钥匙", 9999, 10, false).unwrap();
+    let messages_only =
+      search_fts_conn(&conn, "s1", "北门密室的铜钥匙", 9999, 10, false, None, None).unwrap();
     assert!(messages_only.iter().all(|h| h.doc_type == DOC_TYPE_MESSAGE));
 
     // 消息召回仍然受 max_msg_index 约束（只有 msg 2 在窗口外）
-    let limited = search_fts_conn(&conn, "s1", "铜钥匙", 2, 10, false).unwrap();
+    let limited = search_fts_conn(&conn, "s1", "铜钥匙", 2, 10, false, None, None).unwrap();
     assert!(limited.iter().all(|h| h.msg_index < 2));
     assert!(limited.is_empty() || limited.len() == 1);
 
@@ -927,6 +1018,73 @@ mod tests {
       )
       .unwrap();
     assert_eq!(summary_rows_after, 1);
+
+    drop(conn);
+    let _ = fs::remove_file(file);
+  }
+
+  #[test]
+  fn migrates_v2_to_v3_idempotent_keeping_existing_index() {
+    let (file, conn) = temp_db("migrate_v3");
+    ensure_schema(&conn).unwrap();
+    // 退回 v2：抹掉 v3 新增的两列（doc_type 与旧索引仍在）
+    conn.execute_batch("ALTER TABLE memory_docs DROP COLUMN visibility_json; ALTER TABLE memory_docs DROP COLUMN persona_id;").unwrap();
+    let legacy = "雨夜里那把生锈的铜钥匙，是两人约定的信物。";
+    conn.execute("INSERT INTO memory_docs VALUES (?1,?2,?3,?4,?5,NULL,?6)", params!["s1", 0i64, "m0", "assistant", legacy, DOC_TYPE_MESSAGE]).unwrap();
+    conn.execute("INSERT INTO memory_fts VALUES (?1,?2,?3,?4)", params!["s1", 0i64, DOC_TYPE_MESSAGE, cjk_bigram_tokens(legacy)]).unwrap();
+    ensure_schema(&conn).unwrap();
+    ensure_schema(&conn).unwrap(); // 幂等：不报错、不重复加列
+    let cols = table_columns(&conn, "memory_docs").unwrap();
+    assert!(cols.iter().any(|c| c == "visibility_json") && cols.iter().any(|c| c == "persona_id"));
+    assert_eq!(conn.query_row("SELECT COUNT(*) FROM memory_docs", [], |r| r.get::<_, i64>(0)).unwrap(), 1, "旧数据保留");
+    // 旧索引仍可检索；NULL 可见性默认公开
+    for target in [None, Some("c9")] {
+      assert_eq!(search_fts_conn(&conn, "s1", "生锈的铜钥匙", 9999, 5, false, target, None).unwrap().len(), 1);
+    }
+
+    drop(conn);
+    let _ = fs::remove_file(file);
+  }
+
+  #[test]
+  fn war_fog_visibility_filters_search_hits() {
+    let (file, mut conn) = temp_db("fog");
+    ensure_schema(&conn).unwrap();
+
+    let messages = vec![
+      msg_with(0, "公开消息：长街灯火里的信物。", None, None),
+      msg_with(1, "迷雾消息：只有 c1 知道的信物来历。", Some(vec!["c1"]), None),
+      msg_with(2, "迷雾消息：只有 c2 知道的信物去向。", Some(vec!["c2"]), None),
+    ];
+    index_session_conn(&mut conn, "s1", &messages).unwrap();
+    let idx = |target: Option<&str>| search_fts_conn(&conn, "s1", "信物", 9999, 5, false, target, None)
+      .unwrap().iter().map(|h| h.msg_index).collect::<Vec<_>>();
+    assert_eq!(idx(None).len(), 3, "未隔离时全部可召回");
+    assert!(idx(Some("c1")).contains(&0) && idx(Some("c1")).contains(&1));
+    assert!(!idx(Some("c1")).contains(&2), "c1 不应看到 c2 的迷雾消息");
+    assert!(idx(Some("c2")).contains(&2) && !idx(Some("c2")).contains(&1));
+
+    drop(conn);
+    let _ = fs::remove_file(file);
+  }
+
+  #[test]
+  fn solo_persona_filters_search_hits() {
+    let (file, mut conn) = temp_db("solo");
+    ensure_schema(&conn).unwrap();
+
+    let messages = vec![
+      msg_with(0, "主角发问：那个信物是什么？", None, None),
+      msg_with(1, "阿黎回答：信物是旧木箱的铜钥匙。", None, Some("p1")),
+      msg_with(2, "小满插话：信物已经被带走了。", None, Some("p2")),
+    ];
+    index_session_conn(&mut conn, "s1", &messages).unwrap();
+    let idx = |persona: Option<&str>| search_fts_conn(&conn, "s1", "信物", 9999, 5, false, None, persona)
+      .unwrap().iter().map(|h| h.msg_index).collect::<Vec<_>>();
+    assert_eq!(idx(None).len(), 3, "未指定面具时全部可召回");
+    assert!(idx(Some("p1")).contains(&0) && idx(Some("p1")).contains(&1));
+    assert!(!idx(Some("p1")).contains(&2), "solo 单线隔离：看不到其他面具的发言");
+    assert!(idx(Some("p2")).contains(&2) && !idx(Some("p2")).contains(&1));
 
     drop(conn);
     let _ = fs::remove_file(file);

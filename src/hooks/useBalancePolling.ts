@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { fetchBalance } from '../utils/balanceClient.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
 import { useAppActions, useAppConfig } from '../store/useAppStore.ts';
 import type { ApiConfig } from '../types/index.ts';
@@ -38,6 +37,8 @@ export function useBalancePolling(): void {
     const poll = async () => {
       if (cancelled || !shouldPollBalance(apiConfig)) return;
       try {
+        // 余额查询只在设置好云端接口后触发，动态加载避免把客户端代码塞进首屏主包
+        const { fetchBalance } = await import('../utils/balanceClient.ts');
         const res = await fetchBalance({ apiConfig });
         if (!cancelled) setBalance(res);
       } catch {

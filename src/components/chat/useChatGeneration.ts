@@ -4,7 +4,7 @@ import { buildPromptMessages, resolveSceneMode, type Responder } from '../../uti
 import { formatApiError, isLocalBaseUrl, resolveLocalModel, streamChatCompletion, streamDemoReply } from '../../utils/llmClient.ts';
 import { stripPlotProgress } from '../../utils/plotPlan.ts';
 import { stripStreamingVariableTags } from '../../utils/macroEngine.ts';
-import { latestSummaryOf, localMemoryText, worldMemoryText } from '../../utils/sessionMemory.ts';
+import { worldMemoryText } from '../../utils/sessionMemory.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
 import { resolveCharacterApiConfig, resolveInnerThoughtEnabled } from '../../utils/directorEngine.ts';
 import { composeVisibleTo } from '../../utils/worldState.ts';
@@ -100,11 +100,6 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     return () => clearTimeout(timer);
   }, [plotNoticeState]);
 
-  // 长期记忆：本存档摘要 + 同世界观下其他存档的摘要
-  const localMemory = useMemo(
-    () => localMemoryText(latestSummaryOf(summaries, activeSession.id), summaries),
-    [summaries, activeSession.id]
-  );
   const worldMemory = useMemo(
     () =>
       worldMemoryText({
@@ -215,6 +210,13 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       responder: opts?.responder ?? mainResponder,
     });
 
+    const requestResponder = opts?.responder ?? mainResponder;
+    // auto 模式由模型自行决定发言人，无法提前做战争迷雾隔离
+    const targetCharacterId = requestResponder.kind === 'auto' ? undefined : requestResponder.id;
+    // 永恒记忆：近期幕志 + 事实索引（稳态封顶），取代旧版滚动摘要重写；按需加载以免挤占首屏主包
+    const { buildEverMemorySection } = await import('../../utils/memory/memoryPrompt.ts');
+    const everMemory = buildEverMemorySection({ summaries, sessionId: activeSession.id, facts: activeSession.memoryFacts, recentMessages: activeSession.messages.slice(-4), targetCharacterId });
+
     // 异步准备阶段：上下文省略时先取 RAG 命中，结果仍以 precomputedRagHits 传给 promptBuilder
     const precomputedRagHits = await prefetchRagHits({
       enabled: apiConfig.enableRag !== false,
@@ -222,11 +224,12 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       history: historyForPrompt,
       apiConfig,
       summaries,
+      facts: activeSession.memoryFacts,
+      targetCharacterId,
+      sceneMode: resolveSceneMode(activeSession),
+      activePersonaId: activePersona.id,
     });
 
-    const requestResponder = opts?.responder ?? mainResponder;
-    // auto 模式由模型自行决定发言人，无法提前做战争迷雾隔离
-    const targetCharacterId = requestResponder.kind === 'auto' ? undefined : requestResponder.id;
     const targetCharObj =
       requestResponder.kind === 'main'
         ? activeCharacter
@@ -247,7 +250,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       allPersonaNames: personas.map((p) => p.name),
       responder: opts?.responder,
       plot: activeSession.plot,
-      localMemory,
+      localMemory: everMemory.text,
+      memoryStats: everMemory.stats,
       worldMemory,
       variables: activeSession.variables,
       precomputedRagHits,

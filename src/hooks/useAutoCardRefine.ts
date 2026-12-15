@@ -11,6 +11,7 @@ import {
 import { refinePersonaNotes } from '../utils/personaAi.ts';
 import { generateCharacterCard } from '../utils/npcCast.ts';
 import { isSummaryDue, releaseAutoTask, tryAcquireAutoTask } from '../utils/autoTaskLock.ts';
+import { createBrowserVisibilityInterval } from '../utils/visibilityInterval.ts';
 
 interface AutoCardRefineOptions {
   /** 聊天回复正在流式输出时不打扰模型 */
@@ -341,8 +342,10 @@ export function useAutoCardRefine({
       }
     };
 
-    const timer = window.setInterval(() => void check(), 5000);
-    return () => window.clearInterval(timer);
+    // 后台 / 锁屏时不空转：切回前台立即补查一次再恢复 5 秒节奏
+    const timer = createBrowserVisibilityInterval(() => void check(), 5000);
+    timer.start();
+    return () => timer.stop();
   }, [autoEnabled, idleMs, storyThreshold]);
 
   return {

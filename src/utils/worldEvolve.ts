@@ -6,6 +6,7 @@ import {
   MAX_PENDING_NAME_CHARS,
   MAX_PENDING_TASKS,
   MAX_PENDING_TASK_CHARS,
+  MAX_WORLD_FLAGS,
 } from './worldState.ts';
 import type {
   PendingWorldTask,
@@ -53,7 +54,15 @@ const EVOLVE_FIELD_CHARS = 40;
 /** 单次补丁最多保留的在场角色 / 物品 / 标记数量 */
 const EVOLVE_MAX_PRESENT = 8;
 const EVOLVE_MAX_ITEMS = 6;
-const EVOLVE_MAX_FLAGS = 8;
+/** 单轮最多新增或更新 3 条世界标记，避免流水账泛滥 */
+const EVOLVE_MAX_FLAGS = 3;
+/** 单条世界标记值的最大字符数（短状态标签，不写长句） */
+const EVOLVE_FLAG_VALUE_CHARS = 24;
+/** 单次最多移除的过期标记条数 */
+const EVOLVE_MAX_FLAGS_REMOVE = 8;
+/** 典型一次性对话微动作标记（不属于持久世界状态，直接过滤） */
+const TRIVIAL_DIALOGUE_FLAG_RE =
+  /已(道歉|闲聊|提议|示弱|寒暄|打招呼|点头|摇头|微笑|叹气|沉默|开口|安抚|展示|透露)/;
 /** 单次补丁最多保留的 NPC 立场条数（一行式当前意图，只为提醒注意力） */
 const EVOLVE_MAX_STANCES = 8;
 /** 单次补丁最多接受的离队待办新增条数 */
@@ -110,9 +119,10 @@ function buildLedgerBrief(
     if (items.length > 0) parts.push(`持有：${items.join('；')}`);
   }
   if (ledger.flags) {
+    // 展示全部现存标记（最多 MAX_WORLD_FLAGS + 4 条），避免模型看不见靠后的旧标记而重复造近义词
     const flags = Object.entries(ledger.flags)
-      .slice(0, EVOLVE_MAX_FLAGS)
-      .map(([key, value]) => `${key}=${String(value)}`);
+      .slice(0, MAX_WORLD_FLAGS + 4)
+      .map(([key, value]) => `${key}=${compactText(String(value), EVOLVE_FLAG_VALUE_CHARS)}`);
     if (flags.length > 0) parts.push(`标记：${flags.join('；')}`);
   }
   if (ledger.stances) {
@@ -187,7 +197,8 @@ export function buildWorldStatePatchPrompt(input: BuildWorldPatchPromptInput): s
     '【输出格式】只输出一个 JSON 对象，不要解释、不要 Markdown 代码块：',
     '{"timeLabel":"新的时间（如 深夜 / 第2天 14:30）","weather":"新的天气","location":"新的地点",' +
       '"presentCharacters":["此刻真正在场的角色名"],"inventory":{"角色名或 player":["新获得的关键物品"]},' +
-      '"flags":{"标记名":"字符串/数字/布尔"},"stances":{"角色名":"当前立场/意图（15~30 字）"},' +
+      '"flags":{"标记名":"简短状态值（≤20字）/数字/布尔"},"flagsRemove":["已过期的旧标记名"],' +
+      '"stances":{"角色名":"当前立场/意图（15~30 字）"},' +
       '"pendingTasksAdd":[{"who":"角色名","task":"去做什么","due":"预计何时/何条件返回"}],' +
       '"pendingTasksDone":["已归来的角色名"]}',
     '【规则】',
@@ -195,24 +206,26 @@ export function buildWorldStatePatchPrompt(input: BuildWorldPatchPromptInput): s
     '2. 时间只写剧情内时间标签；天气只有明确描写时才写。',
     '3. presentCharacters 写「这一刻」仍在场的角色名（可以移除已经离开的人），只用人名列表里出现过的名字。',
     '4. inventory 只记剧情里明确被拿到的关键物品；玩家持有的用 "player" 作为键。',
-    '5. flags 只记会影响后续剧情的事实（如 已锁门 / 追兵已到），不要写文风或好感度。',
+    '5. flags 只记持续影响后续局势的客观世界状态/机关/线索（如 已锁门=true、封印状态=读数停滞、雾港封锁=true），严禁记一次性对话小动作（如 某人已道歉/已闲聊/已示弱/已透露某话），不要写文风或好感度；优先复用已有标记名改写值而非新造近义键，每轮最多 2–3 条且值保持简短；已过期或被替代的旧标记写入 flagsRemove 移除。',
     '6. stances 只写此刻仍在场的 NPC：这一轮他想要什么、在防着谁、打算做什么；一角色一句话，不写旁白或好感度。',
     '7. stances 只写新增或发生变化的；角色离场不写即可；要清空某个角色的立场时，把它的值写成空字符串。',
-    '8. pendingTasksAdd 仅当本轮有角色被派出去执行任务、暂时离队并约定稍后返回/回报时填写；pendingTasksDone 仅当此前离队的角色本轮已返回现场或任务取消/完结时填写；都没有就省略。',
+    '8. pendingTasksAdd 仅当本轮有角色被派出去执行任务、暂时离队并约定稍后返回/回报时填写；一旦最近剧情里某位离队角色已经回到现场（出现 / 走来 / 赶来 / 归来 / 露面 / 登场等），本轮必须用 pendingTasksDone:["角色名"] 核销，不要省略；任务取消或完结同理。都没有就省略。',
     '9. 没有任何变化时输出 {}。'
   );
   return lines.join('\n');
 }
 
-/** 从模型输出里抠出第一个完整的 JSON 对象（容忍前后解释文字与 ```json 围栏） */
-function extractJsonObject(raw: string): Record<string, unknown> | null {
+/** 从模型输出里抠出全部完整的顶层 JSON 对象（容忍前后解释文字与 ```json 围栏）。
+ *  小模型常把待办增量拆成第二个对象续写（`{...正文...},{"pendingTasksAdd":[...]}`），
+ *  只取第一个会静默丢掉离队待办，因此这里全量收集后再合并。 */
+function extractJsonObjects(raw: string): Record<string, unknown>[] {
   const text = raw.replace(/```json/gi, '```').replace(/\r\n?/g, '\n');
-  const start = text.indexOf('{');
-  if (start < 0) return null;
+  const out: Record<string, unknown>[] = [];
+  let start = -1;
   let depth = 0;
   let inString = false;
   let escaped = false;
-  for (let i = start; i < text.length; i += 1) {
+  for (let i = 0; i < text.length; i += 1) {
     const ch = text[i];
     if (inString) {
       if (escaped) escaped = false;
@@ -221,20 +234,53 @@ function extractJsonObject(raw: string): Record<string, unknown> | null {
       continue;
     }
     if (ch === '"') inString = true;
-    else if (ch === '{') depth += 1;
-    else if (ch === '}') {
+    else if (ch === '{') {
+      if (depth === 0) start = i;
+      depth += 1;
+    } else if (ch === '}') {
       depth -= 1;
-      if (depth === 0) {
+      if (depth === 0 && start >= 0) {
         try {
           const parsed: unknown = JSON.parse(text.slice(start, i + 1));
-          return isPlainObject(parsed) ? parsed : null;
+          if (isPlainObject(parsed)) out.push(parsed);
         } catch {
-          return null;
+          // 单个坏对象跳过，继续找后面的合法对象
         }
+        start = -1;
       }
     }
   }
-  return null;
+  return out;
+}
+
+/** 合并多个顶层对象：先出现者优先；数组字段做去重并集（如拆写的 pendingTasksAdd）。 */
+function mergeWorldStateObjects(objs: readonly Record<string, unknown>[]): Record<string, unknown> {
+  const merged: Record<string, unknown> = {};
+  const arraySeen = new Map<string, Set<string>>();
+  for (const obj of objs) {
+    for (const [key, value] of Object.entries(obj)) {
+      if (value === undefined || value === null || value === '') continue;
+      if (!(key in merged)) {
+        merged[key] = value;
+        if (Array.isArray(value)) arraySeen.set(key, new Set(value.map((item) => JSON.stringify(item))));
+        continue;
+      }
+      if (Array.isArray(merged[key]) && Array.isArray(value)) {
+        const seen = arraySeen.get(key) ?? new Set<string>();
+        const list = [...(merged[key] as unknown[])];
+        for (const item of value) {
+          const token = JSON.stringify(item);
+          if (!seen.has(token)) {
+            seen.add(token);
+            list.push(item);
+          }
+        }
+        arraySeen.set(key, seen);
+        merged[key] = list;
+      }
+    }
+  }
+  return merged;
 }
 
 /** 名字 → 角色 id：大小写与首尾空白不敏感，同时接受直接写 id */
@@ -276,8 +322,9 @@ export function parseWorldStatePatch(
   cast: readonly WorldCastRef[] = []
 ): WorldStatePatch {
   if (typeof rawText !== 'string') return {};
-  const obj = extractJsonObject(rawText);
-  if (!obj) return {};
+  const objects = extractJsonObjects(rawText);
+  if (objects.length === 0) return {};
+  const obj = mergeWorldStateObjects(objects);
 
   const patch: WorldStatePatch = {};
 
@@ -325,12 +372,26 @@ export function parseWorldStatePatch(
     const flags: Record<string, string | number | boolean> = {};
     for (const [rawKey, rawValue] of Object.entries(obj.flags)) {
       const key = compactText(rawKey, EVOLVE_FIELD_CHARS);
-      if (!key || UNSAFE_KEYS.has(key)) continue;
+      if (!key || UNSAFE_KEYS.has(key) || TRIVIAL_DIALOGUE_FLAG_RE.test(key)) continue;
       const value = cleanFlagValue(rawValue);
-      if (value !== undefined) flags[key] = value;
+      if (value !== undefined) {
+        flags[key] = typeof value === 'string' ? compactText(value, EVOLVE_FLAG_VALUE_CHARS) : value;
+      }
       if (Object.keys(flags).length >= EVOLVE_MAX_FLAGS) break;
     }
     if (Object.keys(flags).length > 0) patch.flags = flags;
+  }
+
+  if (Array.isArray(obj.flagsRemove)) {
+    const removed: string[] = [];
+    for (const item of obj.flagsRemove) {
+      if (typeof item !== 'string') continue;
+      const key = clipText(item, EVOLVE_FIELD_CHARS);
+      if (!key || UNSAFE_KEYS.has(key) || removed.includes(key)) continue;
+      removed.push(key);
+      if (removed.length >= EVOLVE_MAX_FLAGS_REMOVE) break;
+    }
+    if (removed.length > 0) patch.flagsRemove = removed;
   }
 
   // 立场表：角色名 → id，空字符串 = 显式删除（由 applyWorldStatePatch 处理）
@@ -397,6 +458,7 @@ export function hasWorldStatePatch(patch: WorldStatePatch | null | undefined): b
     (patch.pendingTasksDone?.length ?? 0) > 0 ||
     Object.keys(patch.inventory ?? {}).length > 0 ||
     Object.keys(patch.flags ?? {}).length > 0 ||
+    (patch.flagsRemove?.length ?? 0) > 0 ||
     Object.keys(patch.stances ?? {}).length > 0
   );
 }

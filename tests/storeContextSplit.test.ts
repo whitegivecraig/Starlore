@@ -539,6 +539,8 @@ test('assembleAppStoreValue 字段集合与拆分前的 useAppStore() 完全一�
     'updateSessionVariables',
     'updateWorldState',
     'setMessageVisibility',
+    'updateSessionFacts',
+    'promoteFactToWorldbook',
     // entity
     'addSummary',
     'updateSummary',

@@ -3,6 +3,9 @@ import type { BuiltPromptResult } from './promptBuilder.ts';
 import { resolveModelPricing } from './pricingCatalog.ts';
 import type { PricingCurrency, TokenPrice } from './pricingCatalog.ts';
 import { resolvePricingPhase } from './pricingClock.ts';
+import { isLocalInferenceUrl } from './localInference.ts';
+
+export { isLocalInferenceUrl };
 
 /** 命中峰谷价目后的分时估算，未收录错峰价的模型不会有这一段 */
 export interface ContextPeakOffPeak {
@@ -47,17 +50,6 @@ export interface ContextDiagnostic {
   detail: string;
   actionLabel?: string;
   settingsTab?: 'api' | 'worldbooks' | 'memory';
-}
-
-export function isLocalInferenceUrl(baseUrl?: string): boolean {
-  const raw = (baseUrl || '').trim().toLowerCase();
-  if (!raw) return false;
-  return (
-    raw.includes('127.0.0.1') ||
-    raw.includes('localhost') ||
-    raw.includes('0.0.0.0') ||
-    /^https?:\/\/(192\.168\.|10\.|172\.(1[6-9]|2\d|3[01])\.)/.test(raw)
-  );
 }
 
 interface PriceTier {
@@ -178,6 +170,17 @@ export function diagnoseContextCost(params: {
       severity: 'good',
       title: '本地推理直连中（¥0 接口费）',
       detail: '当前仅消耗本地算力；如果开启大世界书导致首字变慢，仍建议压缩冗余设定以提速。',
+    });
+  }
+  // 本地小上下文模型（如 8K）在大提示词下 prefill 极慢甚至卡死：提前预警
+  if (isLocalInferenceUrl(apiConfig.baseUrl) && totalTokens > 6500) {
+    diagnostics.push({
+      id: 'local-prefill-8k',
+      severity: 'warn',
+      title: '本地 8K 上下文可能触发 prefill 卡死',
+      detail: '当前单轮约 ' + totalTokens + ' token，本地 8K 上下文可能触发 prefill 卡死，建议在设置中适当收紧上下文窗口或使用 12K+ 上下文。',
+      actionLabel: '去收紧上下文窗口',
+      settingsTab: 'api',
     });
   }
 

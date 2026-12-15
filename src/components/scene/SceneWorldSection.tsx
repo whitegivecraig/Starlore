@@ -56,6 +56,7 @@ interface SceneWorldSectionProps {
   onMoveFlag: (fromId: string, toId: string) => void;
   onAddFlag: (key: string, rawValue: string) => void;
   onRemoveFlag: (key: string) => void;
+  onClearFlags?: () => void;
   onMoveHolder: (fromId: string, toId: string) => void;
   onMoveInventoryItem: (fromId: string, toId: string) => void;
   onAddItem: (holder: string, item: string) => void;
@@ -79,6 +80,7 @@ export const SceneWorldSection: React.FC<SceneWorldSectionProps> = React.memo(({
   onMoveFlag,
   onAddFlag,
   onRemoveFlag,
+  onClearFlags,
   onMoveHolder,
   onMoveInventoryItem,
   onAddItem,
@@ -135,6 +137,7 @@ export const SceneWorldSection: React.FC<SceneWorldSectionProps> = React.memo(({
       onMoveFlag={onMoveFlag}
       onAddFlag={onAddFlag}
       onRemoveFlag={onRemoveFlag}
+      onClearFlags={onClearFlags}
     />
 
     <SceneInventorySection

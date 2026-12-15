@@ -39,6 +39,7 @@ import { summarizeSyncDelta } from '../utils/syncDelta.ts';
 import { copyText } from '../utils/clipboard.ts';
 import { downloadTextFile } from '../utils/fileDownload.ts';
 import { buildSyncShareUrl } from '../utils/syncUrl.ts';
+import { SelfHostRelayGuide } from './sync/SelfHostRelayGuide.tsx';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui/index.ts';
 
 export type SyncModalMode = 'export' | 'import';
@@ -47,6 +48,7 @@ interface SyncModalProps {
   open: boolean;
   initialMode?: SyncModalMode;
   initialCode?: string;
+  initialSyncRelay?: string;
   initialPairInvite?: { code: string; relayUrl?: string } | null;
   onConsumeInitialPair?: () => void;
   onClose: () => void;
@@ -62,6 +64,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   open,
   initialMode = 'export',
   initialCode = '',
+  initialSyncRelay = '',
   initialPairInvite = null,
   onConsumeInitialPair,
   onClose,
@@ -77,7 +80,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
   const [mode, setMode] = useState<SyncModalMode>(initialMode);
   const [relayUrl, setRelayUrl] = useState(
-    () => initialPairInvite?.relayUrl || apiConfig.syncRelayUrl || ''
+    () => initialPairInvite?.relayUrl || initialSyncRelay || apiConfig.syncRelayUrl || ''
   );
   const [includeImages, setIncludeImages] = useState(true);
   const [forceFull, setForceFull] = useState(false);
@@ -310,7 +313,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       const portPart = window.location.port ? `:${window.location.port}` : '';
       origin = `${window.location.protocol}//${lanInfo.lanHosts[0]}${portPart}`;
     }
-    return buildSyncShareUrl(origin, window.location.pathname, exportedCode);
+    return buildSyncShareUrl(origin, window.location.pathname, exportedCode, relayUrl);
   })();
 
   return (
@@ -413,6 +416,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             </span>
           )}
         </Field>
+
+        <SelfHostRelayGuide />
 
         {errorMsg && <Alert tone="danger">{errorMsg}</Alert>}
         {doneMsg && <Alert tone="success">{doneMsg}</Alert>}

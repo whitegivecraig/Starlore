@@ -25,9 +25,12 @@ import {
   SUMMARY_CHAR_LIMIT,
   SUMMARY_MAX_TOKENS,
 } from './budget.ts';
-import { buildArcHistoryDigest } from './dedupe.ts';
+import { buildEpisodeSystemPrompt, buildEpisodeUserPrompt } from './refine.ts';
+export { localMemoryText } from './refine.ts';
 
 const DIALOGUE_CHAR_BUDGET = 9000;
+/** 脏字符串数组 → 去重、去空白、限量的触发词列表（非数组一律回落空数组） */
+function cleanTokenList(value: unknown, limit = Number.MAX_SAFE_INTEGER): string[] { return Array.isArray(value) ? [...new Set(value.filter((v): v is string => typeof v === 'string' && !!v.trim()).map((v) => v.trim()))].slice(0, limit) : []; }
 
 /** 去掉末尾没写完的半句话（模型被 length 截断时最后一行往往只有半截） */
 function trimTrailingFragment(text: string): string {
@@ -77,7 +80,7 @@ function mergeSummaryParts(base: string[], extra: string[]): string[] {
 }
 
 /** 宽松解析：截断时丢掉残缺末段，但不因段数不足直接报错（留给补写） */
-function parseSummaryParts(raw: string, truncated = false): string[] {
+export function parseSummaryParts(raw: string, truncated = false): string[] {
   let parts = sectionsFromJson(raw, 0) ?? parseTextSections(raw, 0);
   if (truncated) parts = dropIncompleteTail(parts);
   return parts;
@@ -124,6 +127,9 @@ export function normalizeSummary(raw: Partial<SessionSummary> | null | undefined
     createdAt: typeof raw.createdAt === 'number' ? raw.createdAt : Date.now(),
     source: raw.source === 'manual' ? 'manual' : 'auto',
     shareable: raw.shareable !== false,
+    ...(raw.kind === 'episode' || raw.kind === 'legacy' ? { kind: raw.kind } : {}),
+    ...(cleanTokenList(raw.visibleToCharacterIds).length > 0 ? { visibleToCharacterIds: cleanTokenList(raw.visibleToCharacterIds) } : {}),
+    ...(cleanTokenList(raw.keywords, 12).length > 0 ? { keywords: cleanTokenList(raw.keywords, 12) } : {}),
   };
 }
 
@@ -421,6 +427,8 @@ export interface SummarizeParams {
   messages: ChatMessage[];
   /** messages[0] 在存档 messages 里的绝对下标（默认 0），用于回传本次覆盖到的区间 */
   fromIndex?: number;
+  /** episode = 独立分段摘要（不覆写旧卡片，推荐）；merge = 旧版滚动合并 */
+  mode?: 'episode' | 'merge';
   signal?: AbortSignal;
   /** 测试注入用：替换底层非流式请求 */
   requester?: typeof requestChatCompletion;
@@ -430,6 +438,10 @@ export interface SessionSummaryDraft {
   content: string;
   /** 输出是否在扩容重试后仍被 max_tokens 截断（已丢弃残缺末段） */
   truncated: boolean;
+  /** 是否因超出摘要字数上限而被按段裁剪（可用于提示用户一键 AI 提炼） */
+  clipped?: boolean;
+  /** 建议写入的卡片类型：episode 为独立分段卡片，绝不被后续摘要吞并 */
+  kind?: 'episode';
   /** 本次实际覆盖的消息区间（左闭右开），调用方应原样写进摘要的 fromIndex / toIndex */
   fromIndex: number;
   toIndex: number;
@@ -445,6 +457,7 @@ export async function summarizeSession({
   previousSummary,
   messages,
   fromIndex = 0,
+  mode = 'merge',
   signal,
   requester,
 }: SummarizeParams): Promise<SessionSummaryDraft> {
@@ -454,22 +467,25 @@ export async function summarizeSession({
     throw new Error('这段剧情没有可总结的对话内容');
   }
   const charLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
-  const systemPrompt = buildSummarySystemPrompt(charLimit);
+  const systemPrompt = mode === 'episode' ? buildEpisodeSystemPrompt(charLimit) : buildSummarySystemPrompt(charLimit);
   const base = Math.max(0, fromIndex);
-  const userContent = [
-    `存档名称：${session.title}`,
-    named ? `已知人物：${named}` : '',
-    '',
-    previousSummary
-      ? `【旧摘要（请合并，不要重复输出一遍旧剧情）】\n${previousSummary.content}`
-      : '（这是本存档第一次总结，没有旧摘要。）',
-    '',
-    `【上次总结之后的新剧情】\n${dialogue}`,
-  ]
-    .filter(Boolean)
-    .join('\n');
+  const userContent =
+    mode === 'episode'
+      ? buildEpisodeUserPrompt({ sessionTitle: session.title, named, previousSummary, dialogue })
+      : [
+          `存档名称：${session.title}`,
+          named ? `已知人物：${named}` : '',
+          '',
+          previousSummary
+            ? `【旧摘要（请合并，不要重复输出一遍旧剧情）】\n${previousSummary.content}`
+            : '（这是本存档第一次总结，没有旧摘要。）',
+          '',
+          `【上次总结之后的新剧情】\n${dialogue}`,
+        ]
+          .filter(Boolean)
+          .join('\n');
 
-  let budget = summaryTokenBudget(previousSummary?.content, charLimit);
+  let budget = mode === 'episode' ? Math.min(1800, summaryTokenBudget(null, charLimit)) : summaryTokenBudget(previousSummary?.content, charLimit);
   let raw = '';
   let truncated = false;
   // 被 length 截断时最多再试一次：先扩预算，再叠加「必须压短」的要求
@@ -537,9 +553,9 @@ export async function summarizeSession({
     );
   }
 
-  // 补写后仍缺的段：沿用旧摘要里的同名段，宁可略旧也不让记忆缺段（缺段会让悬念/世界状态凭空消失）
+  // 仅旧版滚动合并模式才把旧摘要段回填进缺失段；独立分段模式不抄旧内容，避免污染本段卡片
   const stillMissing = missingSections(parts);
-  if (stillMissing.length > 0 && previousSummary?.content) {
+  if (mode !== 'episode' && stillMissing.length > 0 && previousSummary?.content) {
     const oldParts = parseTextSections(previousSummary.content, 0).filter((p) =>
       stillMissing.includes(partTitle(p) as SummarySection)
     );
@@ -547,27 +563,16 @@ export async function summarizeSession({
     missing = missingSections(parts);
   }
 
+  const rawJoinedLen = parts.join('\n\n').length;
+  const content = fitSummarySections(parts, charLimit);
   return {
-    content: fitSummarySections(parts, charLimit),
+    content,
     // 只有补写后仍缺段才算「不完整」；缺段已补齐时对调用方就是完整摘要
     truncated: missing.length > 0,
+    clipped: rawJoinedLen > charLimit,
+    ...(mode === 'episode' ? { kind: 'episode' as const } : {}),
     fromIndex: base,
     toIndex: base + consumed,
     covered: consumed,
   };
-}
-
-/** 本存档摘要 → 提示词段落（若传入全量摘要，会自动附带往期幕纲要） */
-export function localMemoryText(
-  summary: SessionSummary | null,
-  allSummaries?: SessionSummary[]
-): string {
-  if (!summary?.content) return '';
-  const base =
-    `【本存档长期记忆（已总结前 ${summary.toIndex} 条消息）｜这是已经发生的事实，` +
-    `不要推翻、也不要重新演一遍】\n${summary.content}`;
-  if (!allSummaries || allSummaries.length < 2) return base;
-  const arcDigest = buildArcHistoryDigest(allSummaries, summary.sessionId);
-  if (!arcDigest) return base;
-  return `${base}\n\n【往期幕纲要（更早阶段的关键节点，防止长剧情失忆）】\n${arcDigest}`;
 }

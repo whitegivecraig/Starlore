@@ -15,4 +15,24 @@ export * from './sessionMemory/shared.ts';
 export * from './sessionMemory/budget.ts';
 export * from './sessionMemory/dedupe.ts';
 export * from './sessionMemory/summarize.ts';
+export * from './sessionMemory/refine.ts';
 export * from './sessionMemory/worldMemory.ts';
+
+import type { ApiConfig, SessionSummary } from '../types/index.ts';
+import type { requestChatCompletion } from './llmClient.ts';
+import { refineSummaryContent, type RefineSummaryResult } from './sessionMemory/refine.ts';
+import { parseSummaryParts } from './sessionMemory/summarize.ts';
+
+/** 对单条已有摘要执行 AI 语义提炼压缩（自动复用五段式解析与字数上限收敛） */
+export function refineSummary(params: {
+  apiConfig: ApiConfig;
+  summary: SessionSummary;
+  targetCharLimit?: number;
+  signal?: AbortSignal;
+  requester?: typeof requestChatCompletion;
+}): Promise<RefineSummaryResult> {
+  return refineSummaryContent({
+    ...params,
+    parseSections: (raw) => parseSummaryParts(raw, false),
+  });
+}

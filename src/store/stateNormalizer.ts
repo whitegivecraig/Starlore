@@ -22,6 +22,7 @@ import {
 } from '../utils/llmClient.ts';
 import { replacePlaceholders } from '../utils/promptBuilder.ts';
 import { normalizeSummary, resolveSummaryCharLimit } from '../utils/sessionMemory.ts';
+import { normalizeSessionFacts } from '../utils/memory/factStore.ts';
 import { normalizeWorldLedger } from '../utils/worldState.ts';
 import { normalizeActionPrefs } from '../utils/messageActionBar.ts';
 import type { PersistedState } from './useAppStore.ts';
@@ -141,17 +142,31 @@ function mergeNewPresets<T extends { id: string }>(
  */
 function normalizeSessionRecord(session: ChatSession): ChatSession {
   if (!session || typeof session !== 'object') return session;
-  const { timelineOrder: rawTimelineOrder, timelineEra: rawTimelineEra, ...rest } = session;
+  const {
+    timelineOrder: rawTimelineOrder, timelineEra: rawTimelineEra,
+    memoryFacts: rawMemoryFacts, memoryWatermark: rawMemoryWatermark,
+    ...rest
+  } = session;
   const timelineOrder =
     typeof rawTimelineOrder === 'number' && Number.isFinite(rawTimelineOrder)
       ? rawTimelineOrder
       : undefined;
   const eraRaw = typeof rawTimelineEra === 'string' ? rawTimelineEra.trim() : '';
   const timelineEra = eraRaw ? clipTimelineEra(eraRaw) : undefined;
+  const facts = normalizeSessionFacts(rawMemoryFacts);
+  const watermark =
+    typeof rawMemoryWatermark === 'number' &&
+    Number.isInteger(rawMemoryWatermark) &&
+    rawMemoryWatermark >= 0 &&
+    rawMemoryWatermark <= (Array.isArray(rest.messages) ? rest.messages.length : 0)
+      ? rawMemoryWatermark
+      : undefined;
   return {
     ...rest,
     ...(timelineOrder !== undefined ? { timelineOrder } : {}),
     ...(timelineEra ? { timelineEra } : {}),
+    ...(facts.length > 0 ? { memoryFacts: facts } : {}),
+    ...(watermark !== undefined ? { memoryWatermark: watermark } : {}),
     worldState: normalizeWorldLedger(rest.worldState),
   };
 }
@@ -174,6 +189,7 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
   });
   // 摘要字数上限收敛到合法区间：脏数据或旧版本缺省都回落到默认值
   apiConfig.summaryCharLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
+  if (typeof apiConfig.autoFactGuard !== 'boolean') apiConfig.autoFactGuard = undefined;
   // 流式等待上限：顶层与每个接口档位各自收敛（0 = 不限，负数/NaN 回默认）
   apiConfig.firstTokenTimeoutSec = normalizeStreamTimeoutSec(
     apiConfig.firstTokenTimeoutSec,

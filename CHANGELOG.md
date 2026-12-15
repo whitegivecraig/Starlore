@@ -6,6 +6,34 @@
 
 ---
 
+## [0.6.0] - 2026-12-15
+
+### 记忆引擎 2.0（封存 / 账本 / 召回）
+
+- **幕志封存与事实账本**：每 16 条消息由 `sealEpisode` 封存一幕不可变幕志，同步产出结构化 `SessionFact`（主锚点 / 别名 / 状态 / 来源）。
+- **代码级防漏门禁修复**：锚点只在幕志散文里被顺带提及、没进结构化 `factsAdd` 时，旧逻辑视为「已覆盖」，导致该锚点永远入不了账本、幕志滚出常驻区后从提示词彻底消失（v0.6.0 探针真机实测复现）。现在只按 `factsAdd` 判定，缺卡强制补 guard 事实。
+- **代码级状态推翻守卫**：模型漏发 `factsResolve` 时，「锚点 + 终结词同句共现」（失火 / 歇业 / 坍塌 / 取消……）自动结清事实，避免「客栈失火」永远停在 active。
+- **嵌套引号扫描修复**：轨 A 扫描器旧正则会被外层弯引号吞掉内层直角引号（`“…「霜盐」…”`），导致锚点完全漏检；现按引号族分别匹配、重叠取更短内层。
+- **常驻注入进入平台期**：`buildEverMemorySection` 只保留最近 2 幕 + 事实索引 / 命中详情，各段预算合计硬封顶；「锚点速览」在剩余预算内全量列出已入账主锚点词（active + resolved），保证锚点即使滚出上下文窗口、或已被结清，也确定性可见。
+- **深层召回链路**：事实别名扩展查询串 + 往期幕志挑选 + BM25 命中窗口外消息；线上预取与提示词拼装共用同一链路。
+
+### 长剧情探针与实测（LM Studio 真机；最终跑批 Qwen3-1.7B，对照 qwen4b）
+
+- `scripts/dogfood-memory-probe.ts` 重写为双模式并调用应用真实新链路（`sealEpisode` + `buildEverMemorySection` + `retrieveRelevantHistory` + `buildPromptMessages`）：`--mode 60` 复跑原 4 暗号，`--mode 200` 覆盖 12 类事实 / 状态推翻 / 同义转述 / 平台期曲线。
+- **mode 60（Qwen3-1.7B 全量 GPU）**：4 暗号提示词存活率 **4/4 = 100%**（0 真空、0 丢失），采样 10,498 → 10,199 → 10,652 字。
+- **mode 200（Qwen3-1.7B）**：账本留存 **12/12 = 100%**；「铁锚客栈」第 80 轮推翻后 **resolved**；平台期峰值 **9,938 字 ≤ 10,500**；同义转述 **4/4** 全部经锚点速览命中。qwen4b 对照（修复前跑批）峰值 12,991 超线的口径讨论见 [`docs/qa/dogfood-v060-memory.md`](docs/qa/dogfood-v060-memory.md)。
+- **mode 10k（Qwen3-0.6B，万轮压测）**：探针新增 `--mode 10k` 与每 500 轮检查点落盘；真机连续 10,000 轮、封存 1,250 幕、耗时 4 h 41 min；24 个埋点（原 12 条 + 每 800 轮一个追加暗号）账本留存 **24/24 = 100%**，推翻 **resolved**，平台峰值 **10,322 字 ≤ 10,500**（21 个采样点全在界内），同义转述 **4/4**；小模型自产 5 条额外事实不计入埋点口径，明细见 [`docs/qa/dogfood-v060-memory.md`](docs/qa/dogfood-v060-memory.md) 第七节。
+- 跑批共暴露四个真实缺陷（霜盐真空 ×2、铁锚客栈推翻未生效、嵌套引号漏检、过度结清致锚点消失），均已修复并补回归测试。
+
+### 工程收口与并入的原 v0.5.9 打磨项
+
+- **首屏减重与字节预算门禁**：联机协议分层抽离 `roomCode.ts` / `roomShared.ts`；`SandboxFrame`（`MessageContent.tsx`）、场景音频（`sceneAudioPrefs.ts` / `sceneAudioRuntime.ts`）与本地地址判定（`localInference.ts`）按需加载/抽薄；新增 `scripts/bundleBudget.ts`（`npm run check:budget`），入口 JS gzip 从 122.0 KB 降至 **114.0 KB**（预算上限 116.0 KB）。
+- **痛点修复与后台收敛**：修复 `extractRoomInviteFromUrl` 解析裸 `RM-` 邀请码返回 `null` 的缺陷；新增 `visibilityInterval.ts`，自动总结、自动精修卡、余额与峰谷价轮询在页面隐藏时暂停、回前台补跑；`App.tsx` 与 `ChatOverlays.tsx` 迁至细粒度 Store 切片；新增 200 轮延迟压测脚本与报告 [`docs/qa/dogfood-200-2026-12-15.md`](docs/qa/dogfood-200-2026-12-15.md)。
+- **自建中转增强**：新增二合一 Cloudflare Worker（`workers/all-in-one-worker.js` + `wrangler.jsonc`）、`render.yaml` 部署模板及 `.github/workflows/relay-image.yml` 镜像构建工作流。
+- **版本号与全量门禁**：版本号全位收口到 0.6.0（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `Cargo.lock` / `tauri.conf.json`，含 wix 版本）；oxlint 0 warning / 0 error；`tsc -b --noEmit` 0 error；单测 1,055 / 1,055；架构护栏通过；`buildPromptMessages` 中位 **41.0 ms**（红线 60 ms）；E2E 13/13、0 page error。Rust 侧 `clippy` / `test --lib` 本机无工具链，需 CI `rust-verify` 复跑。
+
+---
+
 ## [0.5.8] - 2026-12-15
 
 > **版本焦点：全链路中转站免 CORS、修复移动端/Safari 导出与软键盘遮挡、聊天热路径与大文件导入提速**
@@ -72,9 +100,10 @@
 - **BGM 播放内核重构**：场景 BGM 解析与环境声景分层管理，减少重复实现。
 - **时间线输入体验**：纪年序数 / 时期标签改为本地草稿，输入负数与带空格标签不被打断，失焦才落库；共同角色统计按 id 去重。
 - **持久化健壮性**：脏时间线字段（字符串、NaN、纯空白）在读取存档时彻底清除，合法值无损保留；旧存档继续兼容。
+- **离队归队链路加固**：小模型常把世界补丁写成多个相连 JSON 对象，旧解析器只取第一个会静默丢弃 `pendingTasksAdd / pendingTasksDone`（待办建不起来或永不核销）；现全量提取合并（先到优先、数组按内容去重并集、坏对象跳过），并补 5 条回归单测。世界演化提示词同步明确「角色已回到现场必须输出 `pendingTasksDone` 核销」。真机探针（gemma-4-12b-it）六项判定全绿：待办建立 → 提醒段注入 → activeCast 提前唤醒 → 自然归来 → 核销 → 提醒清除。
 
 ### 测试
-- 新增 9 个测试文件覆盖聚光灯、导演 2.0、待办生命周期、跨存档共享、外部包适配、新手教程、AI 管家推荐、活跃配角唤醒等；全量 **759 项测试通过**，oxlint / tsc / 生产构建全绿。
+- 新增覆盖聚光灯、导演 2.0、待办生命周期、跨存档共享、外部包适配、新手教程、AI 管家推荐、活跃配角唤醒、记忆引擎 2.0、万轮压测等测试；全量 **1060 项测试通过**（含边界专项 149 项），oxlint / tsc / 生产构建 / E2E 13 项 / CSP 冒烟全绿；Android arm64 APK 本地出包并通过 `apksigner` 验签（versionName 0.6.0，native-code arm64-v8a）。
 
 ---
 

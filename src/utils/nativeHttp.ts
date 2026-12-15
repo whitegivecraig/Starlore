@@ -263,19 +263,51 @@ function toResponse(payload: NativeHttpResponsePayload): Response {
   return new Response(raw, init)
 }
 
-/** 非流式：单次 invoke，封装为标准 Response。 */
+function abortErrorOf(signal: AbortSignal): Error {
+  if (signal.reason instanceof Error) return signal.reason
+  return new DOMException('Aborted', 'AbortError')
+}
+
+/** 把任意 Promise 与 AbortSignal 竞速：超时或手动中止立刻退出，绝不永久转圈。 */
+function raceWithSignal<T>(promise: Promise<T>, signal?: AbortSignal | null): Promise<T> {
+  if (!signal) return promise
+  if (signal.aborted) return Promise.reject(abortErrorOf(signal))
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(abortErrorOf(signal))
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(err)
+      }
+    )
+  })
+}
+
+/** 非流式：单次 invoke，封装为标准 Response，支持 AbortSignal 超时 / 中断。 */
 async function runNativeFetch(url: string, init: RequestInit): Promise<Response> {
-  const payload = (await resolveInvoke()('native_http_fetch', {
-    req: await buildRequest(url, init),
-  })) as NativeHttpResponsePayload
+  const signal = init.signal ?? null
+  if (signal?.aborted) throw abortErrorOf(signal)
+  const req = await raceWithSignal(buildRequest(url, init), signal)
+  const payload = (await raceWithSignal(
+    resolveInvoke()('native_http_fetch', { req }),
+    signal
+  )) as NativeHttpResponsePayload
   return toResponse(payload)
 }
 
 /**
- * 流式：先订阅 `native-http-chunk:<id>`，再启动后台任务；
- * 收到 headers 事件后才构造 Response，chunk 经 base64 解码进入 ReadableStream。
+ * 流式：先订阅 `native-http-chunk:<id>` 与 abort 信号，再启动后台任务；
+ * 即使在等待响应头阶段点击停止，也能立刻取消并退出。
  */
 async function startNativeStream(url: string, init: RequestInit): Promise<Response> {
+  const signal = init.signal ?? null
+  if (signal?.aborted) throw abortErrorOf(signal)
+
   const invoke = resolveInvoke()
   const requestId = createRequestId()
   const eventName = `native-http-chunk:${requestId}`
@@ -290,6 +322,16 @@ async function startNativeStream(url: string, init: RequestInit): Promise<Respon
   })
 
   let unlisten: () => void | Promise<void> = async () => {}
+  let cleaned = false
+  const detachSignal = () => {
+    if (signal && onAbortRef) signal.removeEventListener('abort', onAbortRef)
+  }
+  const cleanup = () => {
+    if (cleaned) return
+    cleaned = true
+    detachSignal()
+    void safeUnlisten(unlisten)
+  }
   const closeQuietly = () => {
     try {
       controller?.close()
@@ -301,6 +343,11 @@ async function startNativeStream(url: string, init: RequestInit): Promise<Respon
       controller?.error(err)
     } catch { /* 流已关闭 */ }
   }
+  const onAbortRef = () => {
+    void abortUpstream(requestId)
+    failStream(signal ? abortErrorOf(signal) : new DOMException('Aborted', 'AbortError'))
+    cleanup()
+  }
 
   const stream = new ReadableStream<Uint8Array>({
     start(c) {
@@ -309,7 +356,7 @@ async function startNativeStream(url: string, init: RequestInit): Promise<Respon
     cancel() {
       // 读取方主动取消：同步掐断上游任务并退订。
       void abortUpstream(requestId)
-      void safeUnlisten(unlisten)
+      cleanup()
     },
   })
 
@@ -328,35 +375,32 @@ async function startNativeStream(url: string, init: RequestInit): Promise<Respon
         break
       case 'end':
         closeQuietly()
-        void safeUnlisten(unlisten)
+        cleanup()
         break
       case 'error':
         failStream(new Error(event.message || 'native http stream failed'))
-        void safeUnlisten(unlisten)
+        cleanup()
         break
     }
   })
 
+  // 在启动命令和等待响应头之前就绑定 abort，确保连接阶段点「停止」也能秒停。
+  if (signal) {
+    if (signal.aborted) {
+      onAbortRef()
+      throw abortErrorOf(signal)
+    }
+    signal.addEventListener('abort', onAbortRef, { once: true })
+  }
+
   try {
     await invoke('native_http_stream_start', { req: await buildRequest(url, init, requestId) })
   } catch (err) {
-    await safeUnlisten(unlisten)
+    cleanup()
     throw err
   }
 
   await headersReady
-
-  const signal = init.signal ?? null
-  if (signal) {
-    const onAbort = () => {
-      void abortUpstream(requestId)
-      const reason = signal.reason instanceof Error ? signal.reason : undefined
-      failStream(reason ?? new DOMException('Aborted', 'AbortError'))
-      void safeUnlisten(unlisten)
-    }
-    if (signal.aborted) onAbort()
-    else signal.addEventListener('abort', onAbort, { once: true })
-  }
 
   if (!meta) throw new Error('native http stream: headers event missing')
   const responseMeta = meta as { status: number; statusText: string; headers: Record<string, string> }

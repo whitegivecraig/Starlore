@@ -1,10 +1,19 @@
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { splitContentSegments, tokenizeInline } from '../utils/messageParser.ts';
 import { splitHighlightParts } from '../utils/chatSearch.ts';
 import { InlineErrorBoundary } from './ErrorBoundary.tsx';
-import { SandboxFrame } from './SandboxFrame.tsx';
+import { lazyWithRetry } from './ui/lazyRetry.ts';
 import { cn } from './ui/cn.ts';
+
+/**
+ * 沙盒卡片渲染器按需加载：绝大多数消息没有 HTML 状态卡，没必要为每条回复
+ * 都背上一整套沙盒 CSP / 权限 / postMessage 桥接（约 23 KB）。
+ * 只有真正出现卡片时才下载；失败交给外层 ErrorBoundary 兜底。
+ */
+const SandboxFrame = lazyWithRetry(() =>
+  import('./SandboxFrame.tsx').then((mod) => ({ default: mod.SandboxFrame }))
+);
 
 interface MessageContentProps {
   content: string;
@@ -32,6 +41,22 @@ interface MessageContentProps {
  */
 const LONG_MESSAGE_THRESHOLD = 12_000;
 const LONG_MESSAGE_PREVIEW = 6_000;
+
+/**
+ * 沙盒卡片骨架：固定高度，避免模块下载完成时把下面已渲染的内容顶一下。
+ * 文案与流式未闭合时的占位保持一致，用户不会看到两套不同的「正在绘制」。
+ */
+function SandboxCardSkeleton() {
+  return (
+    <div
+      aria-busy="true"
+      className="flex h-28 items-center justify-center gap-2 rounded-xl border border-dashed border-line bg-inset/60 text-xs text-fg-muted"
+    >
+      <Loader2 className="h-3.5 w-3.5 animate-spin text-accent" />
+      <span>正在绘制交互状态卡片…</span>
+    </div>
+  );
+}
 
 export const MessageContent: React.FC<MessageContentProps> = React.memo(
   ({ content, tone = 'surface', streaming = false, highlightQuery = '', highlightActive = false }) => {
@@ -196,7 +221,9 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
                 key={`html-${segIdx}`}
                 fallbackText="状态卡片渲染异常，已安全隔离。"
               >
-                <SandboxFrame html={seg.value} />
+                <Suspense fallback={<SandboxCardSkeleton />}>
+                  <SandboxFrame html={seg.value} />
+                </Suspense>
               </InlineErrorBoundary>
             );
           }
