@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Character, ChatMessage, UserPersona } from '../../types/index.ts';
-import { useAppStore } from '../../store/useAppStore.ts';
+import { useAppConfig } from '../../store/useAppStore.ts';
 import { formatApiError } from '../../utils/llmClient.ts';
 import { requestTaskChatCompletion } from '../../utils/sidecarClient.ts';
 import {
@@ -28,7 +28,8 @@ export function useReplySuggestions({
   messages,
   demoMode,
 }: UseReplySuggestionsOptions) {
-  const { apiConfig } = useAppStore();
+  // 只订阅接口配置：流式吐字刷帧不会带着「接话选项」这层状态一起重渲
+  const { apiConfig } = useAppConfig();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [items, setItems] = useState<string[]>([]);

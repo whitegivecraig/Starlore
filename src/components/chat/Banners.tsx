@@ -19,7 +19,7 @@ import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
 import type { SidecarHintReason } from '../../utils/sidecarHint.ts';
 import type { SettingsTab } from './types.ts';
-import { useAppStore } from '../../store/useAppStore.ts';
+import { useAppConfig, useAppSessionMeta } from '../../store/useAppStore.ts';
 import {
   buildDiagnosticsText,
   buildFeedbackMarkdown,
@@ -209,7 +209,9 @@ export const LiveWorldbookStrip: React.FC<{
  * 或复制脱敏环境信息（不含 API Key、接口地址与聊天内容）。
  */
 const ErrorFeedbackActions: React.FC<{ errorTitle: string }> = ({ errorTitle }) => {
-  const { apiConfig, sessions, activeSessionId } = useAppStore();
+  // 只读接口配置与会话元信息（阶段模式 / 存档数）：流式正文刷帧不会让横幅重渲
+  const { apiConfig } = useAppConfig();
+  const { sessions, activeSessionId } = useAppSessionMeta();
   const [copied, setCopied] = useState<'idle' | 'ok' | 'fail'>('idle');
   const online = isOnline();
 

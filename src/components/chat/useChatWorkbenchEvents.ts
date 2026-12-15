@@ -34,7 +34,8 @@ import {
   readBackdropConfig,
   type BackdropConfig,
 } from '../../utils/backdropPrefs.ts';
-import { useAppStore } from '../../store/useAppStore.ts';
+import { useAppConfig } from '../../store/useAppStore.ts';
+import type { ApiConfig, ChatSession } from '../../types/index.ts';
 import { parseCheckRequests, rollDiceExpression } from '../../utils/trpgEngine.ts';
 import { useVoiceInput } from '../../hooks/useVoiceInput.ts';
 import { useAutoCardRefine } from '../../hooks/useAutoCardRefine.ts';
@@ -136,8 +137,8 @@ export interface ChatOverlayRuntimeOptions {
   gen: ReturnType<typeof useChatGeneration>;
   theater: ReturnType<typeof useTheaterAutoPlay>;
   imageTarget: ReturnType<typeof useChatImageJobs>['imageTarget'];
-  activeSession: ReturnType<typeof useAppStore>['activeSession'];
-  apiConfig: ReturnType<typeof useAppStore>['apiConfig'];
+  activeSession: ChatSession;
+  apiConfig: ApiConfig;
   input: string;
   setInput: (value: string) => void;
   paused: boolean;
@@ -172,7 +173,8 @@ export function useChatOverlayRuntime({
   lightbox,
   pinToBottom,
 }: ChatOverlayRuntimeOptions): ChatOverlayRuntime {
-  const { mediaConfig } = useAppStore();
+  // 只订阅低频配置（媒体 / 接口），正文刷帧不再带着这层运行期状态重渲
+  const { mediaConfig } = useAppConfig();
 
   const [diceTrayOpen, setDiceTrayOpen] = useState(false);
   const [sidecarHintDismissed, setSidecarHintDismissed] = useState<boolean>(() => {

@@ -26,7 +26,7 @@ import { cn, IconButton } from '../ui/index.ts';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
 import { resetRoomUnread, useRoomStatus } from '../../hooks/useRoomStatus.ts';
-import { useAppStore } from '../../store/useAppStore.ts';
+import { useAppSessionMeta } from '../../store/useAppStore.ts';
 import {
   FEATURE_VISIBILITY_CHANGE_EVENT,
   loadFeatureVisibilityPrefs,
@@ -149,8 +149,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   const [moreOpen, setMoreOpen] = useState(false);
   // 联机房间状态：常驻指示（在线人数 / 断线 / 未认领指令），收起面板也看得见
   const roomStatus = useRoomStatus();
+  // 顶栏只读会话元信息（标题 / 剧情开关等轻字段）：正文刷帧时该切片引用不变，不触发重渲
+  const { sessions: sessionMetas, activeSessionId } = useAppSessionMeta();
   // 渐进式披露偏好：只存 localStorage，不并入 PersistedState，跨组件经自定义事件同步
-  const appStore = useAppStore();
   const [visibilityPrefs, setVisibilityPrefs] = useState<FeatureVisibilityPrefs>(() =>
     loadFeatureVisibilityPrefs()
   );
@@ -168,20 +169,17 @@ export const TopBar: React.FC<TopBarProps> = ({
   /**
    * 从当前存档推导「用到过哪些高级能力」：用到了就自动在顶栏显现，新用户则保持精简。
    * 这里只读既有数据，不新增持久化字段，也不改动存档 schema。
+   *
+   * 只订阅元信息切片（不含 messages）：战争迷雾信号（fog）在顶栏没有任何入口，
+   * 原先为它扫描 messages 会让顶栏在流式吐字时每 48ms 重渲一次，这里不再订阅正文。
    */
-  const activeSession = appStore.activeSession;
+  const plot = sessionMetas.find((s) => s.id === activeSessionId)?.plot;
   const usageContext: FeatureUsageContext = {
-    trpgConfigured:
-      activeSession.plot?.enabled === true &&
-      !!activeSession.plot.trpgPreset &&
-      activeSession.plot.trpgPreset !== 'none',
+    trpgConfigured: plot?.enabled === true && !!plot.trpgPreset && plot.trpgPreset !== 'none',
     roomActive: roomStatus.active,
     theaterActive,
-    fogPrivateUsed: activeSession.messages.some(
-      (m) => Array.isArray(m.visibleToCharacterIds) && m.visibleToCharacterIds.length > 0
-    ),
     stageConfigured: !!character.stageModel && character.stageModel.type !== 'none',
-    plotEnabled: activeSession.plot?.enabled === true,
+    plotEnabled: plot?.enabled === true,
     mediaInUse: autoRead || !!bgmOn,
   };
   const visibility = resolveVisibleFeatures(visibilityPrefs, usageContext);

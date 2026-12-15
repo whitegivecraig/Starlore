@@ -767,6 +767,11 @@ export function parseWorldbookFromDocument(
 /**
  * 统一文件入口：PNG 当成酒馆角色卡解析（读 chara / ccv3 文本块），
  * 其余按 JSON / Markdown / 纯文本走 parseImportText。
+ *
+ * 大文件（≥64KB）经 `parseImportTextAsync` 移交 Web Worker 解析，主线程不再因
+ * 超大世界书 / 长剧情掉帧；小文件与 Node 环境自动回退同步实现，结果完全一致。
+ * 这里用动态 import 取 workerBridge：`workerBridge` 需要 importAssets 的类型与
+ * 同步实现兜底，静态互引会形成 importAssets ⇄ workerBridge ⇄ computeWorker 的循环依赖。
  */
 export async function parseImportFile(file: File): Promise<ParsedImport> {
   if (file.size > MAX_IMPORT_CHARS) {
@@ -782,7 +787,8 @@ export async function parseImportFile(file: File): Promise<ParsedImport> {
       warnings: parsed.warnings,
     };
   }
-  return parseImportText(await file.text(), file.name);
+  const { parseImportTextAsync } = await import('./workerBridge.ts');
+  return parseImportTextAsync(await file.text(), file.name);
 }
 
 /** 从整包备份里只挑某一类，供各面板的「导入」按钮使用 */
