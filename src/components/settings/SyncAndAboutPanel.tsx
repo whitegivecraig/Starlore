@@ -40,6 +40,7 @@ import {
   type FeedbackKind,
 } from '../../utils/feedback.ts';
 import { copyText } from '../../utils/clipboard.ts';
+import { downloadBlob, downloadTextFile } from '../../utils/fileDownload.ts';
 import { replayOnboarding } from '../../utils/onboarding.ts';
 import {
   exportStateAsBlob,
@@ -171,12 +172,7 @@ export const SyncAndAboutPanel: React.FC = () => {
 
   const handleExport = () => {
     const blob = exportStateAsBlob(buildCurrentState());
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `starlore-backup-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadBlob(blob, `starlore-backup-${new Date().toISOString().slice(0, 10)}.json`);
     const now = Date.now();
     markBackupDone(now);
     setLastBackupTs(now);
@@ -237,13 +233,7 @@ export const SyncAndAboutPanel: React.FC = () => {
       title: buildIssueTitle(kind),
       diagnostics: diagnosticsText(),
     });
-    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = suggestFeedbackFileName(kind);
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(markdown, suggestFeedbackFileName(kind), 'text/markdown;charset=utf-8');
     setFeedbackMsg(`已导出反馈文件，可在有网络时作为 Issue 正文粘贴或作为附件上传。`);
   };
 

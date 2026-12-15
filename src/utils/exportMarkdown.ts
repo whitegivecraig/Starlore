@@ -1,4 +1,5 @@
 import type { Character, ChatSession, UserPersona } from '../types/index.ts';
+import { downloadTextFile as writeTextFile, sanitizeDownloadFilename } from './fileDownload.ts';
 
 /** 把一条存档导出成可读的 Markdown：方便备份、分享和二次加工 */
 export function sessionToMarkdown(params: {
@@ -57,19 +58,14 @@ export function sessionToMarkdown(params: {
 
 /** 去掉文件名里不能用的字符，并限制长度 */
 export function safeFileName(name: string): string {
-  return (name || 'chat').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60);
+  return sanitizeDownloadFilename(name, 'chat').slice(0, 60);
 }
 
+/** 兼容旧调用方（filename, content, mime）的参数顺序，实际导出统一走 fileDownload */
 export function downloadTextFile(
   filename: string,
   content: string,
   mime = 'text/markdown;charset=utf-8'
 ): void {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.click();
-  URL.revokeObjectURL(url);
+  writeTextFile(content, filename, mime);
 }

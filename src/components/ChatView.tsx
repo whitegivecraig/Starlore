@@ -585,7 +585,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   );
 
   return (
-    <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface">
+    <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface" style={{ height: 'var(--app-vv-h, 100dvh)' }}>
       {visibleBackdropUrl && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
           <img

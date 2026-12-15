@@ -17,6 +17,7 @@ import {
   type StarlorePackSummary,
 } from '../../utils/starlorePack.ts';
 import { normalizePlotPlan } from '../../utils/plotPlan.ts';
+import { downloadTextFile } from '../../utils/fileDownload.ts';
 import { applyUiSkin, readStoredUiSkin, type UiSkinId } from '../../utils/uiSkins.ts';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from '../ui/index.ts';
 
@@ -58,16 +59,7 @@ const ToggleRow: React.FC<ToggleRowProps> = ({ label, hint, checked, onChange })
 );
 
 function downloadText(filename: string, text: string): void {
-  const blob = new Blob([text], { type: 'application/json;charset=utf-8' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.rel = 'noopener';
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  downloadTextFile(text, filename, 'application/json;charset=utf-8');
 }
 
 export const ModulePackModal: React.FC<ModulePackModalProps> = ({
@@ -151,7 +143,7 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
           ? { promptBlocks: apiConfig.promptPreset, promptPresetName: '当前提示词预设' }
           : {}),
       });
-      downloadText(`${pack.name.replace(/[\\/:*?"<>|]/g, '_')}.starlorepack`, JSON.stringify(pack, null, 2));
+      downloadText(`${pack.name}.starlorepack`, JSON.stringify(pack, null, 2));
       setMediaStats({ refs: mediaRefsCount, unique: uniqueMediaCount });
       setDoneMsg(
         `已导出「${pack.name}」：${picked.length} 个角色、${pack.worldbooks.length} 本世界书${

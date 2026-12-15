@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import { uid } from '../../utils/id.ts';
+import { downloadTextFile } from '../../utils/fileDownload.ts';
 import {
   BUILTIN_PRESET_TEMPLATES,
   DEFAULT_PROMPT_BLOCKS,
@@ -87,14 +88,11 @@ export const PromptPresetPanel: React.FC = () => {
   };
 
   const handleExport = () => {
-    const json = exportPromptPresetJson(blocks);
-    const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'starlore-prompt-preset.json';
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      exportPromptPresetJson(blocks),
+      'starlore-prompt-preset.json',
+      'application/json;charset=utf-8'
+    );
     setNotice('已导出当前提示词预设');
   };
 

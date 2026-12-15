@@ -15,6 +15,7 @@ import {
 import { useAppStore } from '../../store/useAppStore.ts';
 import type { ExtensionPermission, StarloreExtension } from '../../types/index.ts';
 import { generateExtensionFromContext } from '../../utils/extensionGenerator.ts';
+import { downloadTextFile } from '../../utils/fileDownload.ts';
 import {
   ALL_EXTENSION_PERMISSIONS,
   BUILTIN_SAMPLE_EXTENSIONS,
@@ -161,13 +162,7 @@ export const ExtensionsPanel: React.FC = () => {
   };
 
   const handleExport = (ext: StarloreExtension) => {
-    const blob = new Blob([exportExtensionJson(ext)], { type: 'application/json;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${ext.id || 'extension'}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    downloadTextFile(exportExtensionJson(ext), `${ext.id || 'extension'}.json`, 'application/json;charset=utf-8');
   };
 
   return (

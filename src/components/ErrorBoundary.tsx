@@ -1,4 +1,5 @@
 import React from 'react';
+import { downloadTextFile } from '../utils/fileDownload.ts';
 import { isChunkLoadError } from './ui/lazyRetry.ts';
 
 interface ErrorBoundaryState {
@@ -34,13 +35,7 @@ export class AppErrorBoundary extends React.Component<
     try {
       const raw = localStorage.getItem('starlore_rp_state_v1');
       if (!raw) return;
-      const blob = new Blob([raw], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `starlore-rescue-${Date.now()}.json`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadTextFile(raw, `starlore-rescue-${Date.now()}.json`, 'application/json;charset=utf-8');
     } catch {
       /* ignore */
     }

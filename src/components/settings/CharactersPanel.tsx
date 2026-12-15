@@ -8,6 +8,7 @@ import { isRealDialogue, markManualEdit, pendingRefineStats } from '../../utils/
 import { parseImportFile } from '../../utils/importAssets.ts';
 import { exportTavernCardJson, exportTavernCardPng } from '../../utils/cardExport.ts';
 import { buildStarlorePack } from '../../utils/starlorePack.ts';
+import { downloadBlob, sanitizeDownloadFilename } from '../../utils/fileDownload.ts';
 import { buildImagePrompt } from '../../utils/mediaClient.ts';
 import { directPortrait, inferVoiceProfile, type SceneDirection } from '../../utils/mediaDirector.ts';
 import { Alert, Button } from '../ui/index.ts';
@@ -213,7 +214,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     setError(null);
     setNotice(null);
     const wb = char.worldbookId ? worldbooks.find((w) => w.id === char.worldbookId) : undefined;
-    const safeName = (char.name || 'character').replace(/[\\/:*?"<>|]/g, '_');
+    const safeName = sanitizeDownloadFilename(char.name, 'character');
     try {
       let blob: Blob;
       if (format === 'starlorepack') {
@@ -224,12 +225,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           textRules,
         });
         blob = new Blob([JSON.stringify(pack, null, 2)], { type: 'application/json;charset=utf-8' });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${safeName}.starlorepack`;
-        a.click();
-        URL.revokeObjectURL(url);
+        downloadBlob(blob, `${safeName}.starlorepack`);
         setNotice(
           `已导出「${char.name}.starlorepack」模组包（含 ${wb ? '1 本世界书、' : ''}${uniqueMediaCount} 个去重媒体资源，引用 ${mediaRefsCount} 次）`
         );
@@ -239,12 +235,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
         format === 'png'
           ? await exportTavernCardPng(char, wb)
           : new Blob([exportTavernCardJson(char, wb)], { type: 'application/json;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${safeName}.${format}`;
-      a.click();
-      URL.revokeObjectURL(url);
+      downloadBlob(blob, `${safeName}.${format}`);
       setNotice(`已导出「${char.name}」为标准酒馆 ${format.toUpperCase()} 卡`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '导出角色卡失败');

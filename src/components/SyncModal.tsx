@@ -37,6 +37,7 @@ import {
 } from '../utils/syncClient.ts';
 import { summarizeSyncDelta } from '../utils/syncDelta.ts';
 import { copyText } from '../utils/clipboard.ts';
+import { downloadTextFile } from '../utils/fileDownload.ts';
 import { buildSyncShareUrl } from '../utils/syncUrl.ts';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui/index.ts';
 
@@ -245,15 +246,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   const handleDownloadExportedCode = () => {
     if (!exportedCode) return;
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
-    const blob = new Blob([exportedCode], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `starlore-sync-${stamp}.txt`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+    downloadTextFile(
+      exportedCode,
+      `starlore-sync-${stamp}.txt`,
+      'text/plain;charset=utf-8'
+    );
     setDoneMsg('已将同步码保存为本地文本文件，跨端传文件后可直接「从文件读取」导入。');
   };
 

@@ -531,7 +531,7 @@ export function App() {
   return (
     <AppErrorBoundary>
       <AppStoreProvider>
-        <div className="flex h-dvh w-full flex-col overflow-x-clip bg-app">
+        <div className="flex h-dvh w-full flex-col overflow-x-clip bg-app" style={{ height: 'var(--app-vv-h, 100dvh)' }}>
           {updateBanner && (
             <div
               role="alert"
