@@ -1,7 +1,7 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "productName": "Starlore",
-  "version": "0.5.7",
+  "version": "0.5.8",
   "identifier": "com.starlore.textai",
   "build": {
     "frontendDist": "../dist",
@@ -46,7 +46,7 @@
     ],
     "windows": {
       "wix": {
-        "version": "0.5.7.0"
+        "version": "0.5.8.0"
       }
     },
     "android": {

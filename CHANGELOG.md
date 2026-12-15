@@ -6,6 +6,19 @@
 
 ---
 
+## [0.5.8] - 2026-12-15
+
+> **版本焦点：全链路中转站免 CORS、修复移动端/Safari 导出与软键盘遮挡、聊天热路径与大文件导入提速**
+
+### 修复与优化
+- **桌面端 / Android APK 全链路免 CORS**：升级 Rust 原生 HTTP 底座（`net_proxy.rs`）与 `nativeHttp.ts` 支持二进制响应（图片/音频 base64 还原）与 `FormData` multipart 上传；余额查询、向量记忆 Embeddings、生图/拉图、语音 TTS/STT 与更新检测全部接入 `nativeFetch` 并统一中转站 Base URL 规范化。
+- **修复 8 处导出下载提前回收隐患**：抽离统一 `fileDownload.ts`（DOM 挂载触发 + 延迟 10 秒回收 ObjectURL + 跨平台非法文件名清洗），替换角色卡、世界书、存档备份、Markdown 剧本、离线同步文件与崩溃急救快照全部 9 处导出路径，避免 Safari / 移动端 WebView 静默失败或产出 0 字节文件。
+- **移动端主聊天视口对齐软键盘**：主容器（`App.tsx`、`ChatView.tsx`）统一采用 `var(--app-vv-h, 100dvh)`，与弹窗视口逻辑一致，减少 iOS Safari / 移动端 WebView 弹软键盘遮挡输入框的问题。
+- **聊天热路径与大文件导入提速**：顶栏（`TopBar`）、横幅（`Banners`）及聊天辅助 Hooks 迁离全量 `useAppStore()`，流式吐字不再每 48ms 触发顶栏与横幅重渲染；`parseImportFile` 正式接通 `parseImportTextAsync`（≥64KB 大文档/世界书自动移交 Web Worker 解析）。
+- **发版门禁与边界测试补齐**：发版流水线新增按标签 `concurrency` 自动去重与 `check:arch` + `bench:perf` 门禁；前端单测增至 **987 项**（补齐更新器与酒馆角色卡 PNG/JSON 边界矩阵），Rust 单测增至 **25 项**，全端门禁与 13 步真浏览器 E2E 全绿。
+
+---
+
 ## [0.5.7] - 2026-12-14
 
 > **版本焦点：彻底解决第三方中转站拉取模型与直连失败问题（含桌面/安卓端原生免 CORS）**
