@@ -43,6 +43,10 @@ pub(crate) struct NativeHttpRequest {
   pub headers: Option<HashMap<String, String>>,
   #[serde(default)]
   pub body: Option<String>,
+  /// 请求体编码：`utf8`（缺省，按文本发送）或 `base64`（先解码为字节再发送）。
+  /// 二进制上传（生图参考图、音频）与 `multipart/form-data` 靠它无损传输。
+  #[serde(default)]
+  pub body_encoding: Option<String>,
   /// 非流式请求总超时（毫秒）；缺省 30s，封顶 MAX_TIMEOUT_MS。
   #[serde(default)]
   pub timeout_ms: Option<u64>,
@@ -57,7 +61,11 @@ pub(crate) struct NativeHttpResult {
   pub status: u16,
   pub status_text: String,
   pub headers: HashMap<String, String>,
+  /// 响应体：`utf8` 时是原文，`base64` 时是原始字节的 base64。
   pub body: String,
+  /// 响应体编码：`utf8` | `base64`。二进制（image/audio/video/octet-stream/pdf…）
+  /// 或字节非合法 UTF-8 时为 `base64`，前端据此还原 `Blob` / `ArrayBuffer`。
+  pub body_encoding: String,
 }
 
 /// 流式事件负载，经 Tauri Event `native-http-chunk:<request_id>` 推送给前端。
@@ -73,6 +81,105 @@ enum StreamEvent {
   Chunk { data: String },
   End,
   Error { message: String },
+}
+
+/* --------------------------- 纯函数：body 编解码 --------------------------- */
+
+/// 视为二进制的 Content-Type 白名单（精确匹配，不含 `type/*` 前缀规则）。
+pub(crate) const BINARY_CONTENT_TYPES: &[&str] = &[
+  "application/octet-stream",
+  "application/pdf",
+  "application/zip",
+  "application/gzip",
+  "application/x-gzip",
+  "application/x-7z-compressed",
+  "application/x-rar-compressed",
+  "application/x-tar",
+  "application/wasm",
+  "application/x-protobuf",
+  "application/vnd.ms-fontobject",
+  "application/font-woff",
+  "application/x-font-ttf",
+];
+
+/// 请求体 / 响应体的传输编码。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BodyEncoding {
+  /// 直接按 UTF-8 文本收发（JSON、SSE、HTML 等），保持 v0.5.7 之前的行为。
+  Utf8,
+  /// 以 base64 收发原始字节（图片、音频、PDF、multipart 等）。
+  Base64,
+}
+
+impl BodyEncoding {
+  /// 解析前端传入的编码标记：缺省/未知一律按 `utf8`，向后兼容旧调用方。
+  pub(crate) fn parse(raw: Option<&str>) -> Self {
+    match raw.map(|v| v.trim().to_ascii_lowercase()).as_deref() {
+      Some("base64") => Self::Base64,
+      _ => Self::Utf8,
+    }
+  }
+
+  pub(crate) fn as_str(self) -> &'static str {
+    match self {
+      Self::Utf8 => "utf8",
+      Self::Base64 => "base64",
+    }
+  }
+}
+
+/// 该 Content-Type 是否属于二进制类型（忽略 `; charset=...` 等参数，大小写不敏感）。
+pub(crate) fn is_binary_content_type(content_type: &str) -> bool {
+  let essence = content_type
+    .split(';')
+    .next()
+    .unwrap_or("")
+    .trim()
+    .to_ascii_lowercase();
+  if essence.is_empty() {
+    return false;
+  }
+  if essence.starts_with("image/")
+    || essence.starts_with("audio/")
+    || essence.starts_with("video/")
+    || essence.starts_with("font/")
+  {
+    return true;
+  }
+  BINARY_CONTENT_TYPES.contains(&essence.as_str())
+}
+
+/// 响应体编码策略：二进制类型或非合法 UTF-8 字节 → base64；否则原样文本。
+pub(crate) fn encode_response_body(bytes: &[u8], content_type: &str) -> (String, BodyEncoding) {
+  if !is_binary_content_type(content_type)
+    && let Ok(text) = std::str::from_utf8(bytes)
+  {
+    return (text.to_string(), BodyEncoding::Utf8);
+  }
+  (
+    base64::engine::general_purpose::STANDARD.encode(bytes),
+    BodyEncoding::Base64,
+  )
+}
+
+/// 请求体解码：`utf8` 按文本字节，`base64` 解码（容忍折行/空白），非法编码直接报错。
+pub(crate) fn decode_request_body(
+  body: Option<&str>,
+  encoding: BodyEncoding,
+) -> Result<Option<Vec<u8>>, String> {
+  let Some(raw) = body else {
+    return Ok(None);
+  };
+  match encoding {
+    BodyEncoding::Utf8 => Ok(Some(raw.as_bytes().to_vec())),
+    BodyEncoding::Base64 => {
+      let compact: String = raw.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+      base64::engine::general_purpose::STANDARD
+        .decode(compact.as_bytes())
+        .map(Some)
+        .map_err(|e| format!("invalid base64 request body: {e}"))
+    }
+  }
 }
 
 /* ------------------------------- 纯函数：安全边界 ------------------------------- */
@@ -246,21 +353,30 @@ pub(crate) async fn native_http_fetch(req: NativeHttpRequest) -> Result<NativeHt
     .unwrap_or_default();
   let timeout = Duration::from_millis(resolve_timeout_ms(req.timeout_ms));
   let client = build_client(timeout)?;
+  let body = decode_request_body(req.body.as_deref(), BodyEncoding::parse(req.body_encoding.as_deref()))?;
 
   let mut builder = client.request(method, &url).headers(headers);
-  if let Some(body) = req.body {
-    builder = builder.body(body);
+  if let Some(bytes) = body {
+    builder = builder.body(bytes);
   }
   let response = builder.send().await.map_err(|e| e.to_string())?;
   let status = response.status();
   let headers = header_map_to_hashmap(response.headers());
-  let body = response.text().await.map_err(|e| e.to_string())?;
+  let content_type = response
+    .headers()
+    .get(reqwest::header::CONTENT_TYPE)
+    .and_then(|v| v.to_str().ok())
+    .unwrap_or("")
+    .to_string();
+  let bytes = response.bytes().await.map_err(|e| e.to_string())?;
+  let (body, body_encoding) = encode_response_body(&bytes, &content_type);
 
   Ok(NativeHttpResult {
     status: status.as_u16(),
     status_text: status_text(status),
     headers,
     body,
+    body_encoding: body_encoding.as_str().to_string(),
   })
 }
 
@@ -313,6 +429,7 @@ pub(crate) async fn native_http_stream_start(
     Some(raw) => sanitize_request_id(raw)?,
     None => next_request_id(),
   };
+  let body = decode_request_body(req.body.as_deref(), BodyEncoding::parse(req.body_encoding.as_deref()))?;
   let client = build_stream_client()?;
   let (sender, mut receiver) = tokio::sync::watch::channel(false);
   let registration = AbortRegistration::new(request_id.clone(), sender);
@@ -323,8 +440,8 @@ pub(crate) async fn native_http_stream_start(
     // 守卫随任务存活；任务结束即从注册表移除，abort 之后天然失效。
     let _guard = registration;
     let mut builder = client.request(method, &url).headers(headers);
-    if let Some(body) = req.body {
-      builder = builder.body(body);
+    if let Some(bytes) = body {
+      builder = builder.body(bytes);
     }
     let response = match builder.send().await {
       Ok(response) => response,
@@ -517,5 +634,147 @@ mod tests {
     assert!(sanitize_request_id(&long).is_err());
     let max_ok = "a".repeat(MAX_REQUEST_ID_LEN);
     assert_eq!(sanitize_request_id(&max_ok).as_deref(), Ok(max_ok.as_str()));
+  }
+
+  #[test]
+  fn body_encoding_parsing_defaults_to_utf8() {
+    assert_eq!(BodyEncoding::parse(None), BodyEncoding::Utf8);
+    assert_eq!(BodyEncoding::parse(Some("")), BodyEncoding::Utf8);
+    assert_eq!(BodyEncoding::parse(Some("utf8")), BodyEncoding::Utf8);
+    assert_eq!(BodyEncoding::parse(Some("UTF8")), BodyEncoding::Utf8);
+    assert_eq!(BodyEncoding::parse(Some("base64")), BodyEncoding::Base64);
+    assert_eq!(BodyEncoding::parse(Some(" BASE64 ")), BodyEncoding::Base64);
+    // 未知值不报错，退回旧行为，避免旧前端被硬拦
+    assert_eq!(BodyEncoding::parse(Some("hex")), BodyEncoding::Utf8);
+    assert_eq!(BodyEncoding::Utf8.as_str(), "utf8");
+    assert_eq!(BodyEncoding::Base64.as_str(), "base64");
+  }
+
+  #[test]
+  fn binary_content_type_detection_covers_media_and_documents() {
+    for ct in [
+      "image/png",
+      "image/jpeg; charset=binary",
+      "IMAGE/WEBP",
+      "audio/mpeg",
+      "audio/wav; rate=24000",
+      "video/mp4",
+      "font/woff2",
+      "application/octet-stream",
+      "Application/PDF",
+      "application/zip",
+      "application/wasm",
+    ] {
+      assert!(is_binary_content_type(ct), "{ct:?} should be treated as binary");
+    }
+    for ct in [
+      "",
+      "   ",
+      "application/json",
+      "application/json; charset=utf-8",
+      "application/problem+json",
+      "text/plain; charset=utf-8",
+      "text/event-stream",
+      "application/x-ndjson",
+      "text/html",
+    ] {
+      assert!(!is_binary_content_type(ct), "{ct:?} should be treated as text");
+    }
+  }
+
+  #[test]
+  fn response_body_encoding_keeps_text_and_base64_encodes_binary() {
+    // 常规 JSON / 中文文本：保持 utf8，向后兼容旧前端
+    let (body, encoding) = encode_response_body(br#"{"data":[{"id":"gpt-x"}]}"#, "application/json");
+    assert_eq!(encoding, BodyEncoding::Utf8);
+    assert_eq!(body, r#"{"data":[{"id":"gpt-x"}]}"#);
+
+    let (body, encoding) = encode_response_body("你好，剧场".as_bytes(), "text/plain; charset=utf-8");
+    assert_eq!(encoding, BodyEncoding::Utf8);
+    assert_eq!(body, "你好，剧场");
+
+    // 二进制：PNG 魔数 + 非法 UTF-8 字节，必须 base64 且可无损还原
+    let png: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x10];
+    let (body, encoding) = encode_response_body(png, "image/png");
+    assert_eq!(encoding, BodyEncoding::Base64);
+    let decoded = base64::engine::general_purpose::STANDARD
+      .decode(body.as_bytes())
+      .expect("base64 body must decode");
+    assert_eq!(decoded, png);
+
+    // 音频响应同样走 base64
+    let audio: &[u8] = &[0x49, 0x44, 0x33, 0x04, 0x00, 0x00, 0x00, 0x00, 0xfe, 0xfb];
+    let (_, encoding) = encode_response_body(audio, "audio/mpeg");
+    assert_eq!(encoding, BodyEncoding::Base64);
+
+    // 没有 Content-Type 时按字节合法性兜底：合法 UTF-8 仍是 utf8，非法则 base64
+    let (body, encoding) = encode_response_body(b"plain", "");
+    assert_eq!((body.as_str(), encoding), ("plain", BodyEncoding::Utf8));
+    let (_, encoding) = encode_response_body(&[0xff, 0xfe, 0x00], "");
+    assert_eq!(encoding, BodyEncoding::Base64);
+
+    // 声明成二进制但内容其实是 JSON：仍按二进制处理，避免调用方误当文本解析
+    let (body, encoding) = encode_response_body(b"{\"ok\":true}", "application/octet-stream");
+    assert_eq!(encoding, BodyEncoding::Base64);
+    assert_eq!(
+      base64::engine::general_purpose::STANDARD
+        .decode(body.as_bytes())
+        .expect("decode"),
+      b"{\"ok\":true}"
+    );
+  }
+
+  #[test]
+  fn request_body_encoding_decodes_base64_and_preserves_utf8() {
+    assert_eq!(decode_request_body(None, BodyEncoding::Utf8), Ok(None));
+    assert_eq!(decode_request_body(None, BodyEncoding::Base64), Ok(None));
+
+    // 默认 utf8：按文本字节原样发送（含中文多字节）
+    assert_eq!(
+      decode_request_body(Some("{\"a\":\"你好\"}"), BodyEncoding::Utf8),
+      Ok(Some("{\"a\":\"你好\"}".as_bytes().to_vec()))
+    );
+
+    // base64：二进制字节（含 0x00 / 0xff）逐字节还原
+    let raw: Vec<u8> = vec![0x00, 0x01, 0x02, 0xff, 0x80, b'\r', b'\n'];
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&raw);
+    assert_eq!(
+      decode_request_body(Some(&encoded), BodyEncoding::Base64),
+      Ok(Some(raw.clone()))
+    );
+
+    // 容忍折行/空白（部分实现按 76 列折行）
+    let wrapped = format!("{}\r\n", encoded);
+    assert_eq!(
+      decode_request_body(Some(&wrapped), BodyEncoding::Base64),
+      Ok(Some(raw))
+    );
+
+    // 非法 base64 直接报错，不静默发送坏请求
+    let err = decode_request_body(Some("not-base64!!"), BodyEncoding::Base64);
+    assert!(err.is_err(), "invalid base64 must be rejected");
+    assert!(
+      err.unwrap_err().starts_with("invalid base64 request body"),
+      "error should be self-describing"
+    );
+  }
+
+  #[test]
+  fn body_encoding_roundtrip_is_byte_exact() {
+    // 前端 FormData 打包后的字节流会这样往返：base64 请求 → 上游 → base64 响应
+    let multipart: Vec<u8> = b"--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.webm\"\r\n\r\n\x00\x01\xfe\xff\r\n--boundary--\r\n".to_vec();
+    let encoded = base64::engine::general_purpose::STANDARD.encode(&multipart);
+    let sent = decode_request_body(Some(&encoded), BodyEncoding::Base64)
+      .expect("request body decode")
+      .expect("body present");
+    assert_eq!(sent, multipart);
+
+    let (body, encoding) = encode_response_body(&sent, "multipart/form-data; boundary=boundary");
+    // multipart 不在二进制白名单里，但字节非合法 UTF-8 → 仍应走 base64
+    assert_eq!(encoding, BodyEncoding::Base64);
+    let roundtrip = base64::engine::general_purpose::STANDARD
+      .decode(body.as_bytes())
+      .expect("response body decode");
+    assert_eq!(roundtrip, multipart);
   }
 }

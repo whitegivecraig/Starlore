@@ -1,6 +1,8 @@
 import type { ApiConfig, VoiceConfig, VoiceProfile } from '../types/index.ts';
 import { authHeaders, readErrorDetail, resolveEndpoint, trimUrl } from './mediaHttp.ts';
 import { defaultModelFor, detectVendor, mapVoiceForVendor } from './mediaProviders.ts';
+import { normalizeRelayBaseUrl } from './llmModels.ts';
+import { nativeFetch } from './nativeHttp.ts';
 
 /** 单次朗读最多读这么多字，避免一长段把接口的 input 上限撑爆 */
 const MAX_SPEECH_CHARS = 4000;
@@ -122,10 +124,11 @@ export async function synthesizeSpeech(opts: {
   const text = opts.text.trim();
   if (!text) throw new Error('没有可朗读的文字');
 
-  const { baseUrl, apiKey } = resolveEndpoint(
+  const { baseUrl: rawTtsBaseUrl, apiKey } = resolveEndpoint(
     { baseUrl: voice.ttsBaseUrl, apiKey: voice.ttsApiKey },
     apiConfig
   );
+  const baseUrl = normalizeRelayBaseUrl(rawTtsBaseUrl) || rawTtsBaseUrl;
   const vendor = detectVendor(baseUrl);
 
   if (vendor?.id === 'volc') {
@@ -160,7 +163,7 @@ export async function synthesizeSpeech(opts: {
   let res: Response | null = null;
   let lastErrorDetail = '';
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    res = await fetch(`${baseUrl}/audio/speech`, {
+    res = await nativeFetch(`${baseUrl}/audio/speech`, {
       method: 'POST',
       headers: authHeaders(apiKey, true),
       signal,
@@ -221,10 +224,12 @@ async function synthesizeVolcSpeech(opts: {
     headers['X-Request-Id'] = crypto.randomUUID();
   }
 
-  const res = await fetch(url, {
+  const res = await nativeFetch(url, {
     method: 'POST',
     headers,
     signal: opts.signal,
+    // 火山是 SSE 流式返回，按流处理才能边收边解，避免长文本等超时
+    stream: true,
     body: JSON.stringify({
       text: opts.text,
       model_id: opts.model || 'doubao-seed-tts-3.0',
@@ -369,10 +374,11 @@ export async function transcribeAudio(opts: {
   const { voice, apiConfig, blob, signal } = opts;
   if (blob.size < 800) return '';
 
-  const { baseUrl, apiKey } = resolveEndpoint(
+  const { baseUrl: rawSttBaseUrl, apiKey } = resolveEndpoint(
     { baseUrl: voice.sttBaseUrl, apiKey: voice.sttApiKey },
     apiConfig
   );
+  const baseUrl = normalizeRelayBaseUrl(rawSttBaseUrl) || rawSttBaseUrl;
   const vendor = detectVendor(baseUrl);
   const isZhipu = vendor?.id === 'zhipu';
 
@@ -392,7 +398,7 @@ export async function transcribeAudio(opts: {
   if (isZhipu) form.append('stream', 'false');
   else form.append('language', 'zh');
 
-  const res = await fetch(`${baseUrl}/audio/transcriptions`, {
+  const res = await nativeFetch(`${baseUrl}/audio/transcriptions`, {
     method: 'POST',
     headers: authHeaders(apiKey),
     body: form,

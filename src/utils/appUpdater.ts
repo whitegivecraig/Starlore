@@ -6,6 +6,8 @@
  * - 支持在「设置 → 模型与数据」里随时手动检查更新。
  */
 
+import { nativeFetch } from './nativeHttp.ts';
+
 export type ClientPlatform = 'windows' | 'android' | 'web';
 
 /** 发布方对某个版本的推送意图；缺省视为 notice，避免旧清单被误判成强制 */
@@ -245,7 +247,7 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unk
     typeof AbortSignal !== 'undefined' && 'timeout' in AbortSignal
       ? AbortSignal.timeout(timeoutMs)
       : undefined;
-  const res = await fetch(url, { signal, cache: 'no-store' });
+  const res = await nativeFetch(url, { signal, cache: 'no-store' });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }

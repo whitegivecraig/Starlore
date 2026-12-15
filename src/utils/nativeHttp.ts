@@ -15,6 +15,8 @@ export interface NativeHttpResponsePayload {
   statusText: string
   headers: Record<string, string>
   body: string
+  /** `base64` 表示 body 是原始字节的 base64（二进制响应），缺省/`utf8` 为文本 */
+  bodyEncoding?: 'utf8' | 'base64'
 }
 
 /** 流式事件负载（对齐 Rust `StreamEvent`）。 */
@@ -113,19 +115,112 @@ function headerRecord(headers: HeadersInit | undefined): Record<string, string> 
   return out
 }
 
-const utf8Decode = (buf: ArrayBuffer | ArrayBufferView): string => new TextDecoder().decode(buf)
+const MULTIPART_CRLF = '\r\n'
 
-/** 把 RequestInit.body 归一化为后端可接收的字符串；不支持的类型显式报错。 */
-async function bodyToString(body: BodyInit | null | undefined): Promise<string | undefined> {
-  if (body === undefined || body === null) return undefined
-  if (typeof body === 'string') return body
-  if (body instanceof URLSearchParams) return body.toString()
-  if (typeof Blob !== 'undefined' && body instanceof Blob) return utf8Decode(await body.arrayBuffer())
-  if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) return utf8Decode(body)
+type BodyEncoding = 'utf8' | 'base64'
+
+interface PreparedBody {
+  /** 实际发给 Rust 的 body 文本 */
+  body?: string
+  /** 缺省按 utf8 解释；二进制与 FormData 走 base64 */
+  bodyEncoding?: BodyEncoding
+}
+
+/** 随机 boundary：crypto 可用时取 8 字节随机数，否则退回 Math.random。 */
+function createBoundary(): string {
+  const rand =
+    typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function'
+      ? Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+      : Math.random().toString(16).slice(2, 18)
+  return `----StarloreBoundary${rand}`
+}
+
+/** RFC 7578：字段名/文件名里的引号与换行必须转义，否则 multipart 结构会被截断。 */
+function escapeFormName(value: string): string {
+  return value.replace(/"/g, '%22').replace(/\r/g, '%0D').replace(/\n/g, '%0A')
+}
+
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return out
+}
+
+/** 纯 JS 组装标准 multipart/form-data 字节流：boundary 由前端算好并同步写进 Content-Type，两端才能对上。 */
+async function buildMultipart(form: FormData): Promise<{ bytes: Uint8Array; contentType: string }> {
+  const boundary = createBoundary()
+  const encoder = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  const fields: Array<[string, FormDataEntryValue]> = []
+  form.forEach((value, name) => { fields.push([name, value]) })
+  for (const [name, value] of fields) {
+    const disposition = `Content-Disposition: form-data; name="${escapeFormName(name)}"`
+    if (typeof value === 'string') {
+      chunks.push(
+        encoder.encode(`--${boundary}${MULTIPART_CRLF}${disposition}${MULTIPART_CRLF}${MULTIPART_CRLF}`),
+        encoder.encode(value),
+        encoder.encode(MULTIPART_CRLF)
+      )
+      continue
+    }
+    const filename = escapeFormName(value.name || 'blob')
+    const type = value.type ? `${MULTIPART_CRLF}Content-Type: ${value.type}` : ''
+    chunks.push(
+      encoder.encode(
+        `--${boundary}${MULTIPART_CRLF}${disposition}; filename="${filename}"${type}${MULTIPART_CRLF}${MULTIPART_CRLF}`
+      ),
+      new Uint8Array(await value.arrayBuffer()),
+      encoder.encode(MULTIPART_CRLF)
+    )
+  }
+  chunks.push(encoder.encode(`--${boundary}--${MULTIPART_CRLF}`))
+  return { bytes: concatBytes(chunks), contentType: `multipart/form-data; boundary=${boundary}` }
+}
+
+/** 分块编码，避免 `String.fromCharCode(...)` 在几十万字节的图片/音频上爆栈。 */
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = ''
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+  }
+  return btoa(binary)
+}
+
+function hasHeader(headers: Record<string, string>, name: string): boolean {
+  const lowered = name.toLowerCase()
+  return Object.keys(headers).some((key) => key.toLowerCase() === lowered)
+}
+
+/** 把 RequestInit.body 归一化为「文本 + 编码」：文本类走 utf8，FormData/Blob/字节走 base64，并按需补 Content-Type。 */
+async function prepareBody(
+  body: BodyInit | null | undefined,
+  headers: Record<string, string>
+): Promise<PreparedBody> {
+  if (body === undefined || body === null) return {}
+  if (typeof body === 'string') return { body }
+  if (body instanceof URLSearchParams) return { body: body.toString() }
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    const { bytes, contentType } = await buildMultipart(body)
+    if (!hasHeader(headers, 'content-type')) headers['Content-Type'] = contentType
+    return { body: encodeBase64(bytes), bodyEncoding: 'base64' }
+  }
+  if (typeof Blob !== 'undefined' && body instanceof Blob) {
+    if (body.type && !hasHeader(headers, 'content-type')) headers['Content-Type'] = body.type
+    return { body: encodeBase64(new Uint8Array(await body.arrayBuffer())), bodyEncoding: 'base64' }
+  }
+  if (body instanceof ArrayBuffer) return { body: encodeBase64(new Uint8Array(body)), bodyEncoding: 'base64' }
+  if (ArrayBuffer.isView(body)) {
+    const bytes = new Uint8Array(body.buffer, body.byteOffset, body.byteLength)
+    return { body: encodeBase64(bytes), bodyEncoding: 'base64' }
+  }
   throw new TypeError(`nativeHttp: unsupported request body type: ${Object.prototype.toString.call(body)}`)
 }
 
-function decodeBase64(value: string): Uint8Array {
+function decodeBase64(value: string): Uint8Array<ArrayBuffer> {
   const binary = atob(value)
   const bytes = new Uint8Array(binary.length)
   for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i)
@@ -146,13 +241,26 @@ async function abortUpstream(requestId: string): Promise<void> {
 
 /** 两个命令共用的请求参数（requestId 仅流式需要，undefined 不会进 JSON）。 */
 async function buildRequest(url: string, init: RequestInit, requestId?: string): Promise<Record<string, unknown>> {
-  return {
+  const headers = headerRecord(init.headers) ?? {}
+  const prepared = await prepareBody(init.body, headers)
+  const req: Record<string, unknown> = {
     url,
     method: init.method ?? 'GET',
-    headers: headerRecord(init.headers),
-    body: await bodyToString(init.body),
+    headers: Object.keys(headers).length > 0 ? headers : undefined,
+    body: prepared.body,
     requestId,
   }
+  if (prepared.bodyEncoding) req.bodyEncoding = prepared.bodyEncoding
+  return req
+}
+
+/** 把 payload 还原成标准 Response；base64 响应先解码为字节，保证 blob / arrayBuffer 无损。 */
+function toResponse(payload: NativeHttpResponsePayload): Response {
+  const headers = payload.headers ?? {}
+  const init: ResponseInit = { status: payload.status, statusText: payload.statusText, headers }
+  const raw = typeof payload.body === 'string' ? payload.body : ''
+  if (payload.bodyEncoding === 'base64') return new Response(decodeBase64(raw), init)
+  return new Response(raw, init)
 }
 
 /** 非流式：单次 invoke，封装为标准 Response。 */
@@ -160,11 +268,7 @@ async function runNativeFetch(url: string, init: RequestInit): Promise<Response>
   const payload = (await resolveInvoke()('native_http_fetch', {
     req: await buildRequest(url, init),
   })) as NativeHttpResponsePayload
-  return new Response(payload.body, {
-    status: payload.status,
-    statusText: payload.statusText,
-    headers: payload.headers,
-  })
+  return toResponse(payload)
 }
 
 /**

@@ -3,6 +3,8 @@ import { requestTaskChatCompletion } from './sidecarClient.ts';
 import { blobToDataUrl, compressDataUrl } from './imageTools.ts';
 import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp.ts';
 import { detectVendor } from './mediaProviders.ts';
+import { normalizeRelayBaseUrl } from './llmModels.ts';
+import { nativeFetch } from './nativeHttp.ts';
 
 /** 入库时的图片最长边：768 的 JPEG 大约 70~120KB，塞进 localStorage 才不至于一次几张就爆配额 */
 const DEFAULT_MAX_EDGE = 768;
@@ -51,7 +53,8 @@ export async function generateImage(opts: {
     throw new Error('还没选生图模型：到「设置 → 生图与语音」先选供应商，再从下拉里挑一个模型');
   }
 
-  const { baseUrl, apiKey } = resolveEndpoint(image, apiConfig);
+  const { baseUrl: rawBaseUrl, apiKey } = resolveEndpoint(image, apiConfig);
+  const baseUrl = normalizeRelayBaseUrl(rawBaseUrl) || rawBaseUrl;
   const size = adjustSize(opts.size || image.size || '1024x1024', model);
   const vendor = detectVendor(baseUrl);
   const payload: Record<string, unknown> = {
@@ -65,7 +68,7 @@ export async function generateImage(opts: {
   let res: Response | null = null;
   let lastErrorDetail = '';
   for (let attempt = 0; attempt < 3; attempt += 1) {
-    res = await fetch(`${baseUrl}/images/generations`, {
+    res = await nativeFetch(`${baseUrl}/images/generations`, {
       method: 'POST',
       headers: authHeaders(apiKey, true),
       signal,
@@ -110,7 +113,7 @@ export async function generateImage(opts: {
 
   if (/^https?:\/\//.test(url)) {
     try {
-      const imgRes = await fetch(url, { signal });
+      const imgRes = await nativeFetch(url, { signal });
       if (imgRes.ok) url = await blobToDataUrl(await imgRes.blob());
     } catch {
       // 跨域取不到就保留原链接，至少能显示

@@ -5,6 +5,8 @@ import {
   putWebSessionEmbeddings,
 } from './embeddingCache.ts';
 import type { RagSnippet } from './ragMemory.ts';
+import { normalizeRelayBaseUrl } from './llmModels.ts';
+import { nativeFetch } from './nativeHttp.ts';
 import { retrieveRelevantHistoryAsync } from './workerBridge.ts';
 
 interface TauriInternals {
@@ -76,17 +78,13 @@ export function cosineSimilarity(a: number[], b: number[]): number {
   return denom > 0 ? dot / denom : 0;
 }
 
-function normalizeBaseUrl(url: string): string {
-  return url.trim().replace(/\/+$/, '');
-}
-
 export async function fetchEmbeddings(params: {
   baseUrl: string;
   apiKey?: string;
   model: string;
   inputs: string[];
 }): Promise<number[][] | null> {
-  const base = normalizeBaseUrl(params.baseUrl);
+  const base = normalizeRelayBaseUrl(params.baseUrl);
   const model = params.model.trim();
   if (!base || !model || params.inputs.length === 0) return null;
 
@@ -99,7 +97,7 @@ export async function fetchEmbeddings(params: {
   const controller = new AbortController();
   const timer = globalThis.setTimeout(() => controller.abort(), 8000);
   try {
-    const res = await fetch(endpoint, {
+    const res = await nativeFetch(endpoint, {
       method: 'POST',
       headers,
       body: JSON.stringify({ model, input: params.inputs }),

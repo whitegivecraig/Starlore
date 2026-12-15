@@ -216,3 +216,110 @@ test('流式：AbortSignal 触发 native_http_stream_abort 并中断读取', asy
     __setNativeHttpRuntimeForTests(null)
   }
 })
+
+test('非流式：bodyEncoding=base64 的二进制响应经 arrayBuffer / blob 无损还原', async () => {
+  // 含 0x00 / 0xff 的 PNG 头，刻意构造非法 UTF-8 字节，确认不会被文本解码破坏。
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0x10, 0x7f])
+  const mock = createMockRuntime()
+  mock.runtime.invoke = async (cmd) => {
+    if (cmd !== 'native_http_fetch') throw new Error(`unexpected invoke: ${cmd}`)
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'image/png' },
+      body: Buffer.from(bytes).toString('base64'),
+      bodyEncoding: 'base64',
+    }
+  }
+  __setNativeHttpRuntimeForTests(mock.runtime)
+  try {
+    const res = await nativeFetch('https://relay.example/v1/images/1.png')
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('content-type'), 'image/png')
+    assert.deepEqual(new Uint8Array(await res.arrayBuffer()), bytes)
+
+    // blob 路径同样字节级还原，且 type 取自上游 content-type
+    const res2 = await nativeFetch('https://relay.example/v1/images/2.png')
+    const blob = await res2.blob()
+    assert.equal(blob.type, 'image/png')
+    assert.deepEqual(new Uint8Array(await blob.arrayBuffer()), bytes)
+  } finally {
+    __setNativeHttpRuntimeForTests(null)
+  }
+})
+
+test('非流式：FormData 打包为合法 multipart 字节流并透传 boundary 与二进制文件', async () => {
+  const fileBytes = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 0x00, 0xfe, 0xff, 0x42])
+  const captured: { req?: Record<string, unknown> } = {}
+  const mock = createMockRuntime()
+  mock.runtime.invoke = async (cmd, args) => {
+    if (cmd !== 'native_http_fetch') throw new Error(`unexpected invoke: ${cmd}`)
+    captured.req = (args as { req?: Record<string, unknown> }).req
+    return {
+      status: 200,
+      statusText: 'OK',
+      headers: { 'content-type': 'application/json' },
+      body: '{"text":"ok"}',
+    }
+  }
+  __setNativeHttpRuntimeForTests(mock.runtime)
+  try {
+    const form = new FormData()
+    form.append('model', 'whisper-1')
+    form.append('language', 'zh')
+    form.append('file', new Blob([fileBytes], { type: 'audio/webm' }), 'speech.webm')
+
+    const res = await nativeFetch('https://relay.example/v1/audio/transcriptions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer sk-test' },
+      body: form,
+    })
+    assert.deepEqual(await res.json(), { text: 'ok' })
+
+    const req = captured.req as { body?: string; bodyEncoding?: string; headers?: Record<string, string> }
+    assert.equal(req.bodyEncoding, 'base64', 'FormData 必须走 base64 传字节')
+    const headers = req.headers ?? {}
+    assert.equal(headers.authorization, 'Bearer sk-test', '调用方原有 header 不能被覆盖')
+    const contentType = headers['Content-Type'] ?? headers['content-type'] ?? ''
+    const match = /^multipart\/form-data; boundary=(.+)$/.exec(contentType)
+    assert.ok(match, `Content-Type 应带 boundary，实际：${contentType}`)
+    const boundary = match[1]
+
+    const raw = Buffer.from(String(req.body), 'base64')
+    const text = raw.toString('latin1')
+    assert.ok(text.startsWith(`--${boundary}\r\n`), '首个分隔符应使用同一 boundary')
+    assert.ok(text.endsWith(`--${boundary}--\r\n`), '结尾应有闭合分隔符')
+    assert.ok(text.includes('Content-Disposition: form-data; name="model"\r\n\r\nwhisper-1'))
+    assert.ok(text.includes('Content-Disposition: form-data; name="language"\r\n\r\nzh'))
+    assert.ok(text.includes('Content-Disposition: form-data; name="file"; filename="speech.webm"'))
+    assert.ok(text.includes('Content-Type: audio/webm'), '文件字段应带上自己的 content-type')
+    assert.ok(raw.includes(Buffer.from(fileBytes)), '文件字段字节必须原样保留')
+  } finally {
+    __setNativeHttpRuntimeForTests(null)
+  }
+})
+
+test('非 Tauri 环境：FormData / 二进制 body 原样透传全局 fetch', async () => {
+  __setNativeHttpRuntimeForTests(null)
+  const seen: Array<RequestInit | undefined> = []
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = (async (_url: string | URL | Request, init?: RequestInit) => {
+    seen.push(init)
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    const form = new FormData()
+    form.append('model', 'whisper-1')
+    form.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'audio/webm' }), 'a.webm')
+    await nativeFetch('https://relay.example/v1/audio/transcriptions', { method: 'POST', body: form })
+    assert.ok(seen[0]?.body instanceof FormData, 'FormData 应原样交给浏览器，不自行编码')
+
+    const bytes = new Uint8Array([0, 255, 1])
+    await nativeFetch('https://relay.example/v1/blob', { method: 'POST', body: bytes })
+    const passed = seen[1]?.body as Uint8Array
+    assert.ok(passed instanceof Uint8Array)
+    assert.deepEqual(Array.from(passed), [0, 255, 1])
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

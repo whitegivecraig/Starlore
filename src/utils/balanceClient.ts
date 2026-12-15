@@ -1,4 +1,6 @@
 import type { ApiConfig } from '../types/index.ts';
+import { normalizeRelayBaseUrl } from './llmModels.ts';
+import { nativeFetch } from './nativeHttp.ts';
 
 /**
  * API 余额查询
@@ -248,7 +250,7 @@ async function requestJson(url: string, apiKey: string, signal?: AbortSignal): P
   signal?.addEventListener('abort', onAbort);
 
   try {
-    const res = await fetch(url, { headers, signal: controller.signal });
+    const res = await nativeFetch(url, { headers, signal: controller.signal });
     const text = await res.text();
     if (!res.ok) {
       let detail = text.slice(0, 200);
@@ -294,7 +296,7 @@ export async function fetchBalance(params: {
   signal?: AbortSignal;
 }): Promise<BalanceResult> {
   const { apiConfig, signal } = params;
-  const baseUrl = (apiConfig.baseUrl || '').trim();
+  const baseUrl = normalizeRelayBaseUrl(apiConfig.baseUrl || '');
   if (!baseUrl) {
     throw new BalanceQueryError('还没填 API Base URL');
   }
