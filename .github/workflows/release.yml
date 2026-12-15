@@ -19,6 +19,12 @@ on:
 permissions:
   contents: write
 
+# 同一标签可能被触发两次：先 push 自动跑（默认 silent），随后用 workflow_dispatch 指定
+# policy=notice/force 重跑。旧跑会白烧三端约 9 分钟构建资源，这里按 ref 归组直接取消。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-web:
     runs-on: ubuntu-latest
@@ -31,6 +37,10 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run lint
+      # 架构护栏（行数棘轮 / 反向依赖 / PersistedState 守门）与千楼长剧情性能红线，
+      # 与 ci.yml 一致地卡在自建打包之前：不发带病包。
+      - run: npm run check:arch
+      - run: npm run bench:perf
       - run: npm run build
       - run: npm run test:e2e
       - name: Package Web zip
