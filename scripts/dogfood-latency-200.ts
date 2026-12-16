@@ -15,6 +15,7 @@ import { normalizePersistedState } from '../src/store/stateNormalizer.ts';
 import { buildPromptMessages } from '../src/utils/promptBuilder.ts';
 import { requestChatCompletion } from '../src/utils/llmClient.ts';
 import { summarizeSession } from '../src/utils/sessionMemory.ts';
+import { guardRequester } from './llmCallGuard.ts';
 import { DEFAULT_API_CONFIG } from '../src/data/presets.ts';
 import type { ChatMessage, OpenAIMessage, SessionSummary } from '../src/types/index.ts';
 
@@ -78,6 +79,11 @@ async function main() {
   const rows: Array<Record<string, number>> = [];
 
   let coveredIndex = 0;
+  // Node 脚本回退全局 fetch，必须自带单次调用超时，否则本地服务假死会永久挂住长跑批
+  const requester = guardRequester(requestChatCompletion, {
+    ms: Number(arg('call-timeout', '600000')),
+    label: '延迟探针',
+  });
   console.log(
     `[latency] 模型 ${MODEL} | 角色 ${character?.name} | 世界书「${worldbook?.name}」| 起始历史 ${history.length} 条`
   );
@@ -108,7 +114,7 @@ async function main() {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       attempts = attempt + 1;
       try {
-        reply = await requestChatCompletion({
+        reply = await requester({
           apiConfig,
           messages: built.messages as OpenAIMessage[],
           maxTokens: 320,
@@ -140,6 +146,7 @@ async function main() {
           previousSummary: summaries[summaries.length - 1] ?? null,
           messages: history.slice(coveredIndex),
           fromIndex: coveredIndex,
+          requester,
         });
         summaries.push({
           id: `sum-${summaries.length}`,

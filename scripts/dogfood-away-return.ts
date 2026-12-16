@@ -12,6 +12,7 @@ import { pickActiveCast } from '../src/utils/contextBudget.ts';
 import { applyWorldStatePatch, type WorldLedger } from '../src/utils/worldState.ts';
 import { hasWorldStatePatch, parseWorldStatePatch } from '../src/utils/worldEvolve.ts';
 import { createWorldEvolver } from '../src/components/chat/generationHelpers.ts';
+import { guardRequester } from './llmCallGuard.ts';
 import { DEFAULT_API_CONFIG } from '../src/data/presets.ts';
 import type { Character, ChatMessage, OpenAIMessage } from '../src/types/index.ts';
 
@@ -62,7 +63,12 @@ function createMockRequester(): typeof requestChatCompletion {
 async function main(): Promise<void> {
   const state = normalizePersistedState({});
   const live = FORCE_MOCK ? false : await detectLive(BASE_URL);
-  const requester = live ? requestChatCompletion : createMockRequester();
+  // Node 脚本回退全局 fetch，真机请求自带总超时，避免本地服务假死拖垮探针
+  const liveRequester = guardRequester(requestChatCompletion, {
+    ms: Number(arg('call-timeout', '600000')),
+    label: '离队探针',
+  });
+  const requester = live ? liveRequester : createMockRequester();
   if (!OUT) OUT = `docs/qa/dogfood-away-return-report${FORCE_MOCK || !live ? '-mock' : ''}.json`;
 
   const apiConfig: Persisted['apiConfig'] = {
@@ -149,7 +155,7 @@ async function main(): Promise<void> {
             ],
             cast: [{ id: character.id, name: character.name }, ...cast.map((c) => ({ id: c.id, name: c.name }))],
           });
-          const raw = await requestChatCompletion({ apiConfig, messages: [{ role: 'user', content: prompt }], temperature: 0.2, maxTokens: 220 });
+          const raw = await liveRequester({ apiConfig, messages: [{ role: 'user', content: prompt }], temperature: 0.2, maxTokens: 220 });
           console.error(`[diag] t${turn} world raw = ${raw.replace(/\s+/g, ' ').slice(0, 240)}`);
         } catch (err) {
           console.error(`[diag] t${turn} 失败：${(err as Error).message.slice(0, 60)}`);

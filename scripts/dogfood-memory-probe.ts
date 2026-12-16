@@ -12,6 +12,7 @@ import { buildEverMemorySection } from '../src/utils/memory/memoryPrompt.ts';
 import { EPISODE_CHUNK_MESSAGES, pendingEpisodeRange, sealEpisode } from '../src/utils/memory/episodeSeal.ts';
 import { expandRecallQueryWithFacts, pickArchivedSummariesForRecall } from '../src/utils/memory/recallFilter.ts';
 import { retrieveRelevantHistory, type RagSnippet } from '../src/utils/ragMemory.ts';
+import { guardRequester } from './llmCallGuard.ts';
 import { DEFAULT_API_CONFIG } from '../src/data/presets.ts';
 import type { ChatMessage, OpenAIMessage, SessionFact, SessionSummary } from '../src/types/index.ts';
 type Persisted = ReturnType<typeof normalizePersistedState>;
@@ -25,6 +26,8 @@ const TURNS = Number(arg('turns', MODE === '10k' ? '10000' : MODE === '200' ? '2
 const MODEL = arg('model', 'qwen4b');
 const BASE_URL = arg('base', 'http://127.0.0.1:1234/v1');
 const FORCE_MOCK = process.argv.includes('--mock');
+/** 单次 LLM 调用总超时：Node 脚本回退全局 fetch，拿不到 Rust 侧的 timeoutMs，必须自带 */
+const CALL_TIMEOUT_MS = Number(arg('call-timeout', '600000'));
 let OUT = arg('out', '');
 /** mode 60：原 4 暗号（at / token / line） */
 const SEEDS_60 = [
@@ -73,6 +76,39 @@ async function detectLive(base: string): Promise<boolean> {
     return res.ok;
   } catch {
     return false;
+  }
+}
+
+/** 断点续跑用的完整状态：每 20 轮落盘，`--resume` 时从上次检查点继续。 */
+interface ProbeState {
+  version: 1;
+  generatedAt: string;
+  mode: string;
+  model: string;
+  baseUrl: string;
+  turns: number;
+  done: number;
+  elapsedMs: number;
+  history: ChatMessage[];
+  summaries: SessionSummary[];
+  facts: SessionFact[];
+  memoryWatermark: number;
+  episodesSealed: number;
+  guardCapturedTotal: number;
+  tracker: Record<string, { plantedAt: number | null; lostAt: number | null }>;
+  rows: Array<Record<string, unknown>>;
+  paraphraseRows: Array<Record<string, unknown>>;
+  samples: Array<{ turn: number; chars: number; buildMs: number }>;
+  memoryStatsLast: unknown;
+}
+
+function readProbeState(path: string): ProbeState | null {
+  try {
+    if (!fs.existsSync(path)) return null;
+    const parsed = JSON.parse(fs.readFileSync(path, 'utf8')) as ProbeState;
+    return parsed && parsed.version === 1 ? parsed : null;
+  } catch {
+    return null;
   }
 }
 /** 离线 mock：只验证脚本链路与数据流，结论一律标注「需真机复跑」 */
@@ -145,10 +181,10 @@ async function drainEpisodes(ctx: Ctx, requester: Requester, allowPartial: boole
 async function main(): Promise<void> {
   const state = normalizePersistedState({});
   const live = FORCE_MOCK ? false : await detectLive(BASE_URL);
-  const requester: Requester = live ? requestChatCompletion : createMockRequester();
+  const requester: Requester = live ? guardRequester(requestChatCompletion, { ms: CALL_TIMEOUT_MS, label: '记忆探针' }) : createMockRequester();
   if (!live) console.log('[probe] ⚠ 本机模型服务不可达或 --mock：切换离线 mock，红线结论需真机复跑。');
   if (!OUT) OUT = `docs/qa/memory-probe-v060-report${FORCE_MOCK || !live ? '-mock' : ''}.json`;
-  const T0 = Date.now();
+  let T0 = Date.now();
 
   const apiConfig: Persisted['apiConfig'] = {
     ...DEFAULT_API_CONFIG,
@@ -174,16 +210,51 @@ async function main(): Promise<void> {
   const seeds = MODE === '60' ? SEEDS_60 : MODE === '10k' ? [...SEEDS_200, ...EXTRA_10K] : SEEDS_200;
   const tokens = seeds.map((s) => ('token' in s ? s.token : s.subject));
   const tracker = new Map(tokens.map((t) => [t, { plantedAt: null as number | null, lostAt: null as number | null }]));
-  const rows: Array<Record<string, unknown>> = [];
-  const samples: Array<{ turn: number; chars: number; buildMs: number }> = [];
-  const paraphraseRows: Array<Record<string, unknown>> = [];
+  let rows: Array<Record<string, unknown>> = [];
+  let samples: Array<{ turn: number; chars: number; buildMs: number }> = [];
+  let paraphraseRows: Array<Record<string, unknown>> = [];
   let episodesSealed = 0;
   let guardCapturedTotal = 0;
   let memoryStatsLast = null as null | ReturnType<typeof buildEverMemorySection>['stats'];
 
+  // —— 断点续跑：检查点参数必须与本次命令完全一致，否则从头开始 ——
+  const RESUME = process.argv.includes('--resume');
+  let startTurn = 1;
+  const statePath = `${OUT}.state.json`;
+  if (RESUME) {
+    const saved = readProbeState(statePath);
+    const match =
+      saved !== null &&
+      saved.mode === MODE &&
+      saved.model === MODEL &&
+      saved.baseUrl === BASE_URL &&
+      saved.turns === TURNS;
+    if (match && saved.done > 0 && saved.done <= TURNS) {
+      ctx.session.messages = saved.history;
+      ctx.session.memoryWatermark = saved.memoryWatermark;
+      ctx.session.memoryFacts = saved.facts;
+      ctx.history = saved.history;
+      ctx.summaries = saved.summaries;
+      ctx.facts = saved.facts;
+      episodesSealed = saved.episodesSealed;
+      guardCapturedTotal = saved.guardCapturedTotal;
+      tracker.clear();
+      for (const [key, value] of Object.entries(saved.tracker)) tracker.set(key, value);
+      rows = saved.rows;
+      samples = saved.samples;
+      paraphraseRows = saved.paraphraseRows;
+      memoryStatsLast = saved.memoryStatsLast as typeof memoryStatsLast;
+      startTurn = saved.done + 1;
+      T0 = Date.now() - saved.elapsedMs;
+      console.log(`[probe] 已从检查点恢复：完成 ${saved.done}/${TURNS} 轮，从第 ${startTurn} 轮继续（已跑 ${Math.round(saved.elapsedMs / 1000)}s）`);
+    } else {
+      console.warn('[probe] --resume 但检查点缺失或参数不匹配（mode/model/base/turns），从头开始。');
+    }
+  }
+
   console.log(`[probe] mode=${MODE}｜后端=${live ? 'live' : 'mock'}｜模型 ${MODEL}｜${TURNS} 轮｜封存步长 ${EPISODE_CHUNK_MESSAGES} 条`);
 
-  for (let turn = 1; turn <= TURNS; turn += 1) {
+  for (let turn = startTurn; turn <= TURNS; turn += 1) {
     const seed = seeds.find((s) => s.at === turn);
     const overturn = MODE !== '60' && OVERTURN.at === turn;
     const para = MODE !== '60' ? PARAPHRASE.find((p) => p.at === turn) : undefined;
@@ -238,6 +309,28 @@ async function main(): Promise<void> {
       const alive = planted.filter((t) => promptText.includes(t));
       console.log(`[probe] ${turn}/${TURNS}｜提示词 ${promptText.length} 字｜拼装 ${buildMs}ms｜RAG ${(ragHits ?? []).length} 条｜在场暗号 ${alive.length}/${planted.length}｜已跑 ${Math.round((Date.now() - T0) / 1000)}s`);
       fs.writeFileSync(`${OUT}.partial.json`, JSON.stringify({ generatedAt: new Date().toISOString(), mode: MODE, model: MODEL, turns: TURNS, done: turn, episodesSealed, guardCapturedFacts: guardCapturedTotal, samples, lastMemoryStats: memoryStatsLast }, null, 2));
+      const state: ProbeState = {
+        version: 1,
+        generatedAt: new Date().toISOString(),
+        mode: MODE,
+        model: MODEL,
+        baseUrl: BASE_URL,
+        turns: TURNS,
+        done: turn,
+        elapsedMs: Date.now() - T0,
+        history: ctx.history,
+        summaries: ctx.summaries,
+        facts: ctx.facts,
+        memoryWatermark: ctx.session.memoryWatermark,
+        episodesSealed,
+        guardCapturedTotal,
+        tracker: Object.fromEntries(tracker),
+        rows,
+        paraphraseRows,
+        samples,
+        memoryStatsLast,
+      };
+      fs.writeFileSync(statePath, JSON.stringify(state));
     }
     rows.push({ turn, promptChars: promptText.length, ragHits: ragHits?.length ?? 0, seed: seed ? ('token' in seed ? seed.token : seed.subject) : overturn ? `推翻:${OVERTURN.target}` : para ? `转述:${para.target}` : null, replyChars: reply.length });
   }
