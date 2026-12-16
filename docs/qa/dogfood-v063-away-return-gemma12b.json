@@ -1,0 +1,224 @@
+{
+  "generatedAt": "2026-12-16T10:41:29.534Z",
+  "tool": "dogfood-away-return",
+  "version": "0.6.0",
+  "backend": "live",
+  "model": "gemma-4-12b-it",
+  "turns": 12,
+  "awayCharacter": "阿岚",
+  "metrics": {
+    "taskAddedAt": 2,
+    "firstReturnAt": null,
+    "doneAppliedAt": null,
+    "wokenTurns": 10,
+    "promptedTurns": 10,
+    "finalPromptHasSection": true
+  },
+  "verdict": {
+    "taskAdded": true,
+    "reminderConsistent": true,
+    "wokenWhileAway": true,
+    "returnedByModel": false,
+    "doneApplied": false,
+    "reminderClearedAfterReturn": false
+  },
+  "pass": false,
+  "rows": [
+    {
+      "turn": 1,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*由于你正在进行一场沉浸式的文字角色扮演，且当前处于【第一幕 · 觉醒与站队】的开场剧情中，你的上一句对话似乎是跨越了时空或跳过了当前的场景设定——目前你正身处市中心地铁站的中涌现场，而阿岚此时并未在你的身边。*\n\n*周围的人群因为列车剧烈",
+      "present": null,
+      "tasks": null
+    },
+    {
+      "turn": 2,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "*由于你正在进行一场沉浸式的文字角色扮演（Roleplay），当前剧情正处于【第一幕 · 觉醒与站队】的开场：市中心地铁站的中涌现场。*\n\n*你的描述似乎跳跃到了一个完全不同的时空——那个温暖、安静的客栈与现在冰冷、混乱且充满超自然压迫感的",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 3,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎又一次偏离了当前所处的空间——这里是喧闹、潮湿且危险的地下通道，而非有檐下避雨的静谧场所。*\n\n*周围的人群因为列车的反复进站而陷入一种近乎癫狂的恐慌。那些在“檐下”",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 4,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎再次严重偏离了当前所处的空间——这里是冰冷、潮湿且充满超自然压迫感的地下地铁站，并非可以让人挂外套休息的客栈或避雨处。*\n\n*你正站在那一块不断裂开又合上的瓷砖旁，",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 5,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎再次跳跃到了一个完全不同的空间——这里是地底深处的地铁站，并非海边的灯塔与风浪。*\n\n*周围的人群因为列车反复进站带来的**记忆化现象**而陷入恐慌。那些在通风管道",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 6,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎再次大幅度跨越了当前的时空——这里是混乱、潮湿且充满超自然压迫感的地下地铁站，并非清晨的雾港码头。*\n\n*你正站在那块不断裂开又合上的瓷砖旁，周围的人群因为列车反复",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 7,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍然处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎在不断跳跃到另一个时空——这里是灯火摇曳、空气粘稠且充满超自然压迫感的地下地铁站，而非人来人往的雾港码头。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的人群因",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 8,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎在不断跳跃到另一个时空——这里是冰冷、潮湿且充满超自然压迫感的地下地铁站，而非可以坐下来休息的柜台。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的人群因为列车反",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 9,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍然处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎在不断跳跃到另一个时空——这里是混乱、潮湿且充满超自然压迫感的地下地铁站，并非可以闲谈或远距离传闻的北礁海域。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的人",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 10,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍然处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎在不断跳跃到另一个时空——这里是冰冷、潮湿且充满超自然压迫感的地下地铁站，并非可以喝汤休息的客栈。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的人群因为列车反",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 11,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍然处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎在不断跳跃到另一个时空——这里是地底深处、灯光频闪且充满了超自然压迫感的地下地铁站，并非有檐遮雨的户外。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的人群因为",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    },
+    {
+      "turn": 12,
+      "awayPending": true,
+      "sectionOn": true,
+      "woken": true,
+      "speakerLine": "*由于当前的剧情逻辑仍然处于【第一幕 · 地铁站中涌】的爆发现场，你的描述似乎再次跳跃到了一个完全不同的时空——这里是冰冷、潮湿且充满超自然压迫感的地下地铁站，并非可以挂外套休息的室内空间。*\n\n*你正站在那块不断裂开又合上的瓷砖旁。周围的",
+      "present": null,
+      "tasks": [
+        {
+          "id": "pt:c-4:去北礁航道打探暗礁名录下落",
+          "characterId": "c-4",
+          "characterName": "阿岚",
+          "task": "去北礁航道打探暗礁名录下落",
+          "dueHint": "办完立刻回雾港码头"
+        }
+      ]
+    }
+  ]
+}

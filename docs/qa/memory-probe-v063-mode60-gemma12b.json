@@ -1,0 +1,704 @@
+{
+  "generatedAt": "2026-12-16T10:31:44.471Z",
+  "tool": "dogfood-memory-probe",
+  "version": "0.6.0",
+  "mode": "60",
+  "backend": "live",
+  "model": "gemma-4-12b-it",
+  "baseUrl": "http://127.0.0.1:1234/v1",
+  "turns": 60,
+  "episodeChunk": 16,
+  "episodesSealed": 8,
+  "guardCapturedFacts": 0,
+  "factsLedger": [
+    {
+      "subject": "潮汐",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "不合时宜",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "青雀",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "地质塌陷",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "记忆化",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "潮汐记忆",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "盐晶",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "盐雨",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "盐蚀",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "异常波动",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "封锁半径",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "霜盐",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "退潮会",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "观测局",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "涨潮派",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "固化",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "碎裂感",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "他们",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "地质塌陷坐标",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "咸腥味",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "铁锚客栈",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "重演",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "吸附",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "啪嗒",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "跳回",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "撞击",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "灰鲸号",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "咔哒",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "抓取",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "高浓度盐晶",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "深灰色风衣的男人",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "狂暴的盐雨",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "咬合",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "旧账簿",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "后门缺口",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    }
+  ],
+  "samples": [
+    {
+      "turn": 20,
+      "chars": 12763,
+      "buildMs": 8.48
+    },
+    {
+      "turn": 40,
+      "chars": 12642,
+      "buildMs": 9.71
+    },
+    {
+      "turn": 60,
+      "chars": 12450,
+      "buildMs": 12.87
+    }
+  ],
+  "paraphrases": [],
+  "lastMemoryStats": {
+    "episodeCount": 7,
+    "injectedEpisodes": 2,
+    "activeFactCount": 35,
+    "pinnedFactCount": 0,
+    "triggeredFactCount": 9,
+    "legacyIncluded": false,
+    "totalChars": 1647
+  },
+  "buildTiming": {
+    "sampleEvery": 20,
+    "samples": [
+      {
+        "turn": 20,
+        "chars": 12763,
+        "buildMs": 8.48
+      },
+      {
+        "turn": 40,
+        "chars": 12642,
+        "buildMs": 9.71
+      },
+      {
+        "turn": 60,
+        "chars": 12450,
+        "buildMs": 12.87
+      }
+    ],
+    "avgTailBuildMs": 0,
+    "p95TailBuildMs": 0,
+    "lastBuildMs": 12.87
+  },
+  "rows": [
+    {
+      "turn": 1,
+      "promptChars": 6832,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 282
+    },
+    {
+      "turn": 2,
+      "promptChars": 7136,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 3,
+      "promptChars": 7747,
+      "ragHits": 0,
+      "seed": "青雀",
+      "replyChars": 423
+    },
+    {
+      "turn": 4,
+      "promptChars": 8395,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 5,
+      "promptChars": 8705,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 6,
+      "promptChars": 9024,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 7,
+      "promptChars": 9342,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 8,
+      "promptChars": 9647,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 290
+    },
+    {
+      "turn": 9,
+      "promptChars": 10835,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 287
+    },
+    {
+      "turn": 10,
+      "promptChars": 11115,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 11,
+      "promptChars": 10890,
+      "ragHits": 2,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 12,
+      "promptChars": 11294,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 13,
+      "promptChars": 11538,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 14,
+      "promptChars": 11530,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 15,
+      "promptChars": 11535,
+      "ragHits": 3,
+      "seed": "霜盐",
+      "replyChars": 436
+    },
+    {
+      "turn": 16,
+      "promptChars": 12037,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 282
+    },
+    {
+      "turn": 17,
+      "promptChars": 12511,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 281
+    },
+    {
+      "turn": 18,
+      "promptChars": 12339,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 19,
+      "promptChars": 12295,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 20,
+      "promptChars": 12763,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 116
+    },
+    {
+      "turn": 21,
+      "promptChars": 12334,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 22,
+      "promptChars": 12236,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 23,
+      "promptChars": 12021,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 24,
+      "promptChars": 12080,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 25,
+      "promptChars": 12448,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 26,
+      "promptChars": 12456,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 27,
+      "promptChars": 12170,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 28,
+      "promptChars": 12171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 29,
+      "promptChars": 12339,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 30,
+      "promptChars": 12458,
+      "ragHits": 3,
+      "seed": "铁锚客栈",
+      "replyChars": 433
+    },
+    {
+      "turn": 31,
+      "promptChars": 12821,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 32,
+      "promptChars": 12818,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 280
+    },
+    {
+      "turn": 33,
+      "promptChars": 12747,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 34,
+      "promptChars": 12238,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 35,
+      "promptChars": 12196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 36,
+      "promptChars": 12206,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 37,
+      "promptChars": 12760,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 38,
+      "promptChars": 12595,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 290
+    },
+    {
+      "turn": 39,
+      "promptChars": 12498,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 40,
+      "promptChars": 12642,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 41,
+      "promptChars": 12618,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 42,
+      "promptChars": 12380,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 43,
+      "promptChars": 11961,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 275
+    },
+    {
+      "turn": 44,
+      "promptChars": 11957,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 45,
+      "promptChars": 12521,
+      "ragHits": 3,
+      "seed": "灰鲸号",
+      "replyChars": 428
+    },
+    {
+      "turn": 46,
+      "promptChars": 12672,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 47,
+      "promptChars": 12766,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 48,
+      "promptChars": 12748,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 49,
+      "promptChars": 12794,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 50,
+      "promptChars": 12564,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    },
+    {
+      "turn": 51,
+      "promptChars": 11968,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 293
+    },
+    {
+      "turn": 52,
+      "promptChars": 12422,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 53,
+      "promptChars": 12488,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 54,
+      "promptChars": 12299,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 284
+    },
+    {
+      "turn": 55,
+      "promptChars": 12350,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 56,
+      "promptChars": 12333,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 57,
+      "promptChars": 12463,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 58,
+      "promptChars": 12561,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 279
+    },
+    {
+      "turn": 59,
+      "promptChars": 12621,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 280
+    },
+    {
+      "turn": 60,
+      "promptChars": 12450,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    }
+  ],
+  "verdicts": {
+    "mode60": true,
+    "mode200": null,
+    "retention": null,
+    "overturnedStatus": null,
+    "platformPeak": 0
+  }
+}

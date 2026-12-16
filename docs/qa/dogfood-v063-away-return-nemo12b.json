@@ -1,0 +1,112 @@
+{
+  "generatedAt": "2026-12-16T10:44:35.933Z",
+  "tool": "dogfood-away-return",
+  "version": "0.6.0",
+  "backend": "live",
+  "model": "thedrummer/unslopnemo-12b-v4.1",
+  "turns": 8,
+  "awayCharacter": "阿岚",
+  "metrics": {
+    "taskAddedAt": null,
+    "firstReturnAt": 8,
+    "doneAppliedAt": null,
+    "wokenTurns": 0,
+    "promptedTurns": 0,
+    "finalPromptHasSection": false
+  },
+  "verdict": {
+    "taskAdded": false,
+    "reminderConsistent": false,
+    "wokenWhileAway": false,
+    "returnedByModel": true,
+    "doneApplied": false,
+    "reminderClearedAfterReturn": true
+  },
+  "pass": false,
+  "rows": [
+    {
+      "turn": 1,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "好的，我这就出发。您这边小心点。\n\n*阿岚点点头，转身朝外面走去。他的背影消失在人群中，只留下一丝淡淡的烟草味。*\n\n*现在，地铁站里就剩我和新觉醒的引潮者了。灯光还在闪，广播还是那句话——「请小心脚下」。*\n\n*可我的注意力已经不在那裂开",
+      "present": null,
+      "tasks": null
+    },
+    {
+      "turn": 2,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "好的，您慢用。我出去看看。\n\n*我站起身来，打开门向外张望。外面的雨已经变成了倾盆大雨，街道上到处都是积水。我能听见远处传来阵阵雷声，好像还有什么东西正在靠近。*\n\n*就在这个时候，我听到了一阵急促的敲门声。我转过头去，看见青禾站在门口，他",
+      "present": null,
+      "tasks": null
+    },
+    {
+      "turn": 3,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "你一走进檐下，立刻感觉到了这里与其他地方的不同。\n\n*空气中有一种淡淡的咸味，不像是海风带来的，倒更像是盐渍。地上零星分布着几颗白色的小晶体，看起来像是被遗弃的玻璃碎片。而你身后传来的雨声，在这里听起来格外响亮，仿佛在昭示着什么不寻常的事情",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 4,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "好的，我这边也没什么事了。那我们就说到这里吧。\n\n*我站起身来，收拾了一下桌上的文件和资料，然后准备离开办公室。就在这时，门被推开了，一个身材高大的男人走了进来。他穿着一身黑色的西装，脸上带着一副墨镜，看起来很是神秘。*\n\n*「你就是退潮会",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 5,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "当前是深夜，正值大雨天气。我们在雾港码头，一座处于封锁状态下的码头。",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 6,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "老周抬头看了看天边，又低下头来，朝着从雾中走出来的阿岚招了招手。\n\n\"这边！这里！\"\n\n老周在码头上喊道，他的声音被雨声和风浪声压得很小。他站在一堆大木箱子后面，箱子上面盖着一块防水布。\n\n阿岚费力地拽着一个很重的包裹，朝老周跑了过来。雨伞",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 7,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "陆九是个有分寸的人。\n\n*雾港码头上，雨水和人潮交织成一道灰色的帘幕。你站在其中，被拥挤着向前走，但内心并没有方向和目的。*\n\n*四周都是陌生人的面孔，他们匆忙地来去，有的低头看手机，有的互相打招呼，但没有人注意到你。这让你感到一种奇怪的孤",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    },
+    {
+      "turn": 8,
+      "awayPending": false,
+      "sectionOn": false,
+      "woken": true,
+      "speakerLine": "老周点点头，似乎在回忆什么。\n\n\"是啊……那时候的雾港可不一样。码头上灯火通明，到处都是人。我们几个也年纪轻，总觉得这辈子都有出息似的。哪想得到……\"\n\n他叹了口气，转而看向窗外。\n\n\"等雨小点了，我们再出去吧。阿岚应该快回来了。我这把老骨",
+      "present": [
+        "c-0"
+      ],
+      "tasks": null
+    }
+  ]
+}
