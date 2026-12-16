@@ -6,6 +6,14 @@
 
 ---
 
+## [0.6.2] - 2026-12-16
+
+### 用户反馈直修
+
+- **本地慢模型「总结剧情」不再被 30 秒掐断**：真机复现（LM Studio + gemma-4-12b，完整五段式总结）单次请求 **76.4 s**，而桌面端 / Android 的非流式请求统一走 Rust `net_proxy` 的 **30 s 总超时**，到点即断。修复：`nativeHttp` 新增 `timeoutMs` 透传（`NativeFetchInit.timeoutMs`），`requestChatCompletion` 默认总超时抬到 **300 s**（与 `net_proxy::MAX_TIMEOUT_MS` 对齐，调用方可显式覆盖），旁路任务（摘要 / 建卡等）经 `sidecarClient` 一致透传；模型列表拉取等短请求仍沿用 30 s 缺省，不会变慢失败。端到端验证：模拟 net_proxy 超时语义后，旧行为 30.0 s 截断报错、新行为正常完成（热态 28 s / 冷态 76 s 均 < 300 s）；新增 `tests/nonstreamTimeout.test.ts`（4 条），全量单测 **1,068 / 1,068 通过、fail 0**。
+
+---
+
 ## [0.6.1] - 2026-12-16
 
 ### 用户反馈直修（M0）

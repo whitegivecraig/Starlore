@@ -137,6 +137,8 @@ export async function requestTaskChatCompletion(params: {
   allowFallback?: boolean;
   /** 结束原因回调：length 表示被 max_tokens 截断，调用方可据此扩容重试 */
   onFinishReason?: (reason: string) => void;
+  /** 总超时（毫秒）；缺省沿用 requestChatCompletion 的 300s，旁路/主模型两次调用一致 */
+  timeoutMs?: number;
 }): Promise<string> {
   const callLlm = params.requester ?? requestChatCompletion;
   const resolved = resolveSidecarApiConfig(params.apiConfig, params.task);
@@ -149,6 +151,7 @@ export async function requestTaskChatCompletion(params: {
       maxTokens: params.maxTokens,
       signal: params.signal,
       onFinishReason: params.onFinishReason,
+      timeoutMs: params.timeoutMs,
     });
   } catch (err) {
     if (
@@ -173,6 +176,7 @@ export async function requestTaskChatCompletion(params: {
       maxTokens: params.maxTokens,
       signal: params.signal,
       onFinishReason: params.onFinishReason,
+      timeoutMs: params.timeoutMs,
     });
   }
 }

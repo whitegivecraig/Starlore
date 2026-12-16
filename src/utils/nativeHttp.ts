@@ -26,7 +26,11 @@ export type NativeHttpStreamEvent =
   | { kind: 'end' }
   | { kind: 'error'; message: string }
 
-export type NativeFetchInit = RequestInit & { stream?: boolean }
+export type NativeFetchInit = RequestInit & {
+  stream?: boolean
+  /** 非流式请求总超时（毫秒）；缺省由 Rust 侧按 30s 处理，后台长任务应显式给足 */
+  timeoutMs?: number
+}
 
 type InvokeFn = (cmd: string, args?: Record<string, unknown>) => Promise<unknown>
 type ListenFn = (event: string, handler: (payload: unknown) => void) => Promise<() => Promise<void>>
@@ -240,7 +244,11 @@ async function abortUpstream(requestId: string): Promise<void> {
 }
 
 /** 两个命令共用的请求参数（requestId 仅流式需要，undefined 不会进 JSON）。 */
-async function buildRequest(url: string, init: RequestInit, requestId?: string): Promise<Record<string, unknown>> {
+async function buildRequest(
+  url: string,
+  init: RequestInit & { timeoutMs?: number },
+  requestId?: string
+): Promise<Record<string, unknown>> {
   const headers = headerRecord(init.headers) ?? {}
   const prepared = await prepareBody(init.body, headers)
   const req: Record<string, unknown> = {
@@ -251,6 +259,10 @@ async function buildRequest(url: string, init: RequestInit, requestId?: string):
     requestId,
   }
   if (prepared.bodyEncoding) req.bodyEncoding = prepared.bodyEncoding
+  // 后台任务（摘要 / 建卡等）需要更长总超时，由调用方显式给出；缺省仍是 Rust 侧的 30s。
+  if (typeof init.timeoutMs === 'number' && Number.isFinite(init.timeoutMs)) {
+    req.timeoutMs = Math.max(1, Math.floor(init.timeoutMs))
+  }
   return req
 }
 

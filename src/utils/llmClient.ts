@@ -37,6 +37,12 @@ export const DEFAULT_FIRST_TOKEN_TIMEOUT_SEC = 120;
 export const DEFAULT_IDLE_TIMEOUT_SEC = 45;
 /** 允许的最小值：小于这个数基本等于不可用 */
 export const MIN_STREAM_TIMEOUT_SEC = 5;
+/**
+ * 非流式后台任务总超时默认值（毫秒）。
+ * 与 Rust 侧 net_proxy 的 MAX_TIMEOUT_MS 对齐：本地大模型总结/建卡经常要跑 1~3 分钟，
+ * 旧默认 30s 会在中途把请求掐断（表现为「总结被截断」）。调用方可显式覆盖。
+ */
+export const DEFAULT_CHAT_TIMEOUT_MS = 300_000;
 
 /** 秒数收敛：未设置/脏数据回默认；0 表示不限；其余夹到 [MIN, max] */
 export function normalizeStreamTimeoutSec(
@@ -294,6 +300,8 @@ export async function requestChatCompletion(params: {
   temperature?: number;
   /** 结束原因回调：length 表示被 max_tokens 截断，后台任务可据此重试或标记 */
   onFinishReason?: (reason: string) => void;
+  /** 总超时（毫秒）；缺省 300s（本地慢模型也够用），快速探测类调用可显式缩短 */
+  timeoutMs?: number;
 }): Promise<string> {
   const { apiConfig, messages, signal } = params;
   const protocol = resolveProtocol(apiConfig);
@@ -343,6 +351,7 @@ export async function requestChatCompletion(params: {
     headers,
     signal,
     body: JSON.stringify(payload),
+    timeoutMs: params.timeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS,
   });
   if (!res.ok) {
     let detail = '';
