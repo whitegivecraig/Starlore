@@ -16,14 +16,12 @@ import {
   appendRoomEvent,
   buildWorldPatch,
   createRoomSnapshot,
-  deriveMemberKeyStr,
   normalizeDirectiveMode,
   normalizeGuestUplink,
   parseRoomChannelKey,
   refreshRoomSnapshot,
   roomChannelKey,
   roomControlKey,
-  roomFogKey,
   sealRoomPayload,
   unpackRoomPayload,
   type GuestUplink,
@@ -36,12 +34,12 @@ import {
   type RoomDirectiveEvent,
   type RoomRollEvent,
   type RoomControlPayload,
-  type RoomFogPayload,
   type RoomMember,
   type RoomSnapshot,
   type RoomTurnEndEvent,
 } from './roomProtocol.ts';
 import type { RoomTransport } from './roomTransport.ts';
+import { RoomFogSlotWriter } from './roomFogSlot.ts';
 
 export interface RelayHostTurnEndInput {
   messageId: string;
@@ -129,6 +127,8 @@ export class RelayHost {
   /** 房主本地全量私密事件（含全部接收者），供 DM 面板渲染与补发 */
   private readonly hostFogEvents: RoomTurnEndEvent[] = [];
   private fogDirty = false;
+  /** 私密槽位写入器：批次在串行链内执行时才读取，避免旧空批次覆盖新事件 */
+  private readonly fogSlots: RoomFogSlotWriter;
   /** 以 host 本机时钟记录每个 peerId 最近一次收到新心跳的时间，避免跨端时钟偏差导致误踢 */
   private readonly lastSeenAt = new Map<string, number>();
   /** 已超时移除的成员最后一次上行的 at，防止中转残留旧文件在下一轮被重新复活 */
@@ -136,6 +136,12 @@ export class RelayHost {
 
   constructor(options: RelayHostOptions) {
     this.opts = options;
+    this.fogSlots = new RoomFogSlotWriter(
+      options.roomId,
+      options.keyStr,
+      options.transport,
+      (e) => options.onError?.(e)
+    );
     this.now = options.now || (() => Date.now());
     const base = createRoomSnapshot({
       roomId: options.roomId,
@@ -314,53 +320,22 @@ export class RelayHost {
   }
 
   /**
-   * 把待写批次封版 PUT 到各成员的 `#f/<peerId>` 槽位；
-   * 没有成员的旧槽位覆写成空块，避免残留上一段剧情。
+   * 把待写批次交给槽位写入器封版 PUT；没有成员的旧槽位由写入器覆写成空块。
+   * 写入串行且批次在执行时才读取，避免旧空批次覆盖刚写入的私密事件。
    */
-  private async flushFog(): Promise<void> {
-    if (!this.fogDirty) return;
-    const writes: Promise<void>[] = [];
-    for (const [peerId, events] of this.fogBatches) {
-      const secret = this.memberSecrets.get(peerId);
-      if (!secret) continue;
-      writes.push(this.writeFogBlock(peerId, secret, events));
-    }
-    for (const [peerId, secret] of this.memberSecrets) {
-      if (!this.fogBatches.has(peerId)) {
-        writes.push(this.writeFogBlock(peerId, secret, []));
-      }
-    }
-    await Promise.all(writes);
+  private flushFog(): Promise<void> {
+    if (!this.fogDirty) return Promise.resolve();
+    // 先清标记：写入期间又产生的新批次会重新置脏，交给下一轮 tick 落盘
     this.fogDirty = false;
-  }
-
-  private async writeFogBlock(
-    peerId: string,
-    memberSecret: string,
-    events: RoomTurnEndEvent[]
-  ): Promise<void> {
-    try {
-      const keyStr = await deriveMemberKeyStr(this.opts.keyStr, memberSecret);
-      const payload: RoomFogPayload = {
-        format: 'starlore-room-fog',
-        roomId: this.opts.roomId,
-        events,
-      };
-      await this.opts.transport.put(
-        roomFogKey(this.opts.roomId, peerId),
-        await sealRoomPayload(payload, keyStr)
-      );
-    } catch (e) {
-      this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
-    }
+    return this.fogSlots.flush(this.fogBatches, this.memberSecrets);
   }
 
   /** 成员被移出 / 离线：清空其派生秘密与槽位内容 */
   private clearFogFor(peerId: string): void {
     const secret = this.memberSecrets.get(peerId);
-    if (secret) void this.writeFogBlock(peerId, secret, []);
     this.memberSecrets.delete(peerId);
     this.fogBatches.delete(peerId);
+    if (secret) void this.fogSlots.clear(peerId, secret);
   }
 
   /**

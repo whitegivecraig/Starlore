@@ -503,6 +503,75 @@ test('战争迷雾：私密回合只投给名单角色，公共流与外人不�
   await host.close();
 });
 
+test('战争迷雾并发写入：先捕获的空批次不得晚于新事件落地（flushFog 串行化回归）', async () => {
+  // 空封包约 150 字符、含事件约 335；人为把「空批次」的 PUT 拖慢，
+  // 模拟两次 flush 快照交错、旧空批次后落地的竞态。
+  class SkewedFogTransport extends FakeTransport {
+    override put(key: string, payload: string): Promise<void> {
+      if (key === roomFogKey(ROOM_ID, 'p-g1')) {
+        const delay = payload.length < 220 ? 80 : 0;
+        return sleep(delay).then(() => {
+          this.store.set(key, payload);
+        });
+      }
+      return super.put(key, payload);
+    }
+  }
+  const transport = new SkewedFogTransport();
+  const host = new RelayHost({
+    roomId: ROOM_ID,
+    keyStr: KEY_STR,
+    hostPeerId: 'p-host',
+    hostName: 'DM',
+    activeSessionId: 'sess-1',
+    transport,
+    tickIntervalMs: 20,
+    minPublishIntervalMs: 0,
+  });
+  await host.start();
+  host.setCharacters([{ id: 'c1', name: '剑士' }]);
+  await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
+  await waitFor(() =>
+    (host as unknown as { memberSecrets: Map<string, string> }).memberSecrets.get('p-g1') ===
+      'secret-g1'
+  );
+  host.assignMemberCharacter('p-g1', 'c1');
+
+  const internals = host as unknown as {
+    fogBatches: Map<string, RoomTurnEndEvent[]>;
+    fogDirty: boolean;
+    distributeFogEvent(event: RoomTurnEndEvent): void;
+    flushFog(): Promise<void>;
+  };
+  // 第一次 flush 捕获空批次（慢 PUT）；随后立刻注入私密事件并再 flush（快 PUT）
+  internals.fogBatches.set('p-g1', []);
+  internals.fogDirty = true;
+  const first = internals.flushFog();
+  internals.distributeFogEvent({
+    kind: 'turnEnd',
+    turn: 7,
+    messageId: 'msg-fog-race',
+    sessionId: 'sess-1',
+    speakerName: '旁白',
+    content: '只有剑士知道的密语。',
+    visibleToCharacterIds: ['c1'],
+    at: Date.now(),
+  });
+  const second = internals.flushFog();
+  await Promise.all([first, second]);
+
+  const rawG1 = transport.store.get(roomFogKey(ROOM_ID, 'p-g1'));
+  assert.ok(rawG1, 'g1 应有专属投递槽位');
+  const keyG1 = await deriveMemberKeyStr(KEY_STR, 'secret-g1');
+  const payloadG1 = normalizeRoomFogPayload(await unpackRoomPayload(rawG1 as string, keyG1));
+  assert.ok(
+    payloadG1!.events.some((e) => e.messageId === 'msg-fog-race'),
+    '串行化后第二次写入必须晚于旧空批次落地，私密事件不得被抹掉'
+  );
+
+  await host.stop();
+});
+
 test('战争迷雾补发：中途入房的角色也能收到此前的私密事件', async () => {
   const transport = new FakeTransport();
   const host = new RelayHost({
