@@ -11,6 +11,10 @@
    ────────────────────────────────────────────────────────────── */
 
 :root {
+  /* 安全区兜底：移动端刘海 / 底部手势条 */
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+
   /* 层级：app 页面底 → surface 主容器 → raised 卡片/顶底栏 → inset 输入框内壁 */
   --bg-app: #07080d;
   --bg-surface: #0e1018;

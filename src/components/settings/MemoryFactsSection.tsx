@@ -6,7 +6,7 @@
  */
 
 import React, { useMemo, useState } from 'react';
-import { BookUp, Check, Pin, PinOff, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { BookUp, Check, Pin, PinOff, Plus, RotateCcw, ScanSearch, Trash2 } from 'lucide-react';
 import type {
   SessionFact,
   SessionFactKind,
@@ -15,6 +15,10 @@ import type {
 } from '../../types/index.ts';
 import { useAppActions, useAppEntities, useAppSessions } from '../../store/useAppStore.ts';
 import { mergeSessionFacts, normalizeSessionFacts } from '../../utils/memory/factStore.ts';
+import {
+  isLegacySummary,
+  migrateLegacySummaryFacts,
+} from '../../utils/memory/legacyMigrate.ts';
 import { Badge, Button, EmptyState, IconButton, Input, Select } from '../ui/index.ts';
 
 const KIND_LABEL: Record<SessionFactKind, string> = {
@@ -53,13 +57,25 @@ const STATUS_LABEL: Record<SessionFactStatus, string> = {
 
 export const MemoryFactsSection: React.FC = () => {
   const { activeSession } = useAppSessions();
-  const { worldbooks } = useAppEntities();
+  const { worldbooks, summaries } = useAppEntities();
   const { updateSessionFacts, promoteFactToWorldbook } = useAppActions();
 
   const [filter, setFilter] = useState<'all' | SessionFactStatus>('all');
   const [draftKind, setDraftKind] = useState<SessionFactKind>('clue');
   const [draftSubject, setDraftSubject] = useState('');
   const [draftStatement, setDraftStatement] = useState('');
+  /** 旧摘要迁移结果提示：{扫描数, 新增数}，null 表示还没点过 */
+  const [migrationNote, setMigrationNote] = useState<{ scanned: number; added: number } | null>(
+    null
+  );
+
+  const legacySummaries = useMemo(
+    () =>
+      summaries.filter(
+        (s) => s.sessionId === activeSession.id && isLegacySummary(s)
+      ),
+    [summaries, activeSession.id]
+  );
 
   const facts = useMemo(
     () => normalizeSessionFacts(activeSession.memoryFacts),
@@ -96,6 +112,20 @@ export const MemoryFactsSection: React.FC = () => {
     setDraftStatement('');
   };
 
+  /**
+   * 从旧版滚动摘要一键提取锚点：零模型调用，只跑确定性扫描。
+   * 幂等——既有 subject 会被跳过，重复点击只补新增，并在按钮旁如实报数。
+   */
+  const migrateFromLegacySummaries = () => {
+    const result = migrateLegacySummaryFacts({
+      summaries: legacySummaries,
+      sessionId: activeSession.id,
+      existingFacts: activeSession.memoryFacts,
+    });
+    updateSessionFacts(activeSession.id, () => result.facts);
+    setMigrationNote({ scanned: result.scanned, added: result.added });
+  };
+
   return (
     <section className="space-y-2 rounded-xl border border-line bg-raised p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -120,6 +150,32 @@ export const MemoryFactsSection: React.FC = () => {
           ))}
         </div>
       </div>
+
+      {/* 旧存档迁移：把 legacy 滚动摘要里的引号专名扫成初始事实卡片，零 LLM 费用 */}
+      {legacySummaries.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2 rounded-[var(--radius-control)] border border-dashed border-line bg-inset/60 px-2 py-1.5">
+          <span className="text-[11px] text-fg-muted">
+            检测到 {legacySummaries.length} 份旧版滚动摘要
+          </span>
+          <Button
+            size="xs"
+            variant="ghost"
+            icon={<ScanSearch className="h-3 w-3" />}
+            onClick={migrateFromLegacySummaries}
+          >
+            从旧摘要提取锚点
+          </Button>
+          {migrationNote && (
+            <span className="text-[11px] text-success-fg">
+              {migrationNote.added > 0
+                ? `已补 ${migrationNote.added} 条锚点（扫描 ${migrationNote.scanned} 个候选）`
+                : migrationNote.scanned > 0
+                  ? `没有新增（扫描 ${migrationNote.scanned} 个候选，均已存在）`
+                  : '旧摘要里没有可提取的新锚点'}
+            </span>
+          )}
+        </div>
+      )}
 
       {/* 手动新增：选分类、锚点词与一句话描述 */}
       <div className="flex flex-wrap items-center gap-1.5 rounded-[var(--radius-control)] border border-line bg-inset p-2">

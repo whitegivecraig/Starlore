@@ -598,6 +598,7 @@ export function buildPromptMessages(params: {
       responder,
       isolatedCount,
       trackAffection: params.trackAffection,
+      replyLengthChars: apiConfig.replyLengthChars,
       variables: mutableVars,
       rp,
     }),

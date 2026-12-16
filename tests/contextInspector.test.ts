@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { ApiConfig, Character, ChatMessage, UserPersona, Worldbook } from '../src/types/index.ts';
 import { buildPromptMessages } from '../src/utils/promptBuilder.ts';
+import { diagnoseContextCost } from '../src/utils/contextDiagnostics.ts';
 
 const character: Character = {
   id: 'c1',
@@ -179,4 +180,46 @@ test('inspector: Token 预算模式下 worldbook 占用按 token 计', () => {
   assert.equal(built.budgetMode, 'tokens');
   assert.equal(built.breakdown.worldbook.budget, 300);
   assert.ok(built.breakdown.worldbook.used > 0);
+});
+
+test('inspector: 本地推理 + 大提示词给出一键收紧窗口载荷', () => {
+  const localConfig = makeApiConfig({
+    baseUrl: 'http://127.0.0.1:1234/v1',
+    contextWindow: 1000,
+    worldbookBudget: 0,
+  });
+  const built = buildPromptMessages({
+    character,
+    persona,
+    worldbook,
+    history: makeHistory(400),
+    apiConfig: localConfig,
+  });
+  assert.ok(built.breakdown.total.tokens > 6500, `应超过预警阈值，实际 ${built.breakdown.total.tokens}`);
+
+  const diagnostics = diagnoseContextCost({
+    preview: built,
+    apiConfig: localConfig,
+    totalMessages: 400,
+  });
+  const hit = diagnostics.find((d) => d.id === 'local-prefill-8k');
+  assert.ok(hit, '应有本地 8K 预警');
+  assert.deepEqual(hit.applyContextWindow, { contextWindow: 14, maxTokens: 320 });
+});
+
+test('inspector: 云端接口同样大提示词不出现本地收紧卡片', () => {
+  const cloudConfig = makeApiConfig({ contextWindow: 1000, worldbookBudget: 0 });
+  const built = buildPromptMessages({
+    character,
+    persona,
+    worldbook,
+    history: makeHistory(400),
+    apiConfig: cloudConfig,
+  });
+  const diagnostics = diagnoseContextCost({
+    preview: built,
+    apiConfig: cloudConfig,
+    totalMessages: 400,
+  });
+  assert.equal(diagnostics.some((d) => d.id === 'local-prefill-8k'), false);
 });

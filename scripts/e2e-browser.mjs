@@ -1699,7 +1699,47 @@ try {
     identifier: hostPatch.identifier,
   }).catch(() => {});
   relayServer?.close();
-  console.log('[e2e] 13/13 联机同房跑团双上下文联机通过');
+  console.log('[e2e] 13/15 联机同房跑团双上下文联机通过');
+
+  // 14. 设置页验证「测试对话连接」与「每次回复字数」控件
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return document.body.innerText.includes('测试对话连接') && document.body.innerText.includes('每次回复字数');`,
+    'api connection probe and reply length controls visible'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await sleep(200);
+  console.log('[e2e] 14/15 API 对话连通性检测与回复字数控件可见');
+
+  // 15. 移动端 375x740 视口无横向溢出且顶栏/输入区不重叠
+  await cdp.call('Emulation.setDeviceMetricsOverride', {
+    width: 375,
+    height: 740,
+    deviceScaleFactor: 2,
+    mobile: true,
+  });
+  await sleep(250);
+  const mobileLayout = await cdp.eval(`(() => {
+    const header = document.querySelector('header');
+    const footer = document.querySelector('footer');
+    const hRect = header ? header.getBoundingClientRect() : null;
+    const fRect = footer ? footer.getBoundingClientRect() : null;
+    return {
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+      noOverlap: !!(hRect && fRect && hRect.bottom <= fRect.top),
+    };
+  })()`);
+  assert(
+    mobileLayout && mobileLayout.scrollWidth <= mobileLayout.innerWidth && mobileLayout.noOverlap,
+    `mobile 375px layout check failed: ${JSON.stringify(mobileLayout)}`
+  );
+  await cdp.call('Emulation.clearDeviceMetricsOverride');
+  console.log('[e2e] 15/15 移动端 375x740 安全布局无溢出通过');
 
   assert(
     cdp.pageErrors.length === 0,

@@ -50,6 +50,11 @@ export interface ContextDiagnostic {
   detail: string;
   actionLabel?: string;
   settingsTab?: 'api' | 'worldbooks' | 'memory';
+  /**
+   * 一键修复载荷：命中后由透视面板直接写入接口配置（无需跳设置页）。
+   * 例：本地小上下文模型收紧到 contextWindow 14 轮 + maxTokens 320。
+   */
+  applyContextWindow?: { contextWindow: number; maxTokens: number };
 }
 
 interface PriceTier {
@@ -172,15 +177,19 @@ export function diagnoseContextCost(params: {
       detail: '当前仅消耗本地算力；如果开启大世界书导致首字变慢，仍建议压缩冗余设定以提速。',
     });
   }
-  // 本地小上下文模型（如 8K）在大提示词下 prefill 极慢甚至卡死：提前预警
+  // 本地小上下文模型（如 8K）在大提示词下 prefill 极慢甚至卡死：提前预警，
+  // 并给出一键收紧（14 轮历史 + 320 token 输出），避免 LM Studio 卡在 PROCESSINGPROMPT。
   if (isLocalInferenceUrl(apiConfig.baseUrl) && totalTokens > 6500) {
     diagnostics.push({
       id: 'local-prefill-8k',
       severity: 'warn',
       title: '本地 8K 上下文可能触发 prefill 卡死',
-      detail: '当前单轮约 ' + totalTokens + ' token，本地 8K 上下文可能触发 prefill 卡死，建议在设置中适当收紧上下文窗口或使用 12K+ 上下文。',
-      actionLabel: '去收紧上下文窗口',
-      settingsTab: 'api',
+      detail:
+        '当前单轮约 ' +
+        totalTokens +
+        ' token，本地 8K 上下文可能触发 prefill 卡死。可一键收紧为「最近 14 轮 + 单轮输出 320 token」，立即生效；也可在设置中改用 12K+ 上下文的模型。',
+      actionLabel: '一键收紧本地窗口',
+      applyContextWindow: { contextWindow: 14, maxTokens: 320 },
     });
   }
 

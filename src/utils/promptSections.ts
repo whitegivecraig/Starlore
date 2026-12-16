@@ -163,6 +163,7 @@ export function buildSceneRulesSections(params: {
   responder: SectionResponder;
   isolatedCount: number;
   trackAffection?: boolean;
+  replyLengthChars?: number;
   variables: VariableMap;
   rp: (s: string) => string;
 }): string[] {
@@ -251,6 +252,14 @@ export function buildSceneRulesSections(params: {
       `【上下文说明】\n` +
         `本场景此前还有其他人物的发言，出于身份隔离已不提供给你。` +
         `你只需当作刚刚才遇到「${userName}」，自然接住对方的第一句话即可，不要追问缺失的情节。`
+    );
+  }
+
+  if (typeof params.replyLengthChars === 'number' && params.replyLengthChars > 0) {
+    const target = Math.min(3000, Math.max(60, Math.round(params.replyLengthChars)));
+    const minTarget = Math.max(40, Math.round(target * 0.72));
+    result.push(
+      `【回复篇幅】本次回复正文请控制在约 ${minTarget}–${target} 字，紧凑自然收尾，不要注水凑字数，也不要大幅超出。`
     );
   }
 

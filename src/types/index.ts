@@ -406,6 +406,8 @@ export interface ApiConfig {
   /** 采样后端：auto 按 Base URL 猜；猜错（比如自建在非常规端口）可手动指定 */
   samplerBackend?: 'auto' | 'llamacpp' | 'lmstudio' | 'ollama' | 'vllm' | 'generic';
   maxTokens: number;
+  /** 目标每次回复字数（0 或缺省表示不限；60~3000 时注入篇幅引导） */
+  replyLengthChars?: number;
   contextWindow: number;
   /** 单次请求总提示词字符预算（默认 24000，防止长对话/多世界书撑爆余额与注意力；0 表示不限制） */
   maxPromptChars?: number;

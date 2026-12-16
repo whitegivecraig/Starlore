@@ -214,7 +214,7 @@ export const Composer: React.FC<ComposerProps> = ({
   const canSend = value.trim().length > 0 && !isStreaming;
 
   return (
-    <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] sm:px-3">
+    <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 pt-2.5 pb-[max(0.625rem,var(--safe-bottom))] sm:px-3">
       <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-success-fg">

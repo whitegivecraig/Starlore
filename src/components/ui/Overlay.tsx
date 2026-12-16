@@ -185,7 +185,7 @@ export const Modal: React.FC<ModalProps> = ({
         {footer && (
           <footer
             className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-raised px-4 pt-3"
-            style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+            style={{ paddingBottom: 'max(0.75rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
           >
             {footer}
           </footer>
@@ -262,7 +262,7 @@ export const Drawer: React.FC<DrawerProps> = ({
             bodyClassName
           )}
           // 底部留出 Home 条 / 手势区，最后一行按钮不会被遮住
-          style={{ paddingBottom: 'max(1rem, env(safe-area-inset-bottom))' }}
+          style={{ paddingBottom: 'max(1rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
         >
           {children}
         </div>

@@ -42,6 +42,23 @@ const KEY_STR = (() => {
 const ROOM_ID = 'ROOMSTEP2';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/**
+ * 轮询等待条件成立：并行跑全量测试时 CPU 忙，固定 sleep 容易提前醒来，
+ * 这里统一改成「等到条件成立为止」，超时才报错，避免偶发失败。
+ */
+async function waitFor(
+  check: () => boolean,
+  timeoutMs = 3000,
+  stepMs = 10
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (check()) return;
+    await sleep(stepMs);
+  }
+  throw new Error('waitFor 超时：条件在预期时间内没有成立');
+}
+
 function makeDirective(id: string, text: string, mode?: 'ic' | 'ooc'): RoomDirectiveEvent {
   return {
     kind: 'directive',
@@ -107,11 +124,13 @@ test('IC 指令进 DM 收集箱；OOC 只进动态流不上抛', async () => {
   await guestUplink(transport, 'p-guest', {
     pendingDirective: makeDirective('dir-ic', '我踹开门', 'ic'),
   });
-  await sleep(60);
+  await waitFor(() => inbox.some((d) => d.directiveId === 'dir-ic'));
   await guestUplink(transport, 'p-guest', {
     pendingDirective: makeDirective('dir-ooc', '这boss设计得真坑', 'ooc'),
   });
-  await sleep(60);
+  await waitFor(
+    () => host.currentSnapshot.events.filter((e) => e.kind === 'directive').length === 2
+  );
   host.stop();
 
   assert.deepEqual(inbox.map((d) => d.directiveId), ['dir-ic'], '只有 IC 进 DM 收件箱');
@@ -134,12 +153,13 @@ test('指令按 directiveId 去重：同一槽位重复上行只消费一次', a
     onDirective: (d) => seen.push(d.directiveId),
   });
   await host.start();
-  // 同一个 directiveId 连续写三次（模拟心跳重发）
+  // 同一个 directiveId 连续写三次（模拟心跳重发）；每写完一行都确定性驱动一轮轮询，
+  // 确保去重逻辑真的面对了重复上行，而不是靠 sleep 碰运气。
   for (let i = 0; i < 3; i++) {
     await guestUplink(transport, 'p-guest', {
       pendingDirective: makeDirective('dir-dup', '我调查脚印', 'ic'),
     });
-    await sleep(40);
+    await host.pollOnce();
   }
   host.stop();
   assert.deepEqual(seen, ['dir-dup']);
@@ -160,14 +180,12 @@ test('掷骰经 pendingRoll 单槽位去重进事件流，rollId 唯一消费', 
     onRoll: (r) => rolls.push(r),
   });
   await host.start();
-  await guestUplink(transport, 'p-guest', {
-    pendingRoll: { ...makeRoll('roll-1', true), characterName: '调查员' },
-  });
-  await sleep(40);
-  await guestUplink(transport, 'p-guest', {
-    pendingRoll: { ...makeRoll('roll-1', true), characterName: '调查员' },
-  });
-  await sleep(40);
+  for (let i = 0; i < 2; i++) {
+    await guestUplink(transport, 'p-guest', {
+      pendingRoll: { ...makeRoll('roll-1', true), characterName: '调查员' },
+    });
+    await host.pollOnce();
+  }
   host.stop();
 
   assert.deepEqual(rolls.map((r) => r.rollId), ['roll-1']);

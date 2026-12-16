@@ -4,8 +4,12 @@ import { Alert, Badge, Button, Modal, SectionCard, Select } from './ui/index.ts'
 import { cn } from './ui/cn.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
 import { PricingTimeline } from './PricingTimeline.tsx';
+import { ContextDiagnosticAction } from './ContextDiagnosticAction.tsx';
 import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
-import { diagnoseContextCost, estimateContextCost } from '../utils/contextDiagnostics.ts';
+import {
+  diagnoseContextCost,
+  estimateContextCost,
+} from '../utils/contextDiagnostics.ts';
 import { formatMinuteOfDay, formatWindowRange, localMinuteOfDay } from '../utils/pricingClock.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
 import {
@@ -67,6 +71,10 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
   const [fogCharacterId, setFogCharacterId] = useState('');
   const [fogMode, setFogMode] = useState<'isolated' | 'known'>('isolated');
   const [fogPicked, setFogPicked] = useState<string[]>([]);
+  /** 一键把本地小上下文模型收紧到安全窗口（由诊断卡片携带具体数值） */
+  const applyContextWindowPreset = (preset: { contextWindow: number; maxTokens: number }) => {
+    actions.updateApiConfig({ contextWindow: preset.contextWindow, maxTokens: preset.maxTokens });
+  };
 
   const fogChoices = useMemo(() => {
     const out: Array<{ id: string; name: string }> = [];
@@ -286,18 +294,12 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
                   )
                 }
                 action={
-                  d.actionLabel && d.settingsTab ? (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onClose();
-                        onOpenSettings(d.settingsTab!);
-                      }}
-                      className="cursor-pointer whitespace-nowrap text-[11px] underline"
-                    >
-                      {d.actionLabel}
-                    </button>
-                  ) : undefined
+                  <ContextDiagnosticAction
+                    diagnostic={d}
+                    onClose={onClose}
+                    onOpenSettings={onOpenSettings}
+                    onApplyPreset={applyContextWindowPreset}
+                  />
                 }
               >
                 {d.detail}

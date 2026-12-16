@@ -190,6 +190,12 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
   // 摘要字数上限收敛到合法区间：脏数据或旧版本缺省都回落到默认值
   apiConfig.summaryCharLimit = resolveSummaryCharLimit(apiConfig.summaryCharLimit);
   if (typeof apiConfig.autoFactGuard !== 'boolean') apiConfig.autoFactGuard = undefined;
+  apiConfig.replyLengthChars =
+    typeof apiConfig.replyLengthChars === 'number' &&
+    Number.isFinite(apiConfig.replyLengthChars) &&
+    apiConfig.replyLengthChars > 0
+      ? Math.min(3000, Math.max(60, Math.round(apiConfig.replyLengthChars)))
+      : undefined;
   // 流式等待上限：顶层与每个接口档位各自收敛（0 = 不限，负数/NaN 回默认）
   apiConfig.firstTokenTimeoutSec = normalizeStreamTimeoutSec(
     apiConfig.firstTokenTimeoutSec,

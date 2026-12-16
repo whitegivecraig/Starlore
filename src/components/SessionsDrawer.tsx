@@ -270,7 +270,10 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
 
   return (
     <div className="flex h-full w-full flex-col">
-      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+      <header
+        className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 pb-3"
+        style={{ paddingTop: 'max(0.75rem, var(--safe-top, env(safe-area-inset-top, 0px)))' }}
+      >
         <h2 className="flex min-w-0 items-center gap-1 text-sm font-semibold text-fg">
           {headerLeading}
           <span className="truncate">剧情存档与分支</span>

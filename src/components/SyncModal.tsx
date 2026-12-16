@@ -664,10 +664,11 @@ export const SyncModal: React.FC<SyncModalProps> = ({
                   </Button>
                   <Button
                     size="xs"
+                    variant={exportedCode.length > 2900 && !exportedCode.startsWith('SL-') ? 'primary' : undefined}
                     icon={<Download className="h-3.5 w-3.5" />}
                     onClick={handleDownloadExportedCode}
                   >
-                    存为文件
+                    {exportedCode.length > 2900 && !exportedCode.startsWith('SL-') ? '存为文件（推荐）' : '存为文件'}
                   </Button>
                   {shareUrl && (
                     <Button

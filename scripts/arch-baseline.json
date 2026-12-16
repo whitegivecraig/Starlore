@@ -36,7 +36,7 @@
   "src/utils/opfsVault.ts": 527,
   "src/utils/packLinter.ts": 641,
   "src/utils/promptBuilder.ts": 850,
-  "src/utils/relayHost.ts": 820,
+  "src/utils/relayHost.ts": 833,
   "src/utils/roomProtocol.ts": 951,
   "src/utils/sessionMemory/summarize.ts": 573,
   "src/utils/stageBridge.ts": 550,

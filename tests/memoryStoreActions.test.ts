@@ -16,6 +16,7 @@ import {
 } from '../src/store/domains/memoryFactActions.ts';
 import { branchSessionInState } from '../src/store/domains/sessionActions.ts';
 import { mergePersistedState } from '../src/utils/syncBundle.ts';
+import { MAX_SESSION_FACTS } from '../src/utils/memory/factStore.ts';
 
 function makeMessages(n: number): ChatMessage[] {
   return Array.from({ length: n }, (_, i) => ({
@@ -189,6 +190,51 @@ test('updateSessionFactsInState: 更新账本与水位线，清空时删键', ()
   assert.equal(session.memoryWatermark, 4, '非法水位线不得覆盖既有值');
   // 不存在的会话原样返回
   assert.equal(updateSessionFactsInState(state, 'nope', () => []), state);
+});
+
+test('updateSessionFactsInState: 超 160 上限时收敛账本，保 pinned 与早期 active 关键事实', () => {
+  const state = makeState();
+  // 201 条：1 条 pinned（superseded）+ 40 条早期 active 关键事实 + 160 条后期 resolved
+  const injected: SessionFact[] = [
+    makeFact({
+      id: 'fact-pin',
+      subject: '序章锚点',
+      status: 'superseded',
+      pinned: true,
+      updatedAt: 1,
+    }),
+    ...Array.from({ length: 40 }, (_, i) =>
+      makeFact({
+        id: `fact-early-${i}`,
+        subject: `早期关键${i}`,
+        aliases: [],
+        status: 'active',
+        updatedAt: 2 + i,
+      })
+    ),
+    ...Array.from({ length: MAX_SESSION_FACTS }, (_, i) =>
+      makeFact({
+        id: `fact-late-${i}`,
+        subject: `后期线索${i}`,
+        aliases: [],
+        status: 'resolved',
+        updatedAt: 100 + i,
+      })
+    ),
+  ];
+  const next = updateSessionFactsInState(state, 's1', () => injected);
+  const kept = next.sessions[0].memoryFacts!;
+
+  assert.equal(kept.length, MAX_SESSION_FACTS, '超出上限应收敛到 MAX_SESSION_FACTS');
+  assert.ok(kept.some((f) => f.subject === '序章锚点'), 'pinned 绝不淘汰');
+  assert.ok(
+    injected
+      .filter((f) => f.status === 'active')
+      .every((f) => kept.some((k) => k.id === f.id)),
+    '40 条早期 active 关键事实全部留存（active 优先于 resolved）'
+  );
+  const keptResolved = kept.filter((f) => f.status === 'resolved').length;
+  assert.equal(keptResolved, MAX_SESSION_FACTS - 41, '名额不足时先挤掉 resolved');
 });
 
 test('promoteFactToWorldbookInState: 写入绑定世界书并幂等防重', () => {

@@ -25,6 +25,7 @@ import {
   normalizeBalanceError,
 } from '../../utils/balanceClient.ts';
 import { isTauriOrigin } from '../../utils/syncUrl.ts';
+import { ApiConnectionProbe } from './ApiConnectionProbe.tsx';
 import {
   Alert,
   Button,
@@ -382,6 +383,7 @@ export const ApiPanel: React.FC = () => {
             {modelErr.hint}
           </Alert>
         )}
+        <ApiConnectionProbe apiConfig={apiConfig} isTauri={isTauriRuntime} onApplyBaseUrl={(url) => updateApiConfig({ baseUrl: url })} />
       </SectionCard>
       </div>
 
@@ -451,17 +453,13 @@ export const ApiPanel: React.FC = () => {
                 <option value="generic">云端 / 通用</option>
               </Select>
             </Field>
+            <Field label="每次回复字数">
+              <Select value={String(apiConfig.replyLengthChars ?? 0)} onChange={(e) => { const c = parseInt(e.target.value, 10) || 0; const m = c > 0 ? Math.ceil(c * 1.8) : 0; updateApiConfig({ replyLengthChars: c > 0 ? c : undefined, ...(m > apiConfig.maxTokens ? { maxTokens: Math.min(8192, m) } : {}) }); }}>
+                {[[0, '不限制（自由发挥）'], [180, '简短（约 130–180 字）'], [350, '适中（约 250–350 字）'], [700, '长文（约 500–700 字）'], [1200, '超长（约 860–1200 字）']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </Select>
+            </Field>
             <Field label="最大回复 Token">
-              <Input
-                type="number"
-                min={128}
-                max={8192}
-                value={apiConfig.maxTokens}
-                onChange={(e) =>
-                  updateApiConfig({ maxTokens: parseInt(e.target.value, 10) || 1024 })
-                }
-                className="py-1.5"
-              />
+              <Input type="number" min={128} max={8192} value={apiConfig.maxTokens} onChange={(e) => updateApiConfig({ maxTokens: parseInt(e.target.value, 10) || 1024 })} className="py-1.5" />
             </Field>
             <Field label="上下文消息数">
               <Input

@@ -441,7 +441,10 @@ export const TopBar: React.FC<TopBarProps> = ({
     ));
 
   return (
-    <header className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 py-2 backdrop-blur-md">
+    <header
+      className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 pb-2 backdrop-blur-md"
+      style={{ paddingTop: 'max(0.5rem, var(--safe-top, env(safe-area-inset-top, 0px)))' }}
+    >
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {leadingExtra}
         {showMenuButton && (

@@ -6,6 +6,32 @@
 
 ---
 
+## [0.6.1] - 2026-12-16
+
+### 用户反馈直修（M0）
+
+- **控制每次 AI 回复字数**：`ApiConfig` 新增 `replyLengthChars`（60–3000 字，`stateNormalizer` 自动收敛），在提示词 `scene_rules` 注入 `【回复篇幅】` 自然收尾引导；设置页「常用生成与上下文预算」新增「每次回复字数」预设（不限 / 简短 ~180 字 / 适中 ~350 字 / 长文 ~700 字 / 超长 ~1200 字），并自动抬高 `maxTokens` 下限防半句掐断。
+- **中转站 API 一键对话连通性检测**：新增 [`apiConnectionTest.ts`](src/components/settings/apiConnectionTest.ts) 与 [`ApiConnectionProbe.tsx`](src/components/settings/ApiConnectionProbe.tsx)（接入 `ApiPanel`），发 16 token 真对话握手并测量延迟，分步诊断地址格式、缺 Key/模型、缺 `/v1`（支持一键修正并重测）、401/403/404、协议错配与 Web CORS 拦截。
+
+### 记忆引擎 2.1（旧存档迁移 / 本地防爆 / 测试稳定）
+
+- **旧摘要一键迁入事实账本**：`MemoryFactsSection` 新增「从旧摘要提取锚点」按钮，对 legacy 滚动摘要按句切段后复用 `scanDialogueEntities` 提取引号专名，零 LLM 调用生成初始 `SessionFact` 卡片；大小写去重、幂等可重复点击，guard 来源不覆盖 manual/llm 已确立陈述，解决老存档升级后没有【锚点速览】的问题（纯函数 `src/utils/memory/legacyMigrate.ts` + 7 条回归）。
+- **本地模型上下文防爆一键修复**：上下文透视面板在检测到本地 Base URL 且估算提示词超过 6,500 token 时给出「一键收紧本地窗口」，直接写入 `contextWindow: 14` + `maxTokens: 320`（`local-prefill-8k` 诊断卡片携带 `applyContextWindow` 载荷），已应用后按钮置灰并回显参数，避免 LM Studio 8K 模型卡在 PROCESSINGPROMPT。
+- **`npm test` 稳定性收口**：`roomStep2` / `relayHost` 计时敏感用例改为条件轮询（`waitFor`）与确定性 `pollOnce()`，消除硬编码 sleep；`RelayHost.publish/publishSoon` 增加运行态守卫，`stop()/handoverTo()` 后在途 tick 不再写快照（异步清理竞态）；`package.json` 的 `test` 固定为串行 `--test-concurrency=1`，用例数不再随并行调度抖动。连续 10 次全量 **1,070 / 1,070 通过、fail 0**，日志见 `docs/qa/test-stability-10x-v061.log`。
+- **千轮级真机回归（qwen06b 全量 GPU，1,000 轮 / 26.1 min）**：事实账本留存 **12/12**、推翻状态 **resolved**、提示词峰值 **10,153 字 ≤ 10,500**（第 40 轮后进入平台期）、同义转述 **4/4** 经锚点速览命中；末轮拼装 **46.21 ms**，收尾 100 轮均值 50.53 / P95 59.27 ms（P95 逼近 60 ms 门禁线，已列为观察项）。报告见 [`docs/qa/dogfood-v061-memory-1k.md`](docs/qa/dogfood-v061-memory-1k.md)。
+- **上下文透视面板拆分**：新增 `src/components/ContextDiagnosticAction.tsx` 承接诊断卡片的快捷操作（一键收紧窗口 / 跳转设置页）与「已应用」反馈态，`ContextInspectorModal.tsx` 从 608 行回落到 568 行（原 562 基线 + 容差内），避免继续在原文件堆叠。
+- **架构基线说明（显式放宽）**：`src/utils/relayHost.ts` 因新增并发守卫（`publishSoon/publish` 运行态判断）与测试钩子 `pollOnce()` 增至 833 行，超过基线 820 + 容差 10；已按 `arch-guard --update-baseline` 的既定流程把该文件基线更新为 833，在此说明原因（改动仅 4 行守卫 + 6 行测试钩子，暂无自然拆分缝）。
+- **160 条上限的 store 路径压力回归**：新增用例向真实 store 写路径注入 201 条事实（pinned + 早期 active + 后期 resolved），断言账本收敛到 `MAX_SESSION_FACTS`、pinned 与 40 条早期 active 关键事实全部留存、名额不足时优先挤掉 resolved（`tests/memoryStoreActions.test.ts`）。
+- **待确认：淘汰方向注释与实现相反**：`factStore.ts` 两处注释与既有用例名均称「同级越旧越先淘汰」，实现与该用例断言却是「同级保留最早、越新越先淘汰」。仅影响账本超 160 时的取舍，0.6.x 全部真机跑批（18 / 24 条）未触发，本轮未擅自改动，需确认预期语义后统一（见 QA 报告第三节）。
+
+### 移动端安全区、同步引导与发版瘦身（M2 / M3）
+
+- **全局安全区与移动端适配**：`src/index.css` 定义 `--safe-top` / `--safe-bottom`，`TopBar`、`SessionsDrawer` 顶部、`Composer` 与 `Overlay` 底部统一消费安全区变量；`SyncModal` 离线同步码超出 2900 字符二维码上限时主动将「存为文件（推荐）」置为主按钮。
+- **Rust Release 瘦身与 E2E 扩充**：`src-tauri/Cargo.toml` 补齐 `[profile.release]`（`opt-level = "s"` / `lto = true` / `codegen-units = 1` / `strip = true` / `panic = "abort"`）；`scripts/e2e-browser.mjs` 扩至 **15 步**（新增设置页连通性/回复字数控件校验与 375×740 移动端无溢出、顶栏/输入区不重叠校验）。
+- **最终门禁实测**：`check:arch` 通过；`oxlint` 0 warning / 0 error；`tsc -b` 0 error；`npm test` **1,074 / 1,074**；入口 JS gzip **114.3 KB / 116.0 KB**；`bench:perf` 中位 **39.5 ms**；`npm run test:e2e` **15 / 15、0 page error**。
+
+---
+
 ## [0.6.0] - 2026-12-15
 
 ### 记忆引擎 2.0（封存 / 账本 / 召回）

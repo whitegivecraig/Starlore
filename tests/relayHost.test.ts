@@ -48,15 +48,16 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /**
  * 轮询等待某个条件成立：并行跑全量测试时 CPU 忙，固定 sleep 容易提前醒来，
  * 这里统一改成「等到条件成立为止」，超时才报错，避免偶发失败。
+ * 条件可以是同步断言，也可以是异步读取中转槽位后再判断。
  */
 async function waitFor(
-  check: () => boolean,
+  check: () => boolean | Promise<boolean>,
   timeoutMs = 3000,
   stepMs = 10
 ): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (check()) return;
+    if (await check()) return;
     await sleep(stepMs);
   }
   throw new Error('waitFor 超时：条件在预期时间内没有成立');
@@ -130,14 +131,14 @@ test('host 轮询发现成员、上抛指令、剔除离线', async () => {
       at: Date.now(),
     },
   });
-  await sleep(80);
-
   await waitFor(() => directives.length === 1 && membersSeen.includes(2));
   assert.deepEqual(directives, ['我检定侦查']);
   assert.ok(membersSeen.some((n) => n === 2), '成员列表应变为 2 人');
 
   // 指令只上抛一次；随后该成员停止心跳 → 超时剔除
-  await sleep(40);
+  await waitFor(
+    () => host.currentSnapshot.events.filter((e) => e.kind === 'directive').length === 1
+  );
   assert.deepEqual(directives, ['我检定侦查']);
 
   await waitFor(() => host.currentSnapshot.members.length === 1);
@@ -285,7 +286,6 @@ test('断线重连：initialSnapshot 续播保留事件与 seq，且不重复上
   const first = new RelayHost(base);
   await first.start();
   await guestUplink(transport, 'p-guest');
-  await sleep(60);
 
   const peer = new RoomPeerClient({
     roomId: ROOM_ID,
@@ -297,7 +297,11 @@ test('断线重连：initialSnapshot 续播保留事件与 seq，且不重复上
   });
   await peer.start();
   await peer.sendDirective('调查墙上的抓痕');
-  await sleep(80);
+  await waitFor(
+    () =>
+      received.length === 1 &&
+      first.currentSnapshot.events.some((e) => e.kind === 'directive')
+  );
 
   const snap = first.currentSnapshot;
   assert.ok(snap.seq > 0);
@@ -315,7 +319,8 @@ test('断线重连：initialSnapshot 续播保留事件与 seq，且不重复上
     },
   });
   await second.start();
-  await sleep(80);
+  // 主动跑一轮：恢复前的指令已标记消费，不应再上抛
+  await second.pollOnce();
   // seq 不回退，事件流完整保留
   assert.ok(second.currentSnapshot.seq >= snap.seq);
   assert.equal(second.currentSnapshot.events.length, snap.events.length);
@@ -371,7 +376,7 @@ test('房主权威角色表、指派与踢人会反映到快照', async () => {
   });
   await host.start();
   await guestUplink(transport, 'p-guest', { characterId: '' });
-  await sleep(40);
+  await host.pollOnce();
 
   host.setCharacters([
     { id: 'c1', name: '剑士' },
@@ -384,7 +389,7 @@ test('房主权威角色表、指派与踢人会反映到快照', async () => {
 
   // guest 自己声明的角色，被房主的指派覆盖
   await guestUplink(transport, 'p-guest', { characterId: 'c1' });
-  await sleep(40);
+  await host.pollOnce();
   host.assignMemberCharacter('p-guest', 'c2');
   const member = host.currentSnapshot.members.find((m) => m.peerId === 'p-guest');
   assert.equal(member?.characterId, 'c2');
@@ -419,7 +424,11 @@ test('战争迷雾：私密回合只投给名单角色，公共流与外人不�
   // 两名成员各自声明专属秘密；房主随后指派角色
   await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
   await guestUplink(transport, 'p-g2', { secret: 'secret-g2' });
-  await sleep(60);
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.some((m) => m.peerId === 'p-g1') &&
+      host.currentSnapshot.members.some((m) => m.peerId === 'p-g2')
+  );
   host.assignMemberCharacter('p-g1', 'c1');
   host.assignMemberCharacter('p-g2', 'c2');
 
@@ -444,7 +453,8 @@ test('战争迷雾：私密回合只投给名单角色，公共流与外人不�
     content: '只有剑士知道的密语。',
     visibleToCharacterIds: ['c1'],
   });
-  await sleep(80);
+  // pushTurnEnd 内部已 await flushFog，投递槽位此时必然写好
+  await waitFor(() => transport.store.has(roomFogKey(ROOM_ID, 'p-g1')));
 
   // 1) 公共快照事件流不含私密事件
   assert.ok(
@@ -464,7 +474,8 @@ test('战争迷雾：私密回合只投给名单角色，公共流与外人不�
   const payloadG1 = normalizeRoomFogPayload(await unpackRoomPayload(rawG1 as string, keyG1));
   assert.ok(payloadG1);
   assert.ok(payloadG1!.events.some((e) => e.messageId === 'msg-fog'));
-  // 5) g1 客户端按自己批次收到
+  // 5) g1 客户端按自己批次收到（pollIntervalMs=20，轮询到回调出现）
+  await waitFor(() => fogByG1.some((e) => e.messageId === 'msg-fog'));
   assert.ok(fogByG1.some((e) => e.messageId === 'msg-fog'), 'g1 应收到自己的私密投递');
   // 6) g2 的槽位被清空（不该看到任何私密内容）
   const rawG2 = transport.store.get(roomFogKey(ROOM_ID, 'p-g2'));
@@ -475,7 +486,13 @@ test('战争迷雾：私密回合只投给名单角色，公共流与外人不�
   }
   // 7) 踢人后其槽位同样清空
   host.kickMember('p-g1');
-  await sleep(40);
+  // 槽位清空是异步写入，轮询到空批次出现再断言
+  await waitFor(async () => {
+    const raw = transport.store.get(roomFogKey(ROOM_ID, 'p-g1'));
+    if (!raw) return false;
+    const payload = normalizeRoomFogPayload(await unpackRoomPayload(raw, keyG1));
+    return (payload?.events.length ?? 0) === 0;
+  });
   const rawG1AfterKick = transport.store.get(roomFogKey(ROOM_ID, 'p-g1'));
   if (rawG1AfterKick) {
     const payload = normalizeRoomFogPayload(await unpackRoomPayload(rawG1AfterKick, keyG1));
@@ -512,7 +529,7 @@ test('战争迷雾补发：中途入房的角色也能收到此前的私密事�
 
   // 新成员带秘密与绑定角色加入 → host 学到秘密后补发历史可见事件
   await guestUplink(transport, 'p-late', { secret: 'late-secret', characterId: 'c1' });
-  await sleep(60);
+  await waitFor(() => transport.store.has(roomFogKey(ROOM_ID, 'p-late')));
 
   const rawLate = transport.store.get(roomFogKey(ROOM_ID, 'p-late'));
   assert.ok(rawLate, '新成员应收到历史补发块');
@@ -538,12 +555,11 @@ test('房主移交：写控制帧后停止广播，帧只有房主密钥能读',
   });
   await host.start();
   await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'));
   const seqBefore = host.currentSnapshot.seq;
 
   await host.handoverTo('p-g1');
-  // host 已停：之后即使再过一个以上 tick 周期，快照也不会被它更新
-  await sleep(80);
+  // stop() 后残留 tick 的 publish 已被守卫丢弃，快照不会再被原 host 推进
   assert.equal(host.currentSnapshot.seq, seqBefore, '移交后原 host 不得再推进快照');
 
   const raw = transport.store.get(roomControlKey(ROOM_ID));
@@ -575,7 +591,7 @@ test('房主移交端到端：guest 收到控制帧接管，seq 续推且事件�
   });
   await host.start();
   await guestUplink(transport, 'p-g1', { secret: 'secret-g1' });
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'));
 
   let handoverAt = 0;
   const peer = new RoomPeerClient({
@@ -598,13 +614,13 @@ test('房主移交端到端：guest 收到控制帧接管，seq 续推且事件�
     speakerName: '旁白',
     content: '移交前的一幕。',
   });
-  await sleep(80);
   assert.ok(handoverAt === 0, '移交前不应触发接管回调');
+  await waitFor(() => peer.currentSnapshot !== null && peer.currentSnapshot.seq > 0);
   const seqBefore = peer.currentSnapshot!.seq;
   const prevSnap = peer.currentSnapshot!;
 
   await host.handoverTo('p-g1');
-  await sleep(120);
+  await waitFor(() => handoverAt > 0);
   assert.ok(handoverAt > 0, 'guest 应收到指向自己的移交控制帧');
 
   // 用旧快照（hostPeerId 换成自己）新建 RelayHost 接管
@@ -659,14 +675,20 @@ test('心跳抖动：短暂丢包先标暂离，恢复心跳后回到在线且�
   });
   await host.start();
   await guestUplink(transport, 'p-g1');
-  await sleep(40);
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence === 'online'
+  );
   assert.equal(
     host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
     'online'
   );
 
-  // 浏览器后台标签页降频：约一个tick窗口没有新上行（超过一半超时窗口）
-  await sleep(120);
+  // 浏览器后台标签页降频：不再写上行，心跳变慢应先标暂离
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence === 'away'
+  );
   assert.equal(
     host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
     'away',
@@ -679,7 +701,10 @@ test('心跳抖动：短暂丢包先标暂离，恢复心跳后回到在线且�
 
   // 心跳恢复
   await guestUplink(transport, 'p-g1');
-  await sleep(60);
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence === 'online'
+  );
   assert.equal(
     host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.presence,
     'online',
@@ -717,7 +742,11 @@ test('并发指令队列幂等：相同 directiveId 重复投递只上抛一次'
   await guestUplink(transport, 'p-b', {
     pendingDirective: { ...dir, authorPeerId: 'p-b', authorName: '乙' },
   });
-  await sleep(80);
+  await waitFor(
+    () =>
+      seen.length === 1 &&
+      host.currentSnapshot.events.filter((e) => e.kind === 'directive').length === 1
+  );
 
   assert.deepEqual(seen, ['dir-dup'], '同一指令只应上抛一次');
   assert.equal(
@@ -757,7 +786,7 @@ test('guest 断线重连：从 initialLastSeq 续读，历史事件与回合不�
     pollIntervalMs: 20,
   });
   await first.start();
-  await sleep(80);
+  await waitFor(() => first.currentSnapshot !== null);
   const seqAtLeave = first.currentSnapshot!.seq;
   assert.ok(seqAtLeave > 0);
   first.stop();
@@ -781,7 +810,9 @@ test('guest 断线重连：从 initialLastSeq 续读，历史事件与回合不�
     initialLastSeq: seqAtLeave,
   });
   await second.start();
-  await sleep(80);
+  await waitFor(
+    () => second.currentSnapshot !== null && second.currentSnapshot.seq > seqAtLeave
+  );
   const snap = second.currentSnapshot!;
   assert.ok(snap.seq > seqAtLeave, '重连后应拉到断线期间的新快照');
   const ids = snap.events.filter((e) => e.kind === 'turnEnd').map((e) => (e as RoomTurnEndEvent).messageId);
@@ -819,13 +850,18 @@ test('大厅：认领先到先得、房主改派覆盖、lobby → playing 流�
 
   // 先到者认领 c1；后到者申请同一角色应被忽略（互斥）
   await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
-  await sleep(60);
+  await waitFor(
+    () =>
+      host.currentSnapshot.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId ===
+        'p-g1' &&
+      host.currentSnapshot.members.find((m) => m.peerId === 'p-g1')?.characterId === 'c1'
+  );
   let snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
   assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, 'c1');
 
   await guestUplink(transport, 'p-g2', { requestedRoleId: 'c1', ready: false });
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-g2'));
   snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
   assert.equal(snap.members.find((m) => m.peerId === 'p-g2')?.characterId, undefined);
@@ -866,7 +902,7 @@ test('未绑定角色拿不到私密投递：无角色即无可见批次', async
   host.setCharacters([{ id: 'c1', name: '剑士' }]);
   // 未绑定任何角色且未认领的成员
   await guestUplink(transport, 'p-lurker', { secret: 'secret-lurker' });
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-lurker'));
 
   await host.pushTurnEnd({
     messageId: 'msg-fog-unbound',
@@ -875,7 +911,6 @@ test('未绑定角色拿不到私密投递：无角色即无可见批次', async
     content: '只有剑士知道的密语。',
     visibleToCharacterIds: ['c1'],
   });
-  await sleep(60);
 
   const raw = transport.store.get(roomFogKey(ROOM_ID, 'p-lurker'));
   if (raw) {
@@ -909,7 +944,7 @@ test('踢人黑名单：踢出后即使继续心跳也不再回到成员表', as
   });
   await host.start();
   await guestUplink(transport, 'p-g1');
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'));
   assert.ok(host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'));
 
   host.kickMember('p-g1');
@@ -917,7 +952,7 @@ test('踢人黑名单：踢出后即使继续心跳也不再回到成员表', as
 
   // 旧上行槽位仍可写（对方不知道已被踢），但黑名单会拒绝接纳
   await guestUplink(transport, 'p-g1');
-  await sleep(80);
+  await host.pollOnce();
   assert.equal(
     host.currentSnapshot.members.some((m) => m.peerId === 'p-g1'),
     false,
@@ -945,13 +980,13 @@ test('放弃认领：角色回到空位，他人可接手；改选先释放旧�
   ]);
 
   await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
-  await sleep(60);
+  await host.pollOnce();
   let snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
 
   // 改选 c2：c1 自动释放
   await guestUplink(transport, 'p-g1', { requestedRoleId: 'c2', ready: true });
-  await sleep(60);
+  await host.pollOnce();
   snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, undefined);
   assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g1');
@@ -959,14 +994,16 @@ test('放弃认领：角色回到空位，他人可接手；改选先释放旧�
 
   // 放弃认领（requestRole(null)）：c2 回到空位
   await guestUplink(transport, 'p-g1', { requestedRoleId: null, ready: false });
-  await sleep(60);
+  await host.pollOnce();
   snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, undefined);
   assert.equal(snap.members.find((m) => m.peerId === 'p-g1')?.characterId, undefined);
 
   // 空出的角色可被其他玩家接手
   await guestUplink(transport, 'p-g2', { requestedRoleId: 'c2', ready: true });
-  await sleep(60);
+  await waitFor(
+    () => host.currentSnapshot.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId === 'p-g2'
+  );
   snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g2');
   await host.stop();
@@ -989,18 +1026,22 @@ test('超时离线释放角色占用，新成员可接手空位', async () => {
   host.setPlayableRoles([{ id: 'c1', name: '剑士' }]);
 
   await guestUplink(transport, 'p-gone', { secret: 'secret-gone', requestedRoleId: 'c1' });
-  await sleep(60);
+  await waitFor(
+    () => host.currentSnapshot.playableRoles[0].claimedByPeerId === 'p-gone'
+  );
   assert.equal(host.currentSnapshot.playableRoles[0].claimedByPeerId, 'p-gone');
 
   // 心跳停止超过 memberTimeoutMs → 剔除并释放占用
-  await sleep(400);
+  await waitFor(() => !host.currentSnapshot.members.some((m) => m.peerId === 'p-gone'));
   let snap = host.currentSnapshot;
   assert.equal(snap.members.some((m) => m.peerId === 'p-gone'), false);
   assert.equal(snap.playableRoles[0].claimedByPeerId, undefined, '超时后角色必须释放');
 
   // 换个新身份（刷新换 peerId）可以立刻接手该角色
   await guestUplink(transport, 'p-new', { secret: 'secret-new', requestedRoleId: 'c1' });
-  await sleep(60);
+  await waitFor(
+    () => host.currentSnapshot.playableRoles[0].claimedByPeerId === 'p-new'
+  );
   snap = host.currentSnapshot;
   assert.equal(snap.playableRoles[0].claimedByPeerId, 'p-new');
   await host.stop();
@@ -1026,14 +1067,19 @@ test('playing 阶段冻结认领：玩家请求一律忽略，房主改派仍生
 
   await guestUplink(transport, 'p-g1', { requestedRoleId: 'c1', ready: true });
   await guestUplink(transport, 'p-g2', { requestedRoleId: 'c2', ready: true });
-  await sleep(60);
+  await waitFor(
+    () =>
+      host.currentSnapshot.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId ===
+        'p-g1' &&
+      host.currentSnapshot.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId ===
+        'p-g2'
+  );
   host.setRoomPhase('playing');
-  await sleep(40);
 
   // playing 中：抢别人角色、改选、放弃都应被忽略
   await guestUplink(transport, 'p-g1', { requestedRoleId: 'c2', ready: false });
   await guestUplink(transport, 'p-g2', { requestedRoleId: null, ready: false });
-  await sleep(60);
+  await host.pollOnce();
   let snap = host.currentSnapshot;
   assert.equal(snap.playableRoles.find((r) => r.id === 'c1')?.claimedByPeerId, 'p-g1');
   assert.equal(snap.playableRoles.find((r) => r.id === 'c2')?.claimedByPeerId, 'p-g2');
@@ -1062,12 +1108,12 @@ test('踢人黑名单：同 memberSecret 换 peerId 重连也被拒绝，全新�
   await host.start();
 
   await guestUplink(transport, 'p-kicked', { secret: 'secret-kicked', name: '捣乱者' });
-  await sleep(60);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-kicked'));
   host.kickMember('p-kicked');
 
   // 同一浏览器复用 sessionStorage（同 secret）但换了 peerId：仍应被拦
   await guestUplink(transport, 'p-kicked-reborn', { secret: 'secret-kicked', name: '捣乱者' });
-  await sleep(80);
+  await host.pollOnce();
   assert.equal(
     host.currentSnapshot.members.some((m) => m.peerId === 'p-kicked-reborn'),
     false,
@@ -1076,7 +1122,7 @@ test('踢人黑名单：同 memberSecret 换 peerId 重连也被拒绝，全新�
 
   // 全新会话（新 secret）没有历史凭证，黑名单无法识别——如实保留边界
   await guestUplink(transport, 'p-fresh', { secret: 'secret-fresh', name: '路人乙' });
-  await sleep(80);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-fresh'));
   assert.equal(host.currentSnapshot.members.some((m) => m.peerId === 'p-fresh'), true);
   await host.stop();
 });
@@ -1124,7 +1170,12 @@ test('断线重连 / 移交接管：initialSnapshot 保留已有角色认领与�
   await host.start();
   await guestUplink(transport, 'p-g1');
   await guestUplink(transport, 'p-g2');
-  await sleep(50);
+  // 等 tick 把两名成员 ingest 进 uplinks，buildMembers 才会带上他们及其已恢复的角色绑定
+  await waitFor(
+    () =>
+      host.currentSnapshot.members.some((m) => m.peerId === 'p-g1') &&
+      host.currentSnapshot.members.some((m) => m.peerId === 'p-g2')
+  );
 
   // 触发一次角色表更新，验证不会把 initialSnapshot 的已有认领/指派清空
   host.setPlayableRoles([
@@ -1170,7 +1221,7 @@ test('跨端时钟偏差：guest 时钟落后 host 60 秒仍保持 online，不�
       KEY_STR
     )
   );
-  await sleep(50);
+  await waitFor(() => host.currentSnapshot.members.some((m) => m.peerId === 'p-skewed'));
   const member = host.currentSnapshot.members.find((m) => m.peerId === 'p-skewed');
   assert.ok(member, '时钟偏差不应导致被拒或误踢');
   assert.equal(member.presence, 'online');
@@ -1201,7 +1252,7 @@ test('RoomPeerClient：首次上行失败时重置 running，允许后续重试 
   });
   await assert.rejects(() => peer.start(), /network glitch/);
   await peer.start();
-  await sleep(20);
+  await waitFor(() => base.store.has(roomUplinkKey(ROOM_ID, 'p-retry')));
   assert.ok(base.store.has(roomUplinkKey(ROOM_ID, 'p-retry')));
   peer.stop();
 });

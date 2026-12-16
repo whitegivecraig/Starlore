@@ -175,7 +175,7 @@ async function main(): Promise<void> {
   const tokens = seeds.map((s) => ('token' in s ? s.token : s.subject));
   const tracker = new Map(tokens.map((t) => [t, { plantedAt: null as number | null, lostAt: null as number | null }]));
   const rows: Array<Record<string, unknown>> = [];
-  const samples: Array<{ turn: number; chars: number }> = [];
+  const samples: Array<{ turn: number; chars: number; buildMs: number }> = [];
   const paraphraseRows: Array<Record<string, unknown>> = [];
   let episodesSealed = 0;
   let guardCapturedTotal = 0;
@@ -194,10 +194,13 @@ async function main(): Promise<void> {
     ctx.history.push(msg('user', say, ctx.history.length));
 
     // —— 真实新链路：永恒记忆段（稳态封顶）+ 深层召回 + 正式拼装 ——
+    // 计时口径：buildEverMemorySection + RAG 预取 + buildPromptMessages 全链路
+    const tBuild = performance.now();
     const ever = buildEverMemorySection({ summaries: ctx.summaries, sessionId: session.id, facts: ctx.facts, recentMessages: ctx.history.slice(-4) });
     memoryStatsLast = ever.stats;
     const ragHits = prefetchRag(ctx);
     const built = buildPromptMessages({ character, persona, worldbook, history: ctx.history, apiConfig, cast, sceneMode: 'multi', localMemory: ever.text, memoryStats: ever.stats, worldState: session.worldState, precomputedRagHits: ragHits });
+    const buildMs = Math.round((performance.now() - tBuild) * 100) / 100;
     const promptText = built.messages.map((m) => String(m.content ?? '')).join('\n');
     const rawWindowText = ctx.history.slice(-20).map((m) => m.content).join('\n');
 
@@ -230,10 +233,10 @@ async function main(): Promise<void> {
     }
 
     if (turn % (MODE === '10k' ? 500 : 20) === 0 || turn === TURNS) {
-      samples.push({ turn, chars: promptText.length });
+      samples.push({ turn, chars: promptText.length, buildMs });
       const planted = tokens.filter((t) => tracker.get(t)!.plantedAt !== null);
       const alive = planted.filter((t) => promptText.includes(t));
-      console.log(`[probe] ${turn}/${TURNS}｜提示词 ${promptText.length} 字｜RAG ${(ragHits ?? []).length} 条｜在场暗号 ${alive.length}/${planted.length}｜已跑 ${Math.round((Date.now() - T0) / 1000)}s`);
+      console.log(`[probe] ${turn}/${TURNS}｜提示词 ${promptText.length} 字｜拼装 ${buildMs}ms｜RAG ${(ragHits ?? []).length} 条｜在场暗号 ${alive.length}/${planted.length}｜已跑 ${Math.round((Date.now() - T0) / 1000)}s`);
       fs.writeFileSync(`${OUT}.partial.json`, JSON.stringify({ generatedAt: new Date().toISOString(), mode: MODE, model: MODEL, turns: TURNS, done: turn, episodesSealed, guardCapturedFacts: guardCapturedTotal, samples, lastMemoryStats: memoryStatsLast }, null, 2));
     }
     rows.push({ turn, promptChars: promptText.length, ragHits: ragHits?.length ?? 0, seed: seed ? ('token' in seed ? seed.token : seed.subject) : overturn ? `推翻:${OVERTURN.target}` : para ? `转述:${para.target}` : null, replyChars: reply.length });
@@ -254,6 +257,8 @@ async function main(): Promise<void> {
   let retention: number | null = null;
   let overturnedStatus: string | null = null;
   let platformPeak = 0;
+  let avgTailBuildMs = 0;
+  let p95TailBuildMs = 0;
 
   console.log('\n===== 红线判定 =====');
   if (MODE === '60') {
@@ -268,6 +273,13 @@ async function main(): Promise<void> {
     overturnedStatus = ctx.facts.find((f) => f.subject === OVERTURN.target)?.status ?? 'missing';
     const late = samples.filter((s) => s.turn >= 40);
     platformPeak = late.reduce((m, s) => Math.max(m, s.chars), 0);
+    // 收尾 100 轮的拼装耗时稳定性（buildEverMemorySection + RAG + buildPromptMessages）
+    const tailSamples = samples.filter((s) => s.turn > TURNS - 100);
+    const sortedMs = tailSamples.map((s) => s.buildMs).sort((a, b) => a - b);
+    avgTailBuildMs =
+      Math.round((sortedMs.reduce((a, b) => a + b, 0) / Math.max(1, sortedMs.length)) * 100) / 100;
+    p95TailBuildMs = sortedMs[Math.min(sortedMs.length - 1, Math.floor(sortedMs.length * 0.95))] ?? 0;
+    console.log(`· 收尾 100 轮拼装耗时：均值 ${avgTailBuildMs}ms｜P95 ${p95TailBuildMs}ms（末轮 ${samples.at(-1)?.buildMs}ms）`);
     const paraHit = paraphraseRows.filter((r) => r.inEverMemory || r.inRag).length;
     // 红线严格按任务口径：账本留存 100% + 平台期峰值 ≤ 10,500；推翻/转述单独如实记录
     verdict200 = retention === 1 && platformPeak <= 10500;
@@ -289,6 +301,13 @@ async function main(): Promise<void> {
     samples,
     paraphrases: paraphraseRows,
     lastMemoryStats: memoryStatsLast,
+    buildTiming: {
+      sampleEvery: MODE === '10k' ? 500 : 20,
+      samples: samples.map((s) => ({ turn: s.turn, chars: s.chars, buildMs: s.buildMs })),
+      avgTailBuildMs,
+      p95TailBuildMs,
+      lastBuildMs: samples.at(-1)?.buildMs ?? null,
+    },
     rows,
     verdicts: { mode60: verdict60, mode200: verdict200, retention, overturnedStatus, platformPeak },
   };

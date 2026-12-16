@@ -220,6 +220,15 @@ export class RelayHost {
     }
   }
 
+  /**
+   * 测试 / 调试：立即驱动一轮轮询。
+   * 生产走 setInterval，单测用它把「等 sleep 碰运气」换成确定性推进。
+   */
+  async pollOnce(): Promise<void> {
+    if (!this.running || this.closed) return;
+    await this.tick();
+  }
+
   /** 关闭房间：打上 closedAt 再广播一次，guest 看到后会停止轮询 */
   async close(): Promise<void> {
     if (this.closed) return;
@@ -789,7 +798,8 @@ export class RelayHost {
 
   /** 主动发布：距上次不足最小间隔就留给下一轮 tick */
   private async publishSoon(): Promise<void> {
-    if (this.closed) return;
+    // stop() / handoverTo() 之后，在途的 tick 不得再写快照（异步清理竞态）
+    if (!this.running || this.closed) return;
     const minInterval = this.opts.minPublishIntervalMs ?? 800;
     if (this.now() - this.lastPublishAt < minInterval) {
       this.dirty = true;
@@ -808,6 +818,9 @@ export class RelayHost {
   }
 
   private publish(): Promise<void> {
+    // 已停止且未关闭（stop 后残留的 tick）直接丢弃本次发布；
+    // close() 走的是 closed=true 分支，仍会写出最后一帧。
+    if (!this.running && !this.closed) return Promise.resolve();
     // 串行化：tick 与事件触发可能同时想发布，排队避免互相覆盖；
     // 周期发布失败只上报不抛出，房间保持存活等下一轮重试
     this.publishChain = this.publishChain
