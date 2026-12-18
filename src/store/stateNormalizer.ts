@@ -140,11 +140,12 @@ function mergeNewPresets<T extends { id: string }>(
  * timelineEra 去空白并按 30 字截断。脏类型（字符串 / NaN / 纯空白）一律彻底清除，
  * 不会以原样残留到存档里。worldState.pendingTasks 由 normalizeWorldLedger 负责。
  */
-function normalizeSessionRecord(session: ChatSession): ChatSession {
+function normalizeSessionRecord(session: ChatSession, maxSummaryTo = 0): ChatSession {
   if (!session || typeof session !== 'object') return session;
   const {
     timelineOrder: rawTimelineOrder, timelineEra: rawTimelineEra,
     memoryFacts: rawMemoryFacts, memoryWatermark: rawMemoryWatermark,
+    factScanCursor: rawFactScanCursor,
     ...rest
   } = session;
   const timelineOrder =
@@ -154,19 +155,29 @@ function normalizeSessionRecord(session: ChatSession): ChatSession {
   const eraRaw = typeof rawTimelineEra === 'string' ? rawTimelineEra.trim() : '';
   const timelineEra = eraRaw ? clipTimelineEra(eraRaw) : undefined;
   const facts = normalizeSessionFacts(rawMemoryFacts);
-  const watermark =
-    typeof rawMemoryWatermark === 'number' &&
-    Number.isInteger(rawMemoryWatermark) &&
-    rawMemoryWatermark >= 0 &&
-    rawMemoryWatermark <= (Array.isArray(rest.messages) ? rest.messages.length : 0)
-      ? rawMemoryWatermark
+  const msgCount = Array.isArray(rest.messages) ? rest.messages.length : 0;
+  const normalizeCursor = (raw: unknown): number | undefined =>
+    typeof raw === 'number' && Number.isInteger(raw) && raw >= 0 && raw <= msgCount
+      ? raw
       : undefined;
+  let watermark = normalizeCursor(rawMemoryWatermark);
+  let factScanCursor = normalizeCursor(rawFactScanCursor);
+
+  // 一次性回填（v0.6.3 兼容）：旧版 guard 轨道会把 memoryWatermark 推过最大摘要 toIndex，
+  // 导致中间未封存的段落被永久跳过。若尚未拆分 factScanCursor 且已有事实入账，把原水位迁给
+  // factScanCursor，并把幕志封存水位回退到最大摘要 toIndex，让漏掉的段下次能补封存。
+  if (facts.length > 0 && factScanCursor === undefined && watermark !== undefined && watermark > maxSummaryTo) {
+    factScanCursor = watermark;
+    watermark = maxSummaryTo > 0 ? maxSummaryTo : undefined;
+  }
+
   return {
     ...rest,
     ...(timelineOrder !== undefined ? { timelineOrder } : {}),
     ...(timelineEra ? { timelineEra } : {}),
     ...(facts.length > 0 ? { memoryFacts: facts } : {}),
     ...(watermark !== undefined ? { memoryWatermark: watermark } : {}),
+    ...(factScanCursor !== undefined ? { factScanCursor } : {}),
     worldState: normalizeWorldLedger(rest.worldState),
   };
 }
@@ -176,9 +187,18 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
   const characters = mergeNewPresets(parsed.characters, PRESET_CHARACTERS, seeded);
   const worldbooks = mergeNewPresets(parsed.worldbooks, PRESET_WORLDBOOKS, seeded);
   const personas = mergeNewPresets(parsed.personas, PRESET_PERSONAS, seeded);
+  const summaries = Array.isArray(parsed.summaries)
+    ? parsed.summaries
+        .map((s) => normalizeSummary(s))
+        .filter((s): s is SessionSummary => !!s)
+    : [];
+  const maxSummaryToBySession = new Map<string, number>();
+  for (const s of summaries) {
+    maxSummaryToBySession.set(s.sessionId, Math.max(maxSummaryToBySession.get(s.sessionId) ?? 0, s.toIndex));
+  }
   const sessions = (
     parsed.sessions?.length ? parsed.sessions : [buildInitialSession(characters[0], personas[0])]
-  ).map(normalizeSessionRecord);
+  ).map((s) => normalizeSessionRecord(s, maxSummaryToBySession.get(s?.id) ?? 0));
   const activeSessionId =
     parsed.activeSessionId && sessions.some((s) => s.id === parsed.activeSessionId)
       ? parsed.activeSessionId
@@ -240,11 +260,7 @@ export function normalizePersistedState(parsed: Partial<PersistedState>): Persis
     worldbooks,
     personas,
     sessions,
-    summaries: Array.isArray(parsed.summaries)
-      ? parsed.summaries
-          .map((s) => normalizeSummary(s))
-          .filter((s): s is SessionSummary => !!s)
-      : [],
+    summaries,
     activeSessionId,
     apiConfig,
     mediaConfig: mergeMediaConfig(parsed.mediaConfig),

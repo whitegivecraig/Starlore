@@ -14,6 +14,9 @@ import {
   buildEverMemorySection,
 } from '../src/utils/memory/memoryPrompt.ts';
 import { scanDialogueEntities } from '../src/utils/memory/entityScanner.ts';
+import { pendingSummaryStats } from '../src/utils/sessionMemory.ts';
+import { updateSessionFactsInState } from '../src/store/domains/memoryFactActions.ts';
+import type { PersistedState } from '../src/store/useAppStore.ts';
 
 const API_CONFIG: ApiConfig = {
   baseUrl: 'http://127.0.0.1:1234/v1',
@@ -392,4 +395,47 @@ test('buildEverMemorySection: 仅有 legacy 摘要的旧存档自动兼容回退
   assert.ok(text.includes('林雾冷静克制。'));
   assert.ok(text.includes('夺得青铜罗盘。'));
   assert.ok(text.length <= EVER_MEMORY_HARD_CAP);
+});
+
+// ── 8. 回归：guard 事实游标不得顶掉幕志封存水位 ──────────────────────────────
+
+test('回归(0.6.3 截图场景): 1-17 手动封存后 guard 扫 18-28，后续封存仍从 17 开始不跳过 18-28', () => {
+  const messages = Array.from({ length: 34 }, (_, i) =>
+    msg(`m${i}`, i % 2 === 0 ? 'assistant' : 'user', i === 22 ? '我们在「灰鲸号」甲板碰头。' : `第${i}条对话`)
+  );
+  const ep1 = makeSummary({ id: 'ep-1', kind: 'episode', fromIndex: 1, toIndex: 17, messageCount: 17 });
+  let state = {
+    characters: [],
+    worldbooks: [],
+    personas: [],
+    sessions: [session(messages.slice(0, 29), { memoryWatermark: 17 })],
+    summaries: [ep1],
+    activeSessionId: 's1',
+    apiConfig: API_CONFIG,
+    mediaConfig: {} as PersistedState['mediaConfig'],
+    balance: null,
+    textRules: [],
+  } as unknown as PersistedState;
+
+  // 聊到 28 条时 guard 轨道触发：从 factScanCursor(0) 或 17 扫，捕到「灰鲸号」后只推 factScanCursor，不推 memoryWatermark
+  const guardBefore = state.sessions[0];
+  const captured = captureGuardFactsOnly(guardBefore, guardBefore.factScanCursor ?? 17);
+  assert.ok(captured.addedCount >= 1, 'guard 应捕获 18-28 里的「灰鲸号」');
+  assert.equal(captured.nextWatermark, 29);
+
+  state = updateSessionFactsInState(state, 's1', () => captured.facts, undefined, captured.nextWatermark);
+  const afterGuard = state.sessions[0];
+  assert.equal(afterGuard.factScanCursor, 29, 'guard 只推进自己的 factScanCursor');
+  assert.equal(afterGuard.memoryWatermark, 17, 'guard 不得推进 memoryWatermark');
+
+  // 玩家继续聊到 33 条（共 34 条含开场白），准备手动封存
+  const sess34 = { ...afterGuard, messages };
+  const stats = pendingSummaryStats(sess34, [ep1]);
+  const range = pendingEpisodeRange(sess34, [ep1]);
+
+  assert.equal(range.fromIndex, 17, '封存起点必须仍是 17，绝不被 guard 游标(29)顶掉');
+  assert.equal(range.toIndex, 17 + EPISODE_CHUNK_MESSAGES);
+  assert.equal(range.count, EPISODE_CHUNK_MESSAGES);
+  assert.equal(stats.fromIndex, range.fromIndex, '待总结统计与实际封存起点口径一致');
+  assert.equal(stats.count, 17, '17..33 共 17 条待封存，与实际待封存段一致');
 });

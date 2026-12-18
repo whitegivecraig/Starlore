@@ -351,7 +351,8 @@ export interface ChatSession {
   /** 分支血缘：分叉时间戳 */
   branchCreatedAt?: number;
   memoryFacts?: SessionFact[];
-  memoryWatermark?: number;
+  memoryWatermark?: number; // 幕志封存水位（仅封存推进）
+  factScanCursor?: number; // 零费事实捕捉游标（仅 guard 去重）
   updatedAt: number;
 }
 

@@ -279,6 +279,7 @@ test('branchSessionInState: facts 精准切割、水位线收敛、episode 摘�
     makeFact({ id: 'fact-b', subject: '灰鲸号', firstMsgIndex: 4, lastMsgIndex: 5 }),
   ];
   state.sessions[0].memoryWatermark = 5;
+  state.sessions[0].factScanCursor = 6;
   state.summaries = [
     makeSummary({ id: 'sum-ep', toIndex: 3, kind: 'episode' }),
     makeSummary({ id: 'sum-old', toIndex: 2, kind: 'legacy' }),
@@ -292,6 +293,7 @@ test('branchSessionInState: facts 精准切割、水位线收敛、episode 摘�
   assert.deepEqual(branch.memoryFacts!.map((f) => f.id), ['fact-a'], '只带走断点前发生的事实');
   assert.equal(branch.memoryFacts![0].lastMsgIndex, 2, 'lastMsgIndex 收敛到断点');
   assert.equal(branch.memoryWatermark, 3, '水位线 clamp 到 cutIndex+1');
+  assert.equal(branch.factScanCursor, 3, '事实游标同样 clamp 到 cutIndex+1');
 
   const branchSums = res.state.summaries.filter((s) => s.sessionId === branch.id);
   assert.deepEqual(branchSums.map((s) => s.kind).sort(), ['episode', 'legacy']);
@@ -327,4 +329,55 @@ test('mergePersistedState: 双方都有 memoryFacts 时合并而非丢弃', () =
     merged2.sessions.find((s) => s.id === 's1')!.memoryFacts!.map((f) => f.subject).sort(),
     ['铁锚客栈', '青雀']
   );
+});
+
+test('normalizePersistedState: 0.6.3 老存档一次性回填（guard 推高水位时回退到最大摘要 toIndex）', () => {
+  const msgs = makeMessages(30);
+  const oldSave = {
+    characters: [{ id: 'c1' }],
+    sessions: [{
+      id: 's1', characterId: 'c1', personaId: 'p1', createdAt: 1, updatedAt: 1,
+      messages: msgs,
+      memoryFacts: [makeFact({ id: 'f1', subject: '灰鲸号', origin: 'guard', firstMsgIndex: 20, lastMsgIndex: 20 })],
+      memoryWatermark: 28,
+    }],
+    summaries: [
+      makeSummary({ id: 'sum-1', sessionId: 's1', fromIndex: 1, toIndex: 17, kind: 'episode' }),
+    ],
+  } as unknown as Partial<PersistedState>;
+
+  const migrated = normalizePersistedState(oldSave);
+  const s1 = migrated.sessions.find((s) => s.id === 's1')!;
+  assert.equal(s1.factScanCursor, 28, '原水位应迁给 factScanCursor');
+  assert.equal(s1.memoryWatermark, 17, '幕志封存水位应回退到最大摘要 toIndex(17)');
+
+  // 幂等性：再次归一化（已有 factScanCursor）时不再回退 memoryWatermark
+  const later = normalizePersistedState({
+    ...migrated,
+    sessions: [{ ...s1, memoryWatermark: 25 }],
+  });
+  assert.equal(later.sessions.find((s) => s.id === 's1')!.memoryWatermark, 25, '已迁移存档不再重复回退');
+
+  // 无摘要时回退到 0（清除 memoryWatermark）
+  const noSummaryOld = normalizePersistedState({
+    characters: [{ id: 'c1' }],
+    sessions: [{
+      id: 's1', characterId: 'c1', personaId: 'p1', createdAt: 1, updatedAt: 1,
+      messages: msgs,
+      memoryFacts: [makeFact({ id: 'f1', subject: '灰鲸号', origin: 'guard' })],
+      memoryWatermark: 16,
+    }],
+    summaries: [],
+  } as unknown as Partial<PersistedState>);
+  const sNoSum = noSummaryOld.sessions.find((s) => s.id === 's1')!;
+  assert.equal(sNoSum.factScanCursor, 16);
+  assert.equal('memoryWatermark' in sNoSum, false, '无摘要时回退并清除 memoryWatermark');
+});
+
+test('updateSessionFactsInState: factScanCursor 与 memoryWatermark 互不覆盖', () => {
+  let state = makeState();
+  state = updateSessionFactsInState(state, 's1', (f) => f, 2);
+  state = updateSessionFactsInState(state, 's1', (f) => f, undefined, 5);
+  assert.equal(state.sessions[0].memoryWatermark, 2);
+  assert.equal(state.sessions[0].factScanCursor, 5);
 });

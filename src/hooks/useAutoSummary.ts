@@ -138,14 +138,14 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
       const quietMs = activityAt.current ? Date.now() - activityAt.current : 0;
 
       if (!engineEnabled) {
-        // 轨道 2：零费事实捕捉——不调模型、不占网络，只确定性扫描超出水位的新消息
-        const mark = Number.isFinite(session.memoryWatermark) ? Number(session.memoryWatermark) : 0;
-        if (session.messages.length - mark < GUARD_MIN_NEW_MESSAGES || quietMs < GUARD_QUIET_MS) return;
+        // 轨道 2：零费事实捕捉——不调模型、不占网络，只确定性扫描超出游标的新消息（绝不推幕志水位）
+        const cursor = Number.isFinite(session.factScanCursor) ? Number(session.factScanCursor) : 0;
+        if (session.messages.length - cursor < GUARD_MIN_NEW_MESSAGES || quietMs < GUARD_QUIET_MS) return;
         // 按需加载幕志模块，避免把封存引擎塞进首屏主包
         const { captureGuardFactsOnly } = await import('../utils/memory/episodeSeal.ts');
-        const captured = captureGuardFactsOnly(session, mark);
+        const captured = captureGuardFactsOnly(session, cursor);
         if (captured.addedCount > 0) {
-          s.updateSessionFacts(session.id, () => captured.facts, captured.nextWatermark);
+          s.updateSessionFacts(session.id, () => captured.facts, undefined, captured.nextWatermark);
         }
         return;
       }

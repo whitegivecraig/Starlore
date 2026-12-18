@@ -6,6 +6,14 @@
 
 ---
 
+## [0.6.3.1] - 2026-12-18
+
+### 记忆层修复
+
+- **零费事实捕捉（guard 轨道）不再顶掉幕志封存水位**：此前仅开启「零费事实捕捉」（`autoFactGuard=true`、`autoSummary=false`）时，guard 轨道捕获到事实会把 `session.memoryWatermark` 推进到扫描窗口末尾，而 `pendingEpisodeRange` 以 `max(最大摘要 toIndex, memoryWatermark)` 作为封存起点，导致中间未总结的对话段被永久跳过，且卡片顶部「待总结 N 条」（`pendingSummaryStats`）与实际封存区间口径不一致。修复：将事实扫描游标拆分为独立字段 `factScanCursor`，guard 轨道仅推进 `factScanCursor`；`normalizePersistedState` 为 0.6.3 老存档做一次性回填（将旧水位迁至 `factScanCursor` 并把 `memoryWatermark` 回退到最大摘要 `toIndex`）；统一 `pendingSummaryStats` 与 `pendingEpisodeRange` 口径；补全截图场景与老存档回填回归用例。
+
+---
+
 ## [0.6.3] - 2026-12-16
 
 ### 联机修复

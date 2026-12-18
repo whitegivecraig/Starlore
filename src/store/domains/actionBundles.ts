@@ -160,8 +160,8 @@ export function createSessionActions(ctx: ActionContext): SessionActions {
         setMessageVisibilityInState(prev, sessionId, messageId, visibleToCharacterIds)
       );
     },
-    updateSessionFacts: (sessionId, updater, watermark) =>
-      commitState((prev) => updateSessionFactsInState(prev, sessionId, updater, watermark)),
+    updateSessionFacts: (sessionId, updater, watermark, factScanCursor) =>
+      commitState((prev) => updateSessionFactsInState(prev, sessionId, updater, watermark, factScanCursor)),
     promoteFactToWorldbook: (sessionId, factId) =>
       applyDomain((prev) => {
         const res = promoteFactToWorldbookInState(prev, sessionId, factId);

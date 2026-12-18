@@ -84,6 +84,9 @@ export function branchSessionInState(
     ...(target.memoryWatermark !== undefined
       ? { memoryWatermark: Math.min(target.memoryWatermark, idx + 1) }
       : {}),
+    ...(target.factScanCursor !== undefined
+      ? { factScanCursor: Math.min(target.factScanCursor, idx + 1) }
+      : {}),
   };
   // 分支继承断点之前的长期记忆，新分支不必从零开始积累
   const branchSummaries = prev.summaries

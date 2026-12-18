@@ -4,28 +4,30 @@ import { factToWorldbookEntry, normalizeSessionFacts } from '../../utils/memory/
 import type { PersistedState } from '../useAppStore.ts';
 
 /**
- * 用 updater 重算指定会话的事实账本并写回状态；watermark 仅在合法时写入。
+ * 用 updater 重算指定会话的事实账本并写回状态；watermark 与 factScanCursor 仅在合法时各自写入。
  * 所有写操作都返回新状态，不改入参。
  */
 export function updateSessionFactsInState(
   prev: PersistedState,
   sessionId: string,
   updater: (facts: SessionFact[]) => SessionFact[],
-  watermark?: number
+  watermark?: number,
+  factScanCursor?: number
 ): PersistedState {
   const session = prev.sessions.find((s) => s.id === sessionId);
   if (!session) return prev;
   const facts = normalizeSessionFacts(updater(Array.isArray(session.memoryFacts) ? session.memoryFacts : []));
-  const mark =
-    typeof watermark === 'number' && Number.isFinite(watermark) && watermark > 0
-      ? Math.floor(watermark)
-      : undefined;
+  const toValidCursor = (val?: number): number | undefined =>
+    typeof val === 'number' && Number.isFinite(val) && val > 0 ? Math.floor(val) : undefined;
+  const mark = toValidCursor(watermark);
+  const cursor = toValidCursor(factScanCursor);
   const sessions = prev.sessions.map((s) => {
     if (s.id !== sessionId) return s;
     const next = { ...s };
     if (facts.length > 0) next.memoryFacts = facts;
     else delete next.memoryFacts;
     if (mark !== undefined) next.memoryWatermark = mark;
+    if (cursor !== undefined) next.factScanCursor = cursor;
     return { ...next, updatedAt: Date.now() };
   });
   return { ...prev, sessions };

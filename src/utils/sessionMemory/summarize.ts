@@ -146,11 +146,12 @@ export function latestSummaryOf(
   return latest;
 }
 
-/** 距上次总结攒了多少条新消息 */
+/** 距上次总结攒了多少条新消息（与 pendingEpisodeRange 统一水位口径） */
 export function pendingSummaryStats(session: ChatSession, summaries: SessionSummary[]) {
   const latest = latestSummaryOf(summaries, session.id);
+  const watermark = Number.isFinite(session.memoryWatermark) ? (session.memoryWatermark as number) : 0;
   const fromIndex = Math.min(
-    Math.max(latest?.toIndex ?? 1, 1),
+    Math.max(latest?.toIndex ?? 0, watermark, 1),
     session.messages.length
   );
   const slice = session.messages.slice(fromIndex);
