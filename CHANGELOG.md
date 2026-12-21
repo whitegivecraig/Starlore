@@ -6,6 +6,16 @@
 
 ---
 
+## [0.6.4] - 2026-12-19
+
+### 轻量收口与质量校准
+
+- **事实账本淘汰语义对齐**：`factStore.ts` 中 `normalizeSessionFacts` / `retentionScore` 的两处注释与 `tests/memoryFactStore.test.ts` 用例名此前误写「同级越旧越先淘汰」，现统一对齐为实际实现与断言语义——同级保留最早建立的条目（避免早期核心锚点被后续流水挤掉）、越新越先淘汰，绝不淘汰 `pinned`。
+- **千轮记忆探针口径校准与版本读取**：`scripts/dogfood-memory-probe.ts` 的报告 `version` 改为动态读取 `package.json`（修正历史报告误标 `0.6.0` 的元数据偏差）；`--resume` 续跑允许同一模型不同加载实例后缀（如 `xxx:2`）；红线报告新增 `platformMin`、`platformDelta`（第 40→末轮峰值−谷值）与 `tail200Delta`（末 200 轮波动），将记忆泄漏与正常回复长度解耦。同步归档 `gemma-4-12b-it` 千轮真机回归报告（`docs/qa/dogfood-v063-memory-1k-gemma12b.md`）与竞品对比文档（`docs/competitor-comparison-2026-12.md`）。
+- **版本号全位对齐**：`package.json`、`package-lock.json`、`src-tauri/Cargo.toml`、`src-tauri/Cargo.lock`、`src-tauri/tauri.conf.json` 统一收口至 `0.6.4`，并刷新 `ROADMAP.md` 顶部当前版本说明。
+
+---
+
 ## [0.6.3.1] - 2026-12-18
 
 ### 记忆层修复

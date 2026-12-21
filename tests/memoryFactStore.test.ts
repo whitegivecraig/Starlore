@@ -188,7 +188,7 @@ test('mergeSessionFacts: 幂等合并，guard 不得覆盖 manual/llm 陈述', (
   assert.match(grown[0].id, /^fact-/);
 });
 
-test('normalizeSessionFacts: 超上限时优先淘汰旧的非置顶项，绝不淘汰 pinned', () => {
+test('normalizeSessionFacts: 超上限时优先淘汰非置顶项，同级保留最早并先淘汰最新，绝不淘汰 pinned', () => {
   const raw = Array.from({ length: MAX_SESSION_FACTS + 40 }, (_, i) => ({
     id: `f${i}`,
     kind: 'clue',

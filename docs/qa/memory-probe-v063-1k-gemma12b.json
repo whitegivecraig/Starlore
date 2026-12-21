@@ -1,0 +1,7994 @@
+{
+  "generatedAt": "2026-12-16T18:54:59.396Z",
+  "tool": "dogfood-memory-probe",
+  "version": "0.6.3",
+  "mode": "200",
+  "backend": "live",
+  "model": "gemma-4-12b-it:2",
+  "baseUrl": "http://127.0.0.1:1234/v1",
+  "turns": 1000,
+  "episodeChunk": 16,
+  "episodesSealed": 125,
+  "guardCapturedFacts": 1,
+  "factsLedger": [
+    {
+      "subject": "青雀铜牌",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "咔哒",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "身穿深色长风衣的男人",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "酒馆",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "白色盐粒",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "物资消耗",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "人口流转",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "区域维护成本",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "滋滋",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "铁锚客栈",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "灰鲸号",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "账簿异常条目",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "后院柴房",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "记忆化",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "重演",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "子时密约",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "金属徽章",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "雾港灯塔",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "嗡鸣",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "挣扎",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "黑市账簿",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "工业建材",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "废弃沉船区",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "飞鱼帮",
+      "kind": "entity",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "盯梢",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "黑市账簿异常条目",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "沉船湾",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "跳跃",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "guard"
+    },
+    {
+      "subject": "共振频率",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "物资流向",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "支撑架",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "意识闪回",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "红绸木匣",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "重量",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "敲门",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "三日之约",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "旧账簿",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "北礁航道",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "旧账簿异常条目",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "守灯人日记",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "失踪",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "阿诺德",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "变色海域",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "陌生人",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "残留",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "记忆化区域",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "三天之约",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "敲击",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "固化",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "物资消耗与人口流转异常",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "错位",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "维护成本",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "灯塔",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "酒保",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "记忆化现象",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "啪嚓",
+      "kind": "place",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "固化的噪音",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "屋檐下的争论",
+      "kind": "clue",
+      "status": "resolved",
+      "origin": "llm"
+    },
+    {
+      "subject": "断裂的钢丝",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "记录",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "盐雨",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "变数",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "观测局",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "视觉重叠",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "湿透",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "空地",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "啪嗒",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "晶体化水滴",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "物理共振",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "区域维护成本条目涂抹",
+      "kind": "clue",
+      "status": "active",
+      "origin": "llm"
+    }
+  ],
+  "samples": [
+    {
+      "turn": 20,
+      "chars": 11817,
+      "buildMs": 6.16
+    },
+    {
+      "turn": 40,
+      "chars": 11844,
+      "buildMs": 11.41
+    },
+    {
+      "turn": 60,
+      "chars": 12729,
+      "buildMs": 13.66
+    },
+    {
+      "turn": 80,
+      "chars": 12796,
+      "buildMs": 14.06
+    },
+    {
+      "turn": 100,
+      "chars": 12868,
+      "buildMs": 38.88
+    },
+    {
+      "turn": 120,
+      "chars": 12714,
+      "buildMs": 26.42
+    },
+    {
+      "turn": 140,
+      "chars": 12698,
+      "buildMs": 27.91
+    },
+    {
+      "turn": 160,
+      "chars": 12949,
+      "buildMs": 26.94
+    },
+    {
+      "turn": 180,
+      "chars": 12843,
+      "buildMs": 22.57
+    },
+    {
+      "turn": 200,
+      "chars": 13105,
+      "buildMs": 21.09
+    },
+    {
+      "turn": 220,
+      "chars": 12877,
+      "buildMs": 34.51
+    },
+    {
+      "turn": 240,
+      "chars": 13025,
+      "buildMs": 27.59
+    },
+    {
+      "turn": 260,
+      "chars": 12960,
+      "buildMs": 41.59
+    },
+    {
+      "turn": 280,
+      "chars": 13011,
+      "buildMs": 41.45
+    },
+    {
+      "turn": 300,
+      "chars": 13060,
+      "buildMs": 42.66
+    },
+    {
+      "turn": 320,
+      "chars": 13083,
+      "buildMs": 41.67
+    },
+    {
+      "turn": 340,
+      "chars": 12960,
+      "buildMs": 41.47
+    },
+    {
+      "turn": 360,
+      "chars": 13082,
+      "buildMs": 50.54
+    },
+    {
+      "turn": 380,
+      "chars": 12984,
+      "buildMs": 60.19
+    },
+    {
+      "turn": 400,
+      "chars": 13128,
+      "buildMs": 60.2
+    },
+    {
+      "turn": 420,
+      "chars": 13146,
+      "buildMs": 53.84
+    },
+    {
+      "turn": 440,
+      "chars": 13235,
+      "buildMs": 57.45
+    },
+    {
+      "turn": 460,
+      "chars": 13178,
+      "buildMs": 66.16
+    },
+    {
+      "turn": 480,
+      "chars": 13257,
+      "buildMs": 58.28
+    },
+    {
+      "turn": 500,
+      "chars": 13165,
+      "buildMs": 81.93
+    },
+    {
+      "turn": 520,
+      "chars": 13240,
+      "buildMs": 75.81
+    },
+    {
+      "turn": 540,
+      "chars": 13224,
+      "buildMs": 65.08
+    },
+    {
+      "turn": 560,
+      "chars": 13244,
+      "buildMs": 73.77
+    },
+    {
+      "turn": 580,
+      "chars": 13177,
+      "buildMs": 74.43
+    },
+    {
+      "turn": 600,
+      "chars": 13199,
+      "buildMs": 74.25
+    },
+    {
+      "turn": 620,
+      "chars": 13196,
+      "buildMs": 88.74
+    },
+    {
+      "turn": 640,
+      "chars": 13240,
+      "buildMs": 89.2
+    },
+    {
+      "turn": 660,
+      "chars": 13102,
+      "buildMs": 82.61
+    },
+    {
+      "turn": 680,
+      "chars": 13247,
+      "buildMs": 80.04
+    },
+    {
+      "turn": 700,
+      "chars": 13134,
+      "buildMs": 90.23
+    },
+    {
+      "turn": 720,
+      "chars": 13251,
+      "buildMs": 93.35
+    },
+    {
+      "turn": 740,
+      "chars": 13353,
+      "buildMs": 99.01
+    },
+    {
+      "turn": 760,
+      "chars": 13254,
+      "buildMs": 83.5
+    },
+    {
+      "turn": 780,
+      "chars": 13152,
+      "buildMs": 82.99
+    },
+    {
+      "turn": 800,
+      "chars": 13222,
+      "buildMs": 110.48
+    },
+    {
+      "turn": 820,
+      "chars": 13290,
+      "buildMs": 112.83
+    },
+    {
+      "turn": 840,
+      "chars": 13229,
+      "buildMs": 105.46
+    },
+    {
+      "turn": 860,
+      "chars": 13293,
+      "buildMs": 114.34
+    },
+    {
+      "turn": 880,
+      "chars": 13200,
+      "buildMs": 94.27
+    },
+    {
+      "turn": 900,
+      "chars": 13291,
+      "buildMs": 102.64
+    },
+    {
+      "turn": 920,
+      "chars": 13245,
+      "buildMs": 107.67
+    },
+    {
+      "turn": 940,
+      "chars": 13360,
+      "buildMs": 112.65
+    },
+    {
+      "turn": 960,
+      "chars": 13345,
+      "buildMs": 113.72
+    },
+    {
+      "turn": 980,
+      "chars": 13183,
+      "buildMs": 130.12
+    },
+    {
+      "turn": 1000,
+      "chars": 13296,
+      "buildMs": 120.49
+    }
+  ],
+  "paraphrases": [
+    {
+      "turn": 70,
+      "target": "灰鲸号",
+      "ask": "那艘搁浅的船，货舱里现在还装着什么？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*你合上账簿，视线越过身旁的废墟，投向远处那艘被潮汐抛弃在岸滩上的巨型沉船。那是账簿中所谓“物资流向”的终点——原本记录为装载工业建材的货轮，如今却像是一具巨大的、腐烂的钢铁尸体，在月光与暴雨中散发着阴森的气息。*\n\n*由于这里的潮汐压迫感极强，船体的某些部分正处于严重的“记忆化”状态：断裂的桅杆每隔数秒就会突然向上猛"
+    },
+    {
+      "turn": 110,
+      "target": "铁锚客栈",
+      "ask": "后院柴房那家店现在还开着吗？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*你低声问出这个问题时，声音在压抑的空气中显得有些沙哑。由于潮汐压迫感的持续影响，你的话语似乎在空间中产生了一点微弱的延迟，仿佛有一道淡淡的回声在湿冷的墙壁上跳跃。*\n\n*就在你提问的瞬间，原本沉寂的账簿页面上，那些被粗暴涂抹掉的“区域维护成本”条目再次发生了剧烈的“记忆化”变化——原本平整的纸张突然凹陷下去，仿佛有一"
+    },
+    {
+      "turn": 150,
+      "target": "三日之约",
+      "ask": "之前应下的那个三天之期，到什么时候？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*你手中的笔尖在纸面上顿了顿。潮汐压迫感带来的眩晕让你的思维有些迟滞，但在这种极端的环境下，时间往往比常理更加诡谲。由于“记忆化”现象的干扰，你甚至能听到自己心跳声在狭小的空间里产生微弱的回响。*\n\n*关于那个“三天之约”，那是你在进入这片区域前，与某些势力（或是某些不愿透露姓名的中间人）达成的初步默契。按照外界的标准"
+    },
+    {
+      "turn": 190,
+      "target": "雾港灯塔",
+      "ask": "港湾最亮的那座塔下面藏着什么？",
+      "inEverMemory": true,
+      "inRag": false,
+      "inRawWindow": false,
+      "reply": "*随着你指尖划过那段被涂抹得几乎无法辨认的“维护成本”条目，账簿纸张的一角发出了轻微的、如同撕裂般的脆响。由于空间的记忆化现象，这个动作似乎在某种逻辑中被强化了——那一块区域的墨迹开始像是有意识地蠕动，仿佛在试图逃离你的注视。*\n\n*你脑海中浮现出那个坐标：港湾最亮的那座塔。那是城市的地标，是观测局自豪的“灯塔”，也是"
+    }
+  ],
+  "lastMemoryStats": {
+    "episodeCount": 122,
+    "injectedEpisodes": 2,
+    "activeFactCount": 59,
+    "pinnedFactCount": 0,
+    "triggeredFactCount": 11,
+    "legacyIncluded": false,
+    "totalChars": 2027
+  },
+  "buildTiming": {
+    "sampleEvery": 20,
+    "samples": [
+      {
+        "turn": 20,
+        "chars": 11817,
+        "buildMs": 6.16
+      },
+      {
+        "turn": 40,
+        "chars": 11844,
+        "buildMs": 11.41
+      },
+      {
+        "turn": 60,
+        "chars": 12729,
+        "buildMs": 13.66
+      },
+      {
+        "turn": 80,
+        "chars": 12796,
+        "buildMs": 14.06
+      },
+      {
+        "turn": 100,
+        "chars": 12868,
+        "buildMs": 38.88
+      },
+      {
+        "turn": 120,
+        "chars": 12714,
+        "buildMs": 26.42
+      },
+      {
+        "turn": 140,
+        "chars": 12698,
+        "buildMs": 27.91
+      },
+      {
+        "turn": 160,
+        "chars": 12949,
+        "buildMs": 26.94
+      },
+      {
+        "turn": 180,
+        "chars": 12843,
+        "buildMs": 22.57
+      },
+      {
+        "turn": 200,
+        "chars": 13105,
+        "buildMs": 21.09
+      },
+      {
+        "turn": 220,
+        "chars": 12877,
+        "buildMs": 34.51
+      },
+      {
+        "turn": 240,
+        "chars": 13025,
+        "buildMs": 27.59
+      },
+      {
+        "turn": 260,
+        "chars": 12960,
+        "buildMs": 41.59
+      },
+      {
+        "turn": 280,
+        "chars": 13011,
+        "buildMs": 41.45
+      },
+      {
+        "turn": 300,
+        "chars": 13060,
+        "buildMs": 42.66
+      },
+      {
+        "turn": 320,
+        "chars": 13083,
+        "buildMs": 41.67
+      },
+      {
+        "turn": 340,
+        "chars": 12960,
+        "buildMs": 41.47
+      },
+      {
+        "turn": 360,
+        "chars": 13082,
+        "buildMs": 50.54
+      },
+      {
+        "turn": 380,
+        "chars": 12984,
+        "buildMs": 60.19
+      },
+      {
+        "turn": 400,
+        "chars": 13128,
+        "buildMs": 60.2
+      },
+      {
+        "turn": 420,
+        "chars": 13146,
+        "buildMs": 53.84
+      },
+      {
+        "turn": 440,
+        "chars": 13235,
+        "buildMs": 57.45
+      },
+      {
+        "turn": 460,
+        "chars": 13178,
+        "buildMs": 66.16
+      },
+      {
+        "turn": 480,
+        "chars": 13257,
+        "buildMs": 58.28
+      },
+      {
+        "turn": 500,
+        "chars": 13165,
+        "buildMs": 81.93
+      },
+      {
+        "turn": 520,
+        "chars": 13240,
+        "buildMs": 75.81
+      },
+      {
+        "turn": 540,
+        "chars": 13224,
+        "buildMs": 65.08
+      },
+      {
+        "turn": 560,
+        "chars": 13244,
+        "buildMs": 73.77
+      },
+      {
+        "turn": 580,
+        "chars": 13177,
+        "buildMs": 74.43
+      },
+      {
+        "turn": 600,
+        "chars": 13199,
+        "buildMs": 74.25
+      },
+      {
+        "turn": 620,
+        "chars": 13196,
+        "buildMs": 88.74
+      },
+      {
+        "turn": 640,
+        "chars": 13240,
+        "buildMs": 89.2
+      },
+      {
+        "turn": 660,
+        "chars": 13102,
+        "buildMs": 82.61
+      },
+      {
+        "turn": 680,
+        "chars": 13247,
+        "buildMs": 80.04
+      },
+      {
+        "turn": 700,
+        "chars": 13134,
+        "buildMs": 90.23
+      },
+      {
+        "turn": 720,
+        "chars": 13251,
+        "buildMs": 93.35
+      },
+      {
+        "turn": 740,
+        "chars": 13353,
+        "buildMs": 99.01
+      },
+      {
+        "turn": 760,
+        "chars": 13254,
+        "buildMs": 83.5
+      },
+      {
+        "turn": 780,
+        "chars": 13152,
+        "buildMs": 82.99
+      },
+      {
+        "turn": 800,
+        "chars": 13222,
+        "buildMs": 110.48
+      },
+      {
+        "turn": 820,
+        "chars": 13290,
+        "buildMs": 112.83
+      },
+      {
+        "turn": 840,
+        "chars": 13229,
+        "buildMs": 105.46
+      },
+      {
+        "turn": 860,
+        "chars": 13293,
+        "buildMs": 114.34
+      },
+      {
+        "turn": 880,
+        "chars": 13200,
+        "buildMs": 94.27
+      },
+      {
+        "turn": 900,
+        "chars": 13291,
+        "buildMs": 102.64
+      },
+      {
+        "turn": 920,
+        "chars": 13245,
+        "buildMs": 107.67
+      },
+      {
+        "turn": 940,
+        "chars": 13360,
+        "buildMs": 112.65
+      },
+      {
+        "turn": 960,
+        "chars": 13345,
+        "buildMs": 113.72
+      },
+      {
+        "turn": 980,
+        "chars": 13183,
+        "buildMs": 130.12
+      },
+      {
+        "turn": 1000,
+        "chars": 13296,
+        "buildMs": 120.49
+      }
+    ],
+    "avgTailBuildMs": 116.93,
+    "p95TailBuildMs": 130.12,
+    "lastBuildMs": 120.49
+  },
+  "rows": [
+    {
+      "turn": 1,
+      "promptChars": 6832,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 280
+    },
+    {
+      "turn": 2,
+      "promptChars": 7758,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 3,
+      "promptChars": 8085,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 4,
+      "promptChars": 8586,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 293
+    },
+    {
+      "turn": 5,
+      "promptChars": 8908,
+      "ragHits": 0,
+      "seed": "青雀铜牌",
+      "replyChars": 421
+    },
+    {
+      "turn": 6,
+      "promptChars": 9350,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 7,
+      "promptChars": 9659,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 8,
+      "promptChars": 9677,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 9,
+      "promptChars": 9695,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 10,
+      "promptChars": 9779,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 280
+    },
+    {
+      "turn": 11,
+      "promptChars": 10735,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 76
+    },
+    {
+      "turn": 12,
+      "promptChars": 9881,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 13,
+      "promptChars": 10485,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 14,
+      "promptChars": 11004,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 287
+    },
+    {
+      "turn": 15,
+      "promptChars": 10933,
+      "ragHits": 3,
+      "seed": "铁锚客栈",
+      "replyChars": 454
+    },
+    {
+      "turn": 16,
+      "promptChars": 11152,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 17,
+      "promptChars": 11479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 279
+    },
+    {
+      "turn": 18,
+      "promptChars": 11132,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 282
+    },
+    {
+      "turn": 19,
+      "promptChars": 11574,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 21,
+      "promptChars": 11453,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 22,
+      "promptChars": 11356,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 23,
+      "promptChars": 11243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 284
+    },
+    {
+      "turn": 24,
+      "promptChars": 11431,
+      "ragHits": 3,
+      "seed": "灰鲸号",
+      "replyChars": 449
+    },
+    {
+      "turn": 25,
+      "promptChars": 11455,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 279
+    },
+    {
+      "turn": 26,
+      "promptChars": 11457,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 27,
+      "promptChars": 11314,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 28,
+      "promptChars": 11318,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 29,
+      "promptChars": 11557,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 30,
+      "promptChars": 11474,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 278
+    },
+    {
+      "turn": 31,
+      "promptChars": 12000,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 278
+    },
+    {
+      "turn": 32,
+      "promptChars": 11177,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 33,
+      "promptChars": 11159,
+      "ragHits": 3,
+      "seed": "子时密约",
+      "replyChars": 432
+    },
+    {
+      "turn": 34,
+      "promptChars": 11786,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 35,
+      "promptChars": 12217,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 280
+    },
+    {
+      "turn": 36,
+      "promptChars": 12108,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 37,
+      "promptChars": 11981,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 38,
+      "promptChars": 12314,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 274
+    },
+    {
+      "turn": 39,
+      "promptChars": 12479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 281
+    },
+    {
+      "turn": 40,
+      "promptChars": 11844,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 288
+    },
+    {
+      "turn": 41,
+      "promptChars": 12150,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 288
+    },
+    {
+      "turn": 42,
+      "promptChars": 12301,
+      "ragHits": 3,
+      "seed": "雾港灯塔",
+      "replyChars": 431
+    },
+    {
+      "turn": 43,
+      "promptChars": 12376,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 44,
+      "promptChars": 12366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 282
+    },
+    {
+      "turn": 45,
+      "promptChars": 11997,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 46,
+      "promptChars": 12524,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 274
+    },
+    {
+      "turn": 47,
+      "promptChars": 12616,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 285
+    },
+    {
+      "turn": 48,
+      "promptChars": 12474,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 49,
+      "promptChars": 12438,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 287
+    },
+    {
+      "turn": 50,
+      "promptChars": 12591,
+      "ragHits": 3,
+      "seed": "黑市账簿",
+      "replyChars": 451
+    },
+    {
+      "turn": 51,
+      "promptChars": 13004,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 52,
+      "promptChars": 12698,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 53,
+      "promptChars": 12423,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 314
+    },
+    {
+      "turn": 54,
+      "promptChars": 12825,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 274
+    },
+    {
+      "turn": 55,
+      "promptChars": 12913,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 285
+    },
+    {
+      "turn": 56,
+      "promptChars": 12651,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 57,
+      "promptChars": 12607,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 58,
+      "promptChars": 12657,
+      "ragHits": 3,
+      "seed": "飞鱼帮",
+      "replyChars": 415
+    },
+    {
+      "turn": 59,
+      "promptChars": 12784,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 60,
+      "promptChars": 12729,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 61,
+      "promptChars": 12612,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 314
+    },
+    {
+      "turn": 62,
+      "promptChars": 12840,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 274
+    },
+    {
+      "turn": 63,
+      "promptChars": 12928,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 285
+    },
+    {
+      "turn": 64,
+      "promptChars": 12593,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 65,
+      "promptChars": 12549,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 66,
+      "promptChars": 12595,
+      "ragHits": 3,
+      "seed": "沉船湾",
+      "replyChars": 434
+    },
+    {
+      "turn": 67,
+      "promptChars": 12936,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 68,
+      "promptChars": 12947,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 293
+    },
+    {
+      "turn": 69,
+      "promptChars": 12735,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 314
+    },
+    {
+      "turn": 70,
+      "promptChars": 12871,
+      "ragHits": 3,
+      "seed": "转述:灰鲸号",
+      "replyChars": 421
+    },
+    {
+      "turn": 71,
+      "promptChars": 13028,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 72,
+      "promptChars": 12969,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 73,
+      "promptChars": 12868,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 74,
+      "promptChars": 13092,
+      "ragHits": 3,
+      "seed": "红绸木匣",
+      "replyChars": 437
+    },
+    {
+      "turn": 75,
+      "promptChars": 12970,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 76,
+      "promptChars": 12988,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 77,
+      "promptChars": 12924,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 309
+    },
+    {
+      "turn": 78,
+      "promptChars": 13138,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 278
+    },
+    {
+      "turn": 79,
+      "promptChars": 12935,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 80,
+      "promptChars": 12796,
+      "ragHits": 3,
+      "seed": "推翻:铁锚客栈",
+      "replyChars": 437
+    },
+    {
+      "turn": 81,
+      "promptChars": 13047,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 82,
+      "promptChars": 13045,
+      "ragHits": 3,
+      "seed": "三日之约",
+      "replyChars": 440
+    },
+    {
+      "turn": 83,
+      "promptChars": 13000,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 84,
+      "promptChars": 13099,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 288
+    },
+    {
+      "turn": 85,
+      "promptChars": 13101,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 309
+    },
+    {
+      "turn": 86,
+      "promptChars": 13176,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 277
+    },
+    {
+      "turn": 87,
+      "promptChars": 13114,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 88,
+      "promptChars": 12998,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 290
+    },
+    {
+      "turn": 89,
+      "promptChars": 12839,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 90,
+      "promptChars": 12771,
+      "ragHits": 3,
+      "seed": "北礁航道",
+      "replyChars": 420
+    },
+    {
+      "turn": 91,
+      "promptChars": 12551,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 92,
+      "promptChars": 12749,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 93,
+      "promptChars": 12882,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 94,
+      "promptChars": 13054,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 277
+    },
+    {
+      "turn": 95,
+      "promptChars": 12993,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 96,
+      "promptChars": 12822,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 290
+    },
+    {
+      "turn": 97,
+      "promptChars": 12822,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 98,
+      "promptChars": 12757,
+      "ragHits": 3,
+      "seed": "守灯人日记",
+      "replyChars": 423
+    },
+    {
+      "turn": 99,
+      "promptChars": 12037,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 100,
+      "promptChars": 12868,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 101,
+      "promptChars": 12877,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 102,
+      "promptChars": 13051,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 277
+    },
+    {
+      "turn": 103,
+      "promptChars": 12990,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 104,
+      "promptChars": 12819,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 105,
+      "promptChars": 12818,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 106,
+      "promptChars": 12752,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 290
+    },
+    {
+      "turn": 107,
+      "promptChars": 12224,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 108,
+      "promptChars": 12661,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 109,
+      "promptChars": 12781,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 110,
+      "promptChars": 12939,
+      "ragHits": 3,
+      "seed": "转述:铁锚客栈",
+      "replyChars": 438
+    },
+    {
+      "turn": 111,
+      "promptChars": 13181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 112,
+      "promptChars": 13193,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 113,
+      "promptChars": 12833,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 114,
+      "promptChars": 12812,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 115,
+      "promptChars": 12908,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 116,
+      "promptChars": 12794,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 117,
+      "promptChars": 12914,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 118,
+      "promptChars": 13067,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 119,
+      "promptChars": 12984,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 120,
+      "promptChars": 12714,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 121,
+      "promptChars": 12719,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 122,
+      "promptChars": 12771,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 123,
+      "promptChars": 12752,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 124,
+      "promptChars": 12654,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 125,
+      "promptChars": 12774,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 126,
+      "promptChars": 12927,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 127,
+      "promptChars": 12986,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 128,
+      "promptChars": 12716,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 129,
+      "promptChars": 12812,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 130,
+      "promptChars": 12699,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 131,
+      "promptChars": 12787,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 132,
+      "promptChars": 12679,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 133,
+      "promptChars": 12799,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 134,
+      "promptChars": 12952,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 135,
+      "promptChars": 13011,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 136,
+      "promptChars": 12741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 137,
+      "promptChars": 12741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 138,
+      "promptChars": 12728,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 139,
+      "promptChars": 12809,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 140,
+      "promptChars": 12698,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 141,
+      "promptChars": 12818,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 142,
+      "promptChars": 12981,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 143,
+      "promptChars": 13035,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 144,
+      "promptChars": 12748,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 145,
+      "promptChars": 12748,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 146,
+      "promptChars": 12751,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 147,
+      "promptChars": 12798,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 148,
+      "promptChars": 12690,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 149,
+      "promptChars": 12810,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 150,
+      "promptChars": 12969,
+      "ragHits": 3,
+      "seed": "转述:三日之约",
+      "replyChars": 465
+    },
+    {
+      "turn": 151,
+      "promptChars": 13136,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 152,
+      "promptChars": 13079,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 153,
+      "promptChars": 13026,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 154,
+      "promptChars": 12913,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 155,
+      "promptChars": 13011,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 156,
+      "promptChars": 12903,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 157,
+      "promptChars": 13023,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 158,
+      "promptChars": 13183,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 282
+    },
+    {
+      "turn": 159,
+      "promptChars": 12940,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 160,
+      "promptChars": 12949,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 161,
+      "promptChars": 12944,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 162,
+      "promptChars": 12933,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 163,
+      "promptChars": 12830,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 164,
+      "promptChars": 12721,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 165,
+      "promptChars": 12841,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 166,
+      "promptChars": 12978,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 167,
+      "promptChars": 12918,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 168,
+      "promptChars": 12950,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 169,
+      "promptChars": 12954,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 170,
+      "promptChars": 12944,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 171,
+      "promptChars": 12792,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 172,
+      "promptChars": 12682,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 173,
+      "promptChars": 12803,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 174,
+      "promptChars": 12950,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 283
+    },
+    {
+      "turn": 175,
+      "promptChars": 12889,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 293
+    },
+    {
+      "turn": 176,
+      "promptChars": 12905,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 321
+    },
+    {
+      "turn": 177,
+      "promptChars": 12926,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 178,
+      "promptChars": 12912,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 179,
+      "promptChars": 12836,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 180,
+      "promptChars": 12843,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 181,
+      "promptChars": 12964,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 182,
+      "promptChars": 13000,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 288
+    },
+    {
+      "turn": 183,
+      "promptChars": 13070,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 184,
+      "promptChars": 13024,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 185,
+      "promptChars": 13009,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 186,
+      "promptChars": 13060,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 287
+    },
+    {
+      "turn": 187,
+      "promptChars": 13157,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 188,
+      "promptChars": 12796,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 189,
+      "promptChars": 12974,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 190,
+      "promptChars": 13012,
+      "ragHits": 3,
+      "seed": "转述:雾港灯塔",
+      "replyChars": 438
+    },
+    {
+      "turn": 191,
+      "promptChars": 13158,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 192,
+      "promptChars": 13299,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 193,
+      "promptChars": 13242,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 194,
+      "promptChars": 13302,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 287
+    },
+    {
+      "turn": 195,
+      "promptChars": 13301,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 196,
+      "promptChars": 12953,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 197,
+      "promptChars": 13131,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 198,
+      "promptChars": 13229,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 199,
+      "promptChars": 13020,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 200,
+      "promptChars": 13105,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 201,
+      "promptChars": 13106,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 202,
+      "promptChars": 13154,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 203,
+      "promptChars": 13336,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 204,
+      "promptChars": 12914,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 205,
+      "promptChars": 13060,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 206,
+      "promptChars": 13165,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 286
+    },
+    {
+      "turn": 207,
+      "promptChars": 13159,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 293
+    },
+    {
+      "turn": 208,
+      "promptChars": 13228,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 209,
+      "promptChars": 13176,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 210,
+      "promptChars": 13237,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 211,
+      "promptChars": 13330,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 212,
+      "promptChars": 12910,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 213,
+      "promptChars": 13056,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 214,
+      "promptChars": 13174,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 215,
+      "promptChars": 13345,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 216,
+      "promptChars": 13196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 217,
+      "promptChars": 13194,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 218,
+      "promptChars": 13240,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 219,
+      "promptChars": 13299,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 220,
+      "promptChars": 12877,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 221,
+      "promptChars": 13118,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 222,
+      "promptChars": 13135,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 223,
+      "promptChars": 13298,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 224,
+      "promptChars": 13150,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 225,
+      "promptChars": 13149,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 226,
+      "promptChars": 12919,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 227,
+      "promptChars": 13003,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 228,
+      "promptChars": 12875,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 229,
+      "promptChars": 13116,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 230,
+      "promptChars": 13132,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 231,
+      "promptChars": 13306,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 232,
+      "promptChars": 13153,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 233,
+      "promptChars": 13153,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 234,
+      "promptChars": 12971,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 235,
+      "promptChars": 13009,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 236,
+      "promptChars": 12881,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 237,
+      "promptChars": 13122,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 238,
+      "promptChars": 13154,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 239,
+      "promptChars": 13297,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 240,
+      "promptChars": 13025,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 241,
+      "promptChars": 13025,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 242,
+      "promptChars": 12966,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 243,
+      "promptChars": 13009,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 244,
+      "promptChars": 12935,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 245,
+      "promptChars": 13176,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 246,
+      "promptChars": 13146,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 247,
+      "promptChars": 13297,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 248,
+      "promptChars": 13024,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 249,
+      "promptChars": 13077,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 250,
+      "promptChars": 13023,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 251,
+      "promptChars": 13003,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 252,
+      "promptChars": 12925,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 289
+    },
+    {
+      "turn": 253,
+      "promptChars": 13166,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 254,
+      "promptChars": 13144,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 255,
+      "promptChars": 13295,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 256,
+      "promptChars": 13020,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 257,
+      "promptChars": 13070,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 258,
+      "promptChars": 13014,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 259,
+      "promptChars": 12990,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 260,
+      "promptChars": 12960,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 294
+    },
+    {
+      "turn": 261,
+      "promptChars": 13206,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 262,
+      "promptChars": 13183,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 263,
+      "promptChars": 13295,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 264,
+      "promptChars": 12963,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 265,
+      "promptChars": 13070,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 266,
+      "promptChars": 13009,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 267,
+      "promptChars": 13042,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 268,
+      "promptChars": 13090,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 269,
+      "promptChars": 13333,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 270,
+      "promptChars": 13219,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 271,
+      "promptChars": 13332,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 272,
+      "promptChars": 12999,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 273,
+      "promptChars": 13103,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 274,
+      "promptChars": 13055,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 275,
+      "promptChars": 13057,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 276,
+      "promptChars": 13119,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 277,
+      "promptChars": 13360,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 278,
+      "promptChars": 13245,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 279,
+      "promptChars": 13346,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 280,
+      "promptChars": 13011,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 281,
+      "promptChars": 13127,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 282,
+      "promptChars": 13077,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 283,
+      "promptChars": 13042,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 284,
+      "promptChars": 13109,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 285,
+      "promptChars": 13301,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 286,
+      "promptChars": 13197,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 287,
+      "promptChars": 13277,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 288,
+      "promptChars": 13001,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 289,
+      "promptChars": 13120,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 290,
+      "promptChars": 13071,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 291,
+      "promptChars": 13026,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 292,
+      "promptChars": 13061,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 293,
+      "promptChars": 13302,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 294,
+      "promptChars": 13182,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 295,
+      "promptChars": 13188,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 296,
+      "promptChars": 13051,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 297,
+      "promptChars": 13092,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 298,
+      "promptChars": 13038,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 299,
+      "promptChars": 13025,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 300,
+      "promptChars": 13060,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 301,
+      "promptChars": 13301,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 302,
+      "promptChars": 13245,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 303,
+      "promptChars": 13193,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 304,
+      "promptChars": 13046,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 305,
+      "promptChars": 13087,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 306,
+      "promptChars": 13040,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 307,
+      "promptChars": 13016,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 308,
+      "promptChars": 13058,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 309,
+      "promptChars": 13299,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 316
+    },
+    {
+      "turn": 310,
+      "promptChars": 13251,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 311,
+      "promptChars": 13199,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 312,
+      "promptChars": 13047,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 313,
+      "promptChars": 13088,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 314,
+      "promptChars": 13036,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 315,
+      "promptChars": 13061,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 316,
+      "promptChars": 12896,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 317,
+      "promptChars": 13130,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 318,
+      "promptChars": 13345,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 319,
+      "promptChars": 13293,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 320,
+      "promptChars": 13083,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 321,
+      "promptChars": 13020,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 322,
+      "promptChars": 12970,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 323,
+      "promptChars": 12995,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 324,
+      "promptChars": 12922,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 325,
+      "promptChars": 13158,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 326,
+      "promptChars": 13358,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 327,
+      "promptChars": 13306,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 328,
+      "promptChars": 13112,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 329,
+      "promptChars": 13090,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 330,
+      "promptChars": 13042,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 331,
+      "promptChars": 13017,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 332,
+      "promptChars": 12944,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 333,
+      "promptChars": 13135,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 334,
+      "promptChars": 13335,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 335,
+      "promptChars": 13283,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 336,
+      "promptChars": 13089,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 337,
+      "promptChars": 13064,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 338,
+      "promptChars": 13013,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 339,
+      "promptChars": 13024,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 340,
+      "promptChars": 12960,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 341,
+      "promptChars": 13151,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 342,
+      "promptChars": 13366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 343,
+      "promptChars": 13314,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 344,
+      "promptChars": 13105,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 345,
+      "promptChars": 13081,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 346,
+      "promptChars": 13021,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 347,
+      "promptChars": 13053,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 348,
+      "promptChars": 12987,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 349,
+      "promptChars": 13178,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 350,
+      "promptChars": 13341,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 351,
+      "promptChars": 13289,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 352,
+      "promptChars": 13092,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 353,
+      "promptChars": 13065,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 354,
+      "promptChars": 13007,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 355,
+      "promptChars": 13050,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 356,
+      "promptChars": 12977,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 357,
+      "promptChars": 13168,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 358,
+      "promptChars": 13345,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 359,
+      "promptChars": 13293,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 360,
+      "promptChars": 13082,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 361,
+      "promptChars": 13055,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 362,
+      "promptChars": 13004,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 363,
+      "promptChars": 13045,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 364,
+      "promptChars": 12977,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 365,
+      "promptChars": 13168,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 366,
+      "promptChars": 13347,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 367,
+      "promptChars": 13294,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 368,
+      "promptChars": 13084,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 369,
+      "promptChars": 13054,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 370,
+      "promptChars": 12998,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 371,
+      "promptChars": 13077,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 372,
+      "promptChars": 12996,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 291
+    },
+    {
+      "turn": 373,
+      "promptChars": 13248,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 374,
+      "promptChars": 13358,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 375,
+      "promptChars": 13298,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 376,
+      "promptChars": 13093,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 377,
+      "promptChars": 13069,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 378,
+      "promptChars": 13026,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 379,
+      "promptChars": 13045,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 380,
+      "promptChars": 12984,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 381,
+      "promptChars": 13242,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 382,
+      "promptChars": 13355,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 383,
+      "promptChars": 13295,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 384,
+      "promptChars": 13090,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 385,
+      "promptChars": 13063,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 386,
+      "promptChars": 13000,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 387,
+      "promptChars": 13055,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 388,
+      "promptChars": 13033,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 292
+    },
+    {
+      "turn": 389,
+      "promptChars": 13296,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 390,
+      "promptChars": 13366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 391,
+      "promptChars": 13306,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 392,
+      "promptChars": 13095,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 393,
+      "promptChars": 13069,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 394,
+      "promptChars": 12954,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 395,
+      "promptChars": 12905,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 396,
+      "promptChars": 13064,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 397,
+      "promptChars": 13268,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 398,
+      "promptChars": 13380,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 399,
+      "promptChars": 13330,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 400,
+      "promptChars": 13128,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 401,
+      "promptChars": 13108,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 402,
+      "promptChars": 12993,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 403,
+      "promptChars": 12948,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 404,
+      "promptChars": 13107,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 405,
+      "promptChars": 13303,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 406,
+      "promptChars": 13363,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 407,
+      "promptChars": 13371,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 408,
+      "promptChars": 13165,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 409,
+      "promptChars": 13142,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 410,
+      "promptChars": 13022,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 411,
+      "promptChars": 12986,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 412,
+      "promptChars": 13142,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 413,
+      "promptChars": 13338,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 414,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 415,
+      "promptChars": 13406,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 416,
+      "promptChars": 13198,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 417,
+      "promptChars": 13177,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 418,
+      "promptChars": 13060,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 419,
+      "promptChars": 12990,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 420,
+      "promptChars": 13146,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 421,
+      "promptChars": 13342,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 422,
+      "promptChars": 13411,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 423,
+      "promptChars": 13419,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 424,
+      "promptChars": 13205,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 425,
+      "promptChars": 13181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 426,
+      "promptChars": 13064,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 427,
+      "promptChars": 12970,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 428,
+      "promptChars": 13132,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 429,
+      "promptChars": 13328,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 430,
+      "promptChars": 13402,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 431,
+      "promptChars": 13410,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 432,
+      "promptChars": 13191,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 433,
+      "promptChars": 13171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 434,
+      "promptChars": 13049,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 435,
+      "promptChars": 13016,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 436,
+      "promptChars": 13173,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 437,
+      "promptChars": 13369,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 438,
+      "promptChars": 13438,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 439,
+      "promptChars": 13446,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 440,
+      "promptChars": 13235,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 441,
+      "promptChars": 13208,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 442,
+      "promptChars": 13090,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 443,
+      "promptChars": 13036,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 444,
+      "promptChars": 13187,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 445,
+      "promptChars": 13383,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 446,
+      "promptChars": 13479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 447,
+      "promptChars": 13454,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 448,
+      "promptChars": 13265,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 449,
+      "promptChars": 13196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 450,
+      "promptChars": 13075,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 451,
+      "promptChars": 12975,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 452,
+      "promptChars": 13143,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 453,
+      "promptChars": 13339,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 454,
+      "promptChars": 13423,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 455,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 456,
+      "promptChars": 13257,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 457,
+      "promptChars": 13190,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 310
+    },
+    {
+      "turn": 458,
+      "promptChars": 13069,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 459,
+      "promptChars": 12958,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 460,
+      "promptChars": 13178,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 461,
+      "promptChars": 13366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 462,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 463,
+      "promptChars": 13372,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 464,
+      "promptChars": 13238,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 465,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 466,
+      "promptChars": 13132,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 467,
+      "promptChars": 12984,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 468,
+      "promptChars": 13197,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 469,
+      "promptChars": 13386,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 470,
+      "promptChars": 13422,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 471,
+      "promptChars": 13390,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 472,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 473,
+      "promptChars": 13272,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 474,
+      "promptChars": 13158,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 475,
+      "promptChars": 12990,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 476,
+      "promptChars": 13202,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 477,
+      "promptChars": 13391,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 478,
+      "promptChars": 13431,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 479,
+      "promptChars": 13395,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 480,
+      "promptChars": 13257,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 481,
+      "promptChars": 13280,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 482,
+      "promptChars": 13163,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 483,
+      "promptChars": 12990,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 484,
+      "promptChars": 13196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 485,
+      "promptChars": 13395,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 486,
+      "promptChars": 13388,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 487,
+      "promptChars": 13396,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 488,
+      "promptChars": 13248,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 489,
+      "promptChars": 13274,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 490,
+      "promptChars": 13159,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 491,
+      "promptChars": 12956,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 492,
+      "promptChars": 13171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 493,
+      "promptChars": 13370,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 494,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 495,
+      "promptChars": 13359,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 496,
+      "promptChars": 13223,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 313
+    },
+    {
+      "turn": 497,
+      "promptChars": 13246,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 498,
+      "promptChars": 13126,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 499,
+      "promptChars": 12954,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 500,
+      "promptChars": 13165,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 501,
+      "promptChars": 13364,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 502,
+      "promptChars": 13373,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 503,
+      "promptChars": 13381,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 504,
+      "promptChars": 13218,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 505,
+      "promptChars": 13242,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 506,
+      "promptChars": 13126,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 507,
+      "promptChars": 12944,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 508,
+      "promptChars": 13162,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 509,
+      "promptChars": 13361,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 510,
+      "promptChars": 13353,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 511,
+      "promptChars": 13361,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 512,
+      "promptChars": 13217,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 513,
+      "promptChars": 13240,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 514,
+      "promptChars": 13117,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 515,
+      "promptChars": 12984,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 516,
+      "promptChars": 13185,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 517,
+      "promptChars": 13384,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 518,
+      "promptChars": 13392,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 519,
+      "promptChars": 13400,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 520,
+      "promptChars": 13240,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 521,
+      "promptChars": 13263,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 522,
+      "promptChars": 13157,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 523,
+      "promptChars": 12979,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 524,
+      "promptChars": 13197,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 525,
+      "promptChars": 13396,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 526,
+      "promptChars": 13387,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 527,
+      "promptChars": 13395,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 528,
+      "promptChars": 13250,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 529,
+      "promptChars": 13275,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 530,
+      "promptChars": 13152,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 531,
+      "promptChars": 13001,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 532,
+      "promptChars": 13211,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 533,
+      "promptChars": 13410,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 534,
+      "promptChars": 13407,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 535,
+      "promptChars": 13415,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 536,
+      "promptChars": 13260,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 537,
+      "promptChars": 13287,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 538,
+      "promptChars": 13174,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 539,
+      "promptChars": 13010,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 540,
+      "promptChars": 13224,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 541,
+      "promptChars": 13423,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 542,
+      "promptChars": 13415,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 543,
+      "promptChars": 13425,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 544,
+      "promptChars": 13273,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 545,
+      "promptChars": 13302,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 546,
+      "promptChars": 13185,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 547,
+      "promptChars": 12976,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 548,
+      "promptChars": 13194,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 549,
+      "promptChars": 13393,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 550,
+      "promptChars": 13385,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 551,
+      "promptChars": 13393,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 552,
+      "promptChars": 13249,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 553,
+      "promptChars": 13270,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 554,
+      "promptChars": 13149,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 555,
+      "promptChars": 12976,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 556,
+      "promptChars": 13189,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 557,
+      "promptChars": 13389,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 558,
+      "promptChars": 13381,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 559,
+      "promptChars": 13389,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 560,
+      "promptChars": 13244,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 312
+    },
+    {
+      "turn": 561,
+      "promptChars": 13267,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 562,
+      "promptChars": 13149,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 563,
+      "promptChars": 12993,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 564,
+      "promptChars": 13205,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 565,
+      "promptChars": 13405,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 566,
+      "promptChars": 13395,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 567,
+      "promptChars": 13403,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 568,
+      "promptChars": 13260,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 569,
+      "promptChars": 13282,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 570,
+      "promptChars": 13164,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 571,
+      "promptChars": 12995,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 572,
+      "promptChars": 13203,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 573,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 574,
+      "promptChars": 13386,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 575,
+      "promptChars": 13394,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 576,
+      "promptChars": 13256,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 577,
+      "promptChars": 13282,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 578,
+      "promptChars": 13168,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 579,
+      "promptChars": 12965,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 580,
+      "promptChars": 13177,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 581,
+      "promptChars": 13372,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 582,
+      "promptChars": 13374,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 583,
+      "promptChars": 13382,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 584,
+      "promptChars": 13237,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 585,
+      "promptChars": 13256,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 586,
+      "promptChars": 13138,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 587,
+      "promptChars": 12952,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 588,
+      "promptChars": 13148,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 589,
+      "promptChars": 13288,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 590,
+      "promptChars": 13354,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 591,
+      "promptChars": 13362,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 592,
+      "promptChars": 13203,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 593,
+      "promptChars": 13222,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 594,
+      "promptChars": 13112,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 595,
+      "promptChars": 12949,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 596,
+      "promptChars": 13148,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 597,
+      "promptChars": 13288,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 598,
+      "promptChars": 13346,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 599,
+      "promptChars": 13354,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 600,
+      "promptChars": 13199,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 601,
+      "promptChars": 13222,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 602,
+      "promptChars": 13113,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 603,
+      "promptChars": 12942,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 604,
+      "promptChars": 13143,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 605,
+      "promptChars": 13283,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 606,
+      "promptChars": 13346,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 607,
+      "promptChars": 13354,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 608,
+      "promptChars": 13194,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 609,
+      "promptChars": 13217,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 610,
+      "promptChars": 13106,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 611,
+      "promptChars": 12966,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 612,
+      "promptChars": 13171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 613,
+      "promptChars": 13311,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 614,
+      "promptChars": 13401,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 615,
+      "promptChars": 13409,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 616,
+      "promptChars": 13238,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 617,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 618,
+      "promptChars": 13130,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 619,
+      "promptChars": 12985,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 620,
+      "promptChars": 13196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 621,
+      "promptChars": 13336,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 622,
+      "promptChars": 13446,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 623,
+      "promptChars": 13418,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 624,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 625,
+      "promptChars": 13277,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 626,
+      "promptChars": 13148,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 627,
+      "promptChars": 13000,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 628,
+      "promptChars": 13137,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 629,
+      "promptChars": 13337,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 630,
+      "promptChars": 13403,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 631,
+      "promptChars": 13411,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 632,
+      "promptChars": 13253,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 633,
+      "promptChars": 13278,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 634,
+      "promptChars": 13164,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 635,
+      "promptChars": 12989,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 636,
+      "promptChars": 13124,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 637,
+      "promptChars": 13324,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 638,
+      "promptChars": 13393,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 639,
+      "promptChars": 13401,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 640,
+      "promptChars": 13240,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 641,
+      "promptChars": 13265,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 642,
+      "promptChars": 13153,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 643,
+      "promptChars": 12973,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 644,
+      "promptChars": 13111,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 645,
+      "promptChars": 13311,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 646,
+      "promptChars": 13392,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 647,
+      "promptChars": 13400,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 648,
+      "promptChars": 13229,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 649,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 650,
+      "promptChars": 13137,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 651,
+      "promptChars": 12969,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 652,
+      "promptChars": 13104,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 653,
+      "promptChars": 13304,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 654,
+      "promptChars": 13388,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 655,
+      "promptChars": 13396,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 656,
+      "promptChars": 13220,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 657,
+      "promptChars": 13245,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 658,
+      "promptChars": 13133,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 301
+    },
+    {
+      "turn": 659,
+      "promptChars": 12974,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 660,
+      "promptChars": 13102,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 661,
+      "promptChars": 13302,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 662,
+      "promptChars": 13381,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 663,
+      "promptChars": 13389,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 664,
+      "promptChars": 13220,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 665,
+      "promptChars": 13243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 666,
+      "promptChars": 13128,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 302
+    },
+    {
+      "turn": 667,
+      "promptChars": 13012,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 668,
+      "promptChars": 13136,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 669,
+      "promptChars": 13336,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 670,
+      "promptChars": 13431,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 671,
+      "promptChars": 13439,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 672,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 673,
+      "promptChars": 13277,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 674,
+      "promptChars": 13166,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 675,
+      "promptChars": 12988,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 676,
+      "promptChars": 13120,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 677,
+      "promptChars": 13304,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 678,
+      "promptChars": 13410,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 679,
+      "promptChars": 13418,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 680,
+      "promptChars": 13247,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 681,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 682,
+      "promptChars": 13142,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 683,
+      "promptChars": 12998,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 684,
+      "promptChars": 13180,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 685,
+      "promptChars": 13364,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 686,
+      "promptChars": 13440,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 687,
+      "promptChars": 13400,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 688,
+      "promptChars": 13247,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 689,
+      "promptChars": 13274,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 690,
+      "promptChars": 13154,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 691,
+      "promptChars": 12977,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 692,
+      "promptChars": 13158,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 693,
+      "promptChars": 13342,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 694,
+      "promptChars": 13419,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 695,
+      "promptChars": 13383,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 696,
+      "promptChars": 13229,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 697,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 698,
+      "promptChars": 13132,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 699,
+      "promptChars": 13010,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 700,
+      "promptChars": 13134,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 701,
+      "promptChars": 13318,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 702,
+      "promptChars": 13396,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 703,
+      "promptChars": 13368,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 704,
+      "promptChars": 13220,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 705,
+      "promptChars": 13235,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 706,
+      "promptChars": 13116,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 707,
+      "promptChars": 13053,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 708,
+      "promptChars": 13173,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 709,
+      "promptChars": 13357,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 710,
+      "promptChars": 13392,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 711,
+      "promptChars": 13400,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 712,
+      "promptChars": 13246,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 713,
+      "promptChars": 13271,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 714,
+      "promptChars": 13159,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 715,
+      "promptChars": 13057,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 716,
+      "promptChars": 13189,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 717,
+      "promptChars": 13373,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 718,
+      "promptChars": 13439,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 719,
+      "promptChars": 13405,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 720,
+      "promptChars": 13251,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 721,
+      "promptChars": 13272,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 722,
+      "promptChars": 13163,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 723,
+      "promptChars": 13043,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 724,
+      "promptChars": 13174,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 297
+    },
+    {
+      "turn": 725,
+      "promptChars": 13357,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 726,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 727,
+      "promptChars": 13406,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 728,
+      "promptChars": 13243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 729,
+      "promptChars": 13269,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 730,
+      "promptChars": 13150,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 731,
+      "promptChars": 13161,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 732,
+      "promptChars": 13348,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 733,
+      "promptChars": 13346,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 734,
+      "promptChars": 13406,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 735,
+      "promptChars": 13372,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 736,
+      "promptChars": 13237,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 737,
+      "promptChars": 13258,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 738,
+      "promptChars": 13138,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 739,
+      "promptChars": 13181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 740,
+      "promptChars": 13353,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 741,
+      "promptChars": 13350,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 742,
+      "promptChars": 13426,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 743,
+      "promptChars": 13387,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 744,
+      "promptChars": 13241,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 745,
+      "promptChars": 13267,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 746,
+      "promptChars": 13160,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 747,
+      "promptChars": 13172,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 748,
+      "promptChars": 13362,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 749,
+      "promptChars": 13359,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 750,
+      "promptChars": 13426,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 751,
+      "promptChars": 13388,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 752,
+      "promptChars": 13243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 753,
+      "promptChars": 13268,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 754,
+      "promptChars": 13151,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 755,
+      "promptChars": 13173,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 756,
+      "promptChars": 13343,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 757,
+      "promptChars": 13417,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 758,
+      "promptChars": 13427,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 759,
+      "promptChars": 13399,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 760,
+      "promptChars": 13254,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 761,
+      "promptChars": 13269,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 762,
+      "promptChars": 13152,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 763,
+      "promptChars": 13126,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 764,
+      "promptChars": 13356,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 765,
+      "promptChars": 13379,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 766,
+      "promptChars": 13345,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 767,
+      "promptChars": 13353,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 768,
+      "promptChars": 13201,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 769,
+      "promptChars": 13222,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 770,
+      "promptChars": 13106,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 771,
+      "promptChars": 13121,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 772,
+      "promptChars": 13250,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 773,
+      "promptChars": 13247,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 774,
+      "promptChars": 13376,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 775,
+      "promptChars": 13340,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 776,
+      "promptChars": 13196,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 777,
+      "promptChars": 13219,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 778,
+      "promptChars": 13101,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 779,
+      "promptChars": 13133,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 780,
+      "promptChars": 13152,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 781,
+      "promptChars": 13162,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 782,
+      "promptChars": 13339,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 783,
+      "promptChars": 13347,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 784,
+      "promptChars": 13190,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 785,
+      "promptChars": 13211,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 786,
+      "promptChars": 13102,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 787,
+      "promptChars": 13139,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 788,
+      "promptChars": 13213,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 789,
+      "promptChars": 13223,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 790,
+      "promptChars": 13384,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 791,
+      "promptChars": 13348,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 792,
+      "promptChars": 13204,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 793,
+      "promptChars": 13227,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 794,
+      "promptChars": 13118,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 795,
+      "promptChars": 13149,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 796,
+      "promptChars": 13279,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 797,
+      "promptChars": 13289,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 798,
+      "promptChars": 13401,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 799,
+      "promptChars": 13366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 800,
+      "promptChars": 13222,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 801,
+      "promptChars": 13244,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 802,
+      "promptChars": 13128,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 803,
+      "promptChars": 13118,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 804,
+      "promptChars": 13248,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 805,
+      "promptChars": 13258,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 806,
+      "promptChars": 13366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 807,
+      "promptChars": 13332,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 808,
+      "promptChars": 13185,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 809,
+      "promptChars": 13206,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 810,
+      "promptChars": 13097,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 811,
+      "promptChars": 13143,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 812,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 813,
+      "promptChars": 13272,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 814,
+      "promptChars": 13331,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 815,
+      "promptChars": 13339,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 816,
+      "promptChars": 13207,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 817,
+      "promptChars": 13233,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 818,
+      "promptChars": 13122,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 819,
+      "promptChars": 13171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 820,
+      "promptChars": 13290,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 821,
+      "promptChars": 13309,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 822,
+      "promptChars": 13360,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 823,
+      "promptChars": 13368,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 824,
+      "promptChars": 13227,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 825,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 826,
+      "promptChars": 13150,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 827,
+      "promptChars": 13181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 828,
+      "promptChars": 13300,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 829,
+      "promptChars": 13303,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 830,
+      "promptChars": 13402,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 831,
+      "promptChars": 13368,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 832,
+      "promptChars": 13243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 833,
+      "promptChars": 13264,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 834,
+      "promptChars": 13160,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 835,
+      "promptChars": 13163,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 836,
+      "promptChars": 13281,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 837,
+      "promptChars": 13286,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 838,
+      "promptChars": 13391,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 839,
+      "promptChars": 13355,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 840,
+      "promptChars": 13229,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 841,
+      "promptChars": 13252,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 842,
+      "promptChars": 13142,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 843,
+      "promptChars": 13165,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 296
+    },
+    {
+      "turn": 844,
+      "promptChars": 13283,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 845,
+      "promptChars": 13286,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 846,
+      "promptChars": 13391,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 847,
+      "promptChars": 13355,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 848,
+      "promptChars": 13231,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 849,
+      "promptChars": 13254,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 850,
+      "promptChars": 13144,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 851,
+      "promptChars": 13182,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 303
+    },
+    {
+      "turn": 852,
+      "promptChars": 13313,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 853,
+      "promptChars": 13316,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 854,
+      "promptChars": 13432,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 855,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 856,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 857,
+      "promptChars": 13283,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 858,
+      "promptChars": 13168,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 859,
+      "promptChars": 13148,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 860,
+      "promptChars": 13293,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 861,
+      "promptChars": 13296,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 862,
+      "promptChars": 13411,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 863,
+      "promptChars": 13375,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 864,
+      "promptChars": 13227,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 865,
+      "promptChars": 13250,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 866,
+      "promptChars": 13128,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 867,
+      "promptChars": 13133,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 868,
+      "promptChars": 13278,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 869,
+      "promptChars": 13281,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 870,
+      "promptChars": 13363,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 871,
+      "promptChars": 13371,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 872,
+      "promptChars": 13209,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 873,
+      "promptChars": 13234,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 874,
+      "promptChars": 13112,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 875,
+      "promptChars": 13122,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 876,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 877,
+      "promptChars": 13265,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 878,
+      "promptChars": 13354,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 879,
+      "promptChars": 13362,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 880,
+      "promptChars": 13200,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 881,
+      "promptChars": 13223,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 882,
+      "promptChars": 13101,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 883,
+      "promptChars": 13152,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 884,
+      "promptChars": 13278,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 885,
+      "promptChars": 13281,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 886,
+      "promptChars": 13372,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 887,
+      "promptChars": 13380,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 888,
+      "promptChars": 13218,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 889,
+      "promptChars": 13242,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 890,
+      "promptChars": 13131,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 891,
+      "promptChars": 13165,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 892,
+      "promptChars": 13296,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 893,
+      "promptChars": 13302,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 894,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 895,
+      "promptChars": 13406,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 896,
+      "promptChars": 13298,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 897,
+      "promptChars": 13317,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 898,
+      "promptChars": 13144,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 899,
+      "promptChars": 13161,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 900,
+      "promptChars": 13291,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 901,
+      "promptChars": 13297,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 902,
+      "promptChars": 13419,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 903,
+      "promptChars": 13383,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 904,
+      "promptChars": 13287,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 905,
+      "promptChars": 13310,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 906,
+      "promptChars": 13140,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 907,
+      "promptChars": 13176,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 304
+    },
+    {
+      "turn": 908,
+      "promptChars": 13398,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 909,
+      "promptChars": 13420,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 910,
+      "promptChars": 13422,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 911,
+      "promptChars": 13386,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 912,
+      "promptChars": 13261,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 913,
+      "promptChars": 13284,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 914,
+      "promptChars": 13158,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 915,
+      "promptChars": 13157,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 916,
+      "promptChars": 13342,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 917,
+      "promptChars": 13348,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 918,
+      "promptChars": 13387,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 919,
+      "promptChars": 13395,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 920,
+      "promptChars": 13245,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 921,
+      "promptChars": 13270,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 922,
+      "promptChars": 13139,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 923,
+      "promptChars": 13181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 924,
+      "promptChars": 13364,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 925,
+      "promptChars": 13363,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 926,
+      "promptChars": 13412,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 927,
+      "promptChars": 13363,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 928,
+      "promptChars": 13267,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 929,
+      "promptChars": 13292,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 930,
+      "promptChars": 13160,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 931,
+      "promptChars": 13218,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 932,
+      "promptChars": 13393,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 933,
+      "promptChars": 13392,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 934,
+      "promptChars": 13466,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 935,
+      "promptChars": 13373,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 936,
+      "promptChars": 13298,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 937,
+      "promptChars": 13321,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 938,
+      "promptChars": 13197,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 939,
+      "promptChars": 13189,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 940,
+      "promptChars": 13360,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 941,
+      "promptChars": 13359,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 942,
+      "promptChars": 13439,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 943,
+      "promptChars": 13346,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 944,
+      "promptChars": 13265,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 945,
+      "promptChars": 13288,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 946,
+      "promptChars": 13168,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 947,
+      "promptChars": 13189,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 948,
+      "promptChars": 13357,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 949,
+      "promptChars": 13310,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 950,
+      "promptChars": 13381,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 951,
+      "promptChars": 13347,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 952,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 953,
+      "promptChars": 13286,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 954,
+      "promptChars": 13169,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 955,
+      "promptChars": 13270,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 956,
+      "promptChars": 13385,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 957,
+      "promptChars": 13394,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 958,
+      "promptChars": 13465,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 959,
+      "promptChars": 13479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 960,
+      "promptChars": 13345,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 961,
+      "promptChars": 13369,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 962,
+      "promptChars": 13247,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 963,
+      "promptChars": 13232,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 964,
+      "promptChars": 13353,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 965,
+      "promptChars": 13362,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 966,
+      "promptChars": 13434,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 967,
+      "promptChars": 13448,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 968,
+      "promptChars": 13313,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 969,
+      "promptChars": 13336,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 970,
+      "promptChars": 13210,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 971,
+      "promptChars": 13195,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 305
+    },
+    {
+      "turn": 972,
+      "promptChars": 13357,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 973,
+      "promptChars": 13384,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 974,
+      "promptChars": 13407,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 975,
+      "promptChars": 13413,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 976,
+      "promptChars": 13284,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 977,
+      "promptChars": 13301,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 978,
+      "promptChars": 13175,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 979,
+      "promptChars": 13191,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 980,
+      "promptChars": 13183,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 299
+    },
+    {
+      "turn": 981,
+      "promptChars": 13118,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 982,
+      "promptChars": 13427,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 983,
+      "promptChars": 13427,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 984,
+      "promptChars": 13297,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 985,
+      "promptChars": 13310,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 986,
+      "promptChars": 13179,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 987,
+      "promptChars": 13171,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 308
+    },
+    {
+      "turn": 988,
+      "promptChars": 13244,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 989,
+      "promptChars": 13241,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 990,
+      "promptChars": 13417,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 991,
+      "promptChars": 13418,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 992,
+      "promptChars": 13279,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    },
+    {
+      "turn": 993,
+      "promptChars": 13300,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 307
+    },
+    {
+      "turn": 994,
+      "promptChars": 13175,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 295
+    },
+    {
+      "turn": 995,
+      "promptChars": 13243,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 309
+    },
+    {
+      "turn": 996,
+      "promptChars": 13262,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 300
+    },
+    {
+      "turn": 997,
+      "promptChars": 13258,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 315
+    },
+    {
+      "turn": 998,
+      "promptChars": 13432,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 306
+    },
+    {
+      "turn": 999,
+      "promptChars": 13448,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 298
+    },
+    {
+      "turn": 1000,
+      "promptChars": 13296,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 311
+    }
+  ],
+  "verdicts": {
+    "mode60": null,
+    "mode200": false,
+    "retention": 1,
+    "overturnedStatus": "resolved",
+    "platformPeak": 13360
+  }
+}

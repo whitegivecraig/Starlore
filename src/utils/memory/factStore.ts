@@ -111,7 +111,7 @@ export function normalizeSessionFact(raw: unknown): SessionFact | null {
   };
 }
 
-/** 淘汰打分：置顶优先保留，其次 active > resolved > superseded，同级越旧越先淘汰 */
+/** 淘汰打分：置顶优先保留，其次 active > resolved > superseded；同级按 updatedAt 升序保留最早的（越新越先淘汰） */
 function retentionScore(fact: SessionFact): number {
   const statusScore = fact.status === 'active' ? 300 : fact.status === 'resolved' ? 200 : 100;
   return (fact.pinned ? 10000 : 0) + statusScore;
@@ -119,7 +119,7 @@ function retentionScore(fact: SessionFact): number {
 
 /**
  * 批量清洗并去重（按 subject 大小写不敏感）。
- * 超过上限时优先淘汰 superseded / resolved 且最旧的，绝不淘汰 pinned。
+ * 超过上限时优先淘汰 superseded / resolved，同级保留最早建立的条目（越新越先淘汰），绝不淘汰 pinned。
  */
 export function normalizeSessionFacts(raw: unknown): SessionFact[] {
   if (!Array.isArray(raw)) return [];

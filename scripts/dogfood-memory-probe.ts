@@ -29,6 +29,14 @@ const FORCE_MOCK = process.argv.includes('--mock');
 /** 单次 LLM 调用总超时：Node 脚本回退全局 fetch，拿不到 Rust 侧的 timeoutMs，必须自带 */
 const CALL_TIMEOUT_MS = Number(arg('call-timeout', '600000'));
 let OUT = arg('out', '');
+/** 报告版本号跟随 package.json，避免手写常量过期（历史报告曾误标 0.6.0） */
+const APP_VERSION = (() => {
+  try {
+    return String(JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
+  } catch {
+    return 'unknown';
+  }
+})();
 /** mode 60：原 4 暗号（at / token / line） */
 const SEEDS_60 = [
   { at: 3, token: '青雀', line: '我把那枚刻着「青雀」两字的铜牌放在桌上，说这是我母亲留下的。' },
@@ -223,10 +231,12 @@ async function main(): Promise<void> {
   const statePath = `${OUT}.state.json`;
   if (RESUME) {
     const saved = readProbeState(statePath);
+    // 允许同一模型的另一个加载实例（如 `xxx:2`）续跑，比较去掉 `:序号` 的基础标识
+    const baseId = (value: string): string => value.replace(/:\d+$/, '');
     const match =
       saved !== null &&
       saved.mode === MODE &&
-      saved.model === MODEL &&
+      baseId(saved.model) === baseId(MODEL) &&
       saved.baseUrl === BASE_URL &&
       saved.turns === TURNS;
     if (match && saved.done > 0 && saved.done <= TURNS) {
@@ -350,6 +360,9 @@ async function main(): Promise<void> {
   let retention: number | null = null;
   let overturnedStatus: string | null = null;
   let platformPeak = 0;
+  let platformMin = 0;
+  let platformDelta = 0;
+  let tail200Delta = 0;
   let avgTailBuildMs = 0;
   let p95TailBuildMs = 0;
 
@@ -366,6 +379,12 @@ async function main(): Promise<void> {
     overturnedStatus = ctx.facts.find((f) => f.subject === OVERTURN.target)?.status ?? 'missing';
     const late = samples.filter((s) => s.turn >= 40);
     platformPeak = late.reduce((m, s) => Math.max(m, s.chars), 0);
+    platformMin = late.length ? late.reduce((m, s) => Math.min(m, s.chars), late[0].chars) : 0;
+    platformDelta = Math.max(0, platformPeak - platformMin);
+    const tail200 = samples.filter((s) => s.turn > TURNS - 200);
+    const t200Peak = tail200.reduce((m, s) => Math.max(m, s.chars), 0);
+    const t200Min = tail200.length ? tail200.reduce((m, s) => Math.min(m, s.chars), tail200[0].chars) : 0;
+    tail200Delta = Math.max(0, t200Peak - t200Min);
     // 收尾 100 轮的拼装耗时稳定性（buildEverMemorySection + RAG + buildPromptMessages）
     const tailSamples = samples.filter((s) => s.turn > TURNS - 100);
     const sortedMs = tailSamples.map((s) => s.buildMs).sort((a, b) => a - b);
@@ -378,7 +397,7 @@ async function main(): Promise<void> {
     verdict200 = retention === 1 && platformPeak <= 10500;
     console.log(`· 事实账本留存率 ${retained.length}/${expected.length} = ${(retention * 100).toFixed(0)}%（被推翻也算留存，只看是否还在账本）`);
     console.log(`· 「${OVERTURN.target}」第 ${OVERTURN.at} 轮推翻后的状态：${overturnedStatus}`);
-    console.log(`· 提示词平台期（第 40→${TURNS} 轮采样峰值）：${platformPeak} 字（红线 ≤ 10,500）`);
+    console.log(`· 提示词平台期（第 40→${TURNS} 轮采样峰值）：${platformPeak} 字（红线 ≤ 10,500）｜谷值 ${platformMin} 字｜波动 Δ${platformDelta} 字（末 200 轮 Δ${tail200Delta} 字）`);
     console.log(`· 同义转述命中：${paraHit}/${paraphraseRows.length}`);
     if (!live) console.log('⚠ 离线 mock：以上仅验证脚本链路，红线需真机复跑。');
     else console.log(verdict200 ? '✅ 通过：账本 100% 留存 + 提示词进入稳态平台期 + 状态推翻已入账' : '❌ 未达标：见上方明细。');
@@ -386,7 +405,7 @@ async function main(): Promise<void> {
 
   const report = {
     generatedAt: new Date().toISOString(),
-    tool: 'dogfood-memory-probe', version: '0.6.0', mode: MODE, backend: live ? 'live' : 'mock',
+    tool: 'dogfood-memory-probe', version: APP_VERSION, mode: MODE, backend: live ? 'live' : 'mock',
     model: MODEL, baseUrl: BASE_URL, turns: TURNS, episodeChunk: EPISODE_CHUNK_MESSAGES,
     episodesSealed,
     guardCapturedFacts: guardCapturedTotal,
@@ -402,7 +421,16 @@ async function main(): Promise<void> {
       lastBuildMs: samples.at(-1)?.buildMs ?? null,
     },
     rows,
-    verdicts: { mode60: verdict60, mode200: verdict200, retention, overturnedStatus, platformPeak },
+    verdicts: {
+      mode60: verdict60,
+      mode200: verdict200,
+      retention,
+      overturnedStatus,
+      platformPeak,
+      platformMin,
+      platformDelta,
+      tail200Delta,
+    },
   };
   fs.writeFileSync(OUT, JSON.stringify(report, null, 2));
   console.log(`\n[probe] 报告：${OUT}`);

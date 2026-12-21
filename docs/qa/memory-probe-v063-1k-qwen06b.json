@@ -1,7 +1,7 @@
 {
   "generatedAt": "2026-12-16T09:36:51.815Z",
   "tool": "dogfood-memory-probe",
-  "version": "0.6.0",
+  "version": "0.6.3",
   "mode": "200",
   "backend": "live",
   "model": "qwen3-0.6b@q4_k_m",
