@@ -3,7 +3,7 @@
  * - 优先请求个人镜像站的 version.json（若配置了 VITE_UPDATE_URL），失败则回退到 GitHub Releases API；
  * - 发布方用清单里的 policy / minSupportedVersion 决定这一版是静默、提醒还是强制更新；
  * - 同一版本号仅在首次检测到时自动弹出一次提醒，用户关闭后写入 localStorage 不再打扰；
- * - 支持在「设置 → 模型与数据」里随时手动检查更新。
+ * - 支持在「设置 → 同步与关于」里随时手动检查更新。
  */
 
 import { nativeFetch } from './nativeHttp.ts';

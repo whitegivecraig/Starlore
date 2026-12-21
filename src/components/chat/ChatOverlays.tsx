@@ -80,7 +80,7 @@ export interface ChatStageLayerProps {
   lastAssistantText: string;
   mainAffectionMood: string;
   speakingId: string | null;
-  onOpenSettings: (tab?: SettingsTab) => void;
+  onOpenSettings: (tab?: SettingsTab, anchor?: string, opts?: { autoProbe?: boolean }) => void;
 }
 
 /** 舞台停靠条与 VN 全屏：占位在消息区之上，故与底部浮层分开导出 */
@@ -188,7 +188,7 @@ export interface ChatOverlaysProps {
   liveEntries: string[];
 
   pinToBottom: () => void;
-  onOpenSettings: (tab?: SettingsTab) => void;
+  onOpenSettings: (tab?: SettingsTab, anchor?: string, opts?: { autoProbe?: boolean }) => void;
   contentFullWidth: boolean;
 }
 
@@ -273,6 +273,7 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
         onRetry={() => void gen.retry()}
         canEditResend={gen.canEditResend}
         onEditResend={() => { const text = gen.popFailedSendForEdit(); if (text !== null) setInput(text); }}
+        onCheckConnection={() => onOpenSettings('api', 'api-connection', { autoProbe: true })}
         isStreaming={gen.isStreaming}
       />
 

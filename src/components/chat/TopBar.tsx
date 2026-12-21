@@ -23,6 +23,7 @@ import {
 import type { Character } from '../../types/index.ts';
 import { AvatarInline } from '../Avatar.tsx';
 import { cn, IconButton } from '../ui/index.ts';
+import { ReadingQuickItem } from './ReadingQuickLazy.tsx';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
 import { resetRoomUnread, useRoomStatus } from '../../hooks/useRoomStatus.ts';
@@ -398,7 +399,7 @@ export const TopBar: React.FC<TopBarProps> = ({
 
   const settingsButton = (
     <IconButton
-      label={demoMode ? '模型与全局设置（演示模式）' : '模型与全局设置'}
+      label={demoMode ? '接口与模型设置（演示模式）' : '接口与模型设置'}
       onClick={() => onOpenSettings('api')}
       className="relative"
     >
@@ -410,42 +411,46 @@ export const TopBar: React.FC<TopBarProps> = ({
   );
 
   /** 分组菜单的通用渲染：窄屏「更多操作」与宽屏「更多玩法」共用，保证结构一致 */
-  const renderMoreSections = (sections: MoreSection[]) =>
-    sections.map((section) => (
-      <div key={section.key}>
-        <div className="px-2 py-1 text-[11px] text-fg-subtle">{section.title}</div>
-        {section.items.map((item) => (
-          <button
-            key={item.key}
-            type="button"
-            role="menuitem"
-            onClick={item.onSelect}
-            className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg cursor-pointer"
-          >
-            <span className="shrink-0 text-fg-subtle">{item.icon}</span>
-            <span className="min-w-0 flex-1 truncate">{item.label}</span>
-            {item.badge && (
-              <span
-                className={cn(
-                  'shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-none',
-                  BADGE_TONE[item.badge.tone],
-                  'max-w-[6.5rem] truncate'
-                )}
-              >
-                {item.badge.text}
-              </span>
-            )}
-          </button>
-        ))}
-      </div>
-    ));
+  const renderMoreSections = (sections: MoreSection[]) => (
+    <>
+      {sections.map((section) => (
+        <div key={section.key}>
+          <div className="px-2 py-1 text-[11px] text-fg-subtle">{section.title}</div>
+          {section.items.map((item) => (
+            <button
+              key={item.key}
+              type="button"
+              role="menuitem"
+              onClick={item.onSelect}
+              className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg cursor-pointer"
+            >
+              <span className="shrink-0 text-fg-subtle">{item.icon}</span>
+              <span className="min-w-0 flex-1 truncate">{item.label}</span>
+              {item.badge && (
+                <span
+                  className={cn(
+                    'shrink-0 rounded-md border px-1.5 py-0.5 text-[11px] leading-none',
+                    BADGE_TONE[item.badge.tone],
+                    'max-w-[6.5rem] truncate'
+                  )}
+                >
+                  {item.badge.text}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      ))}
+      <ReadingQuickItem />
+    </>
+  );
 
   return (
     <header
-      className="relative z-30 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-raised/90 px-2.5 pb-2 backdrop-blur-md"
+      className="relative z-30 flex shrink-0 items-center justify-between gap-1 border-b border-line bg-raised/90 px-2 pb-2 backdrop-blur-md sm:gap-2 sm:px-2.5"
       style={{ paddingTop: 'max(0.5rem, var(--safe-top, env(safe-area-inset-top, 0px)))' }}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
         {leadingExtra}
         {showMenuButton && (
           <IconButton
@@ -460,9 +465,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => onOpenSettings('characters')}
-          className="group flex min-w-0 items-center gap-2.5 rounded-xl px-1 py-0.5 text-left transition-colors hover:bg-hover cursor-pointer"
+          className="group flex min-w-0 items-center gap-2 rounded-xl px-0.5 py-0.5 text-left transition-colors hover:bg-hover cursor-pointer sm:gap-2.5 sm:px-1"
         >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-accent-line bg-accent-soft text-lg">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-accent-line bg-accent-soft text-base sm:h-9 sm:w-9 sm:text-lg">
             <AvatarInline value={avatarOverride || character.avatar} className="h-full w-full text-lg flex items-center justify-center" />
           </span>
           <span className="min-w-0">

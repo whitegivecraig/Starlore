@@ -102,7 +102,7 @@ export const DiscoverModal: React.FC<DiscoverModalProps> = ({
     updateApiConfig(patch);
     setError(null);
     setNotice(
-      `已套用「${preset.label}」硬件预设${patch.model ? `（模型 ${patch.model}）` : '（模型名保持不变）'}，可到「模型与全局设置」继续微调。`
+      `已套用「${preset.label}」硬件预设${patch.model ? `（模型 ${patch.model}）` : '（模型名保持不变）'}，可到「设置 → 模型与引擎 → 接口与模型」继续微调。`
     );
   };
 

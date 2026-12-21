@@ -55,6 +55,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const [thinkingChars, setThinkingChars] = useState(0);
   /** 首字已等待秒数：本地模型预填充慢时给用户一个「还在跑」的反馈 */
   const [waitSeconds, setWaitSeconds] = useState(0);
+  /** 用户手动停止后保留的提示（按存档隔离）：气泡下方给「已停止生成 + 继续写 / 重新生成」 */
+  const [stoppedNotice, setStoppedNotice] = useState<{ sessionId: string; msgId: string } | null>(null);
   const waitTimerRef = useRef<number | null>(null);
   useEffect(() => () => {
     if (waitTimerRef.current !== null) window.clearInterval(waitTimerRef.current);
@@ -178,6 +180,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     setIsStreaming(true);
     setErrorMsg(null);
     setThinkingChars(0);
+    setStoppedNotice(null);
     // 首字计时：气泡里同步显示「已等 N 秒」，方便用户判断要不要继续等
     const stopWaitTimer = () => {
       if (waitTimerRef.current !== null) {
@@ -400,7 +403,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
       return true;
     } catch (err) {
       if ((err as Error)?.name === 'AbortError') {
-        // 用户主动中断，不用报错
+        // 用户主动中断，不用报错；已经写出内容时记下提示位，气泡下方给出「继续写 / 重新生成」
+        if (gotFirstToken) setStoppedNotice({ sessionId: activeSession.id, msgId: targetAssistantMsgId });
       } else {
         setErrorMsg({ ...formatApiError(err, effectiveApiConfig), sessionId: activeSession.id });
       }
@@ -455,7 +459,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
     if (!apiConfig.model.trim() && !demoMode) {
       setErrorMsg({
         title: '还没选模型',
-        hint: '先启动 LM Studio 的 Local Server，再打开「设置 → 模型」点「拉取模型列表」选一个。',
+        hint: '先启动 LM Studio 的 Local Server，再打开「设置 → 模型与引擎 → 接口与模型」点「拉取模型列表」选一个。',
         sessionId: activeSession.id,
       });
       return false;
@@ -632,6 +636,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
 
   return {
     isStreaming, thinkingChars, waitSeconds, errorMsg,
+    stoppedNotice: stoppedNotice?.sessionId === activeSession.id ? stoppedNotice : null,
     dismissError: () => setErrorMsg(null),
     finishReasons, omittedCount, demoMode,
     missingModel: !apiConfig.model.trim() && !demoMode,

@@ -34,7 +34,7 @@ export async function readRelayJson<T = unknown>(
     if (looksHtml || !contentType.includes('application/json')) {
       throw new Error(
         `${action}失败：中转地址返回了网页（HTTP ${res.status}）而不是数据。` +
-          '请检查「设置 → 模型与数据 → 同步中转地址」：它应指向同步 Worker / Python 中转服务，' +
+          '请检查「设置 → 同步与关于 → 多端同步 → 同步中转服务」：它应指向同步 Worker / Python 中转服务，' +
           `而不是剧场页面本身。${detail}`
       );
     }

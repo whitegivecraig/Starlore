@@ -88,7 +88,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
   const handleComplete = async (c: Character) => {
     if (busyId) return;
     if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
-      setError('还没配置模型：先在「模型与数据」里连上本地服务或填入 API Key');
+      setError('还没配置模型：先在「设置 → 模型与引擎 → 接口与模型」里连上本地服务或填入 API Key');
       return;
     }
     setBusyId(c.id);
@@ -131,7 +131,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
     const desc = genDescription.trim();
     if (!desc || genBusy) return;
     if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
-      setError('还没配置模型：先在「模型与数据」里连上本地服务或填入 API Key');
+      setError('还没配置模型：先在「设置 → 模型与引擎 → 接口与模型」里连上本地服务或填入 API Key');
       return;
     }
     setGenBusy(true);

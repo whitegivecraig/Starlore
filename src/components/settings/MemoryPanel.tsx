@@ -172,7 +172,7 @@ export const MemoryPanel: React.FC = () => {
   const handleSummarize = async () => {
     if (busy) return;
     if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
-      setError('还没配置模型：请先在「模型与数据」里连上本地服务或填入 API Key');
+      setError('还没配置模型：请先在「设置 → 模型与引擎 → 接口与模型」里连上本地服务或填入 API Key');
       return;
     }
     const fresh = pendingSummaryStats(activeSession, summaries);
@@ -241,7 +241,7 @@ export const MemoryPanel: React.FC = () => {
   const handleRefineSummary = async (summary: SessionSummary) => {
     if (busy || refiningId) return;
     if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
-      setError('还没配置模型：请先在「模型与数据」里连上本地服务或填入 API Key');
+      setError('还没配置模型：请先在「设置 → 模型与引擎 → 接口与模型」里连上本地服务或填入 API Key');
       return;
     }
     if (!tryAcquireAutoTask('session-summary')) {
@@ -430,7 +430,7 @@ export const MemoryPanel: React.FC = () => {
           </div>
         </div>
         <p className="text-[11px] leading-relaxed text-fg-subtle">
-          自动封存在「设置 → 模型与数据 → 生成参数」里开关（默认关闭），开启后攒够 16 条新消息且你停下来就跑一次；也可只开上方「零费事实捕捉」。
+          自动封存在「设置 → 模型与引擎 → 接口与模型 → 常用生成与上下文预算」里开关（默认关闭），开启后攒够 16 条新消息且你停下来就跑一次；也可只开上方「零费事实捕捉」。
         </p>
 
         <div className="rounded-[var(--radius-control)] border border-line bg-surface px-3 py-2.5">

@@ -11,9 +11,11 @@ import {
   ScrollText,
   Sparkles,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import type { Character } from '../../types/index.ts';
+import { shouldOfferConnectionCheck } from '../../utils/connectionError.ts';
 import { isLocalBaseUrl } from '../../utils/llmClient.ts';
 import { AvatarInline } from '../Avatar.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
@@ -147,7 +149,7 @@ export const ContextNotice: React.FC<{ omittedCount: number; contextWindow: numb
     <div className="flex shrink-0 items-center gap-1.5 border-b border-line bg-raised/50 px-3 py-1 text-[11px] text-fg-subtle">
       <span className="h-1 w-1 shrink-0 rounded-full bg-fg-subtle" />
       模型只看最近 {Math.max(2, contextWindow || 20)} 条消息，更早的 {omittedCount}{' '}
-      条已省略（可在「设置 → 模型与数据」里调大上下文窗口）
+      条已省略（可在「设置 → 模型与引擎 → 接口与模型」里调大上下文窗口）
     </div>
   );
 };
@@ -162,7 +164,7 @@ export const LiveWorldbookStrip: React.FC<{
   const shownTitles = titles.slice(0, 3);
   const hiddenTitleCount = Math.max(0, titles.length - shownTitles.length);
   return (
-  <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
+  <div className="no-scrollbar relative z-10 flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
     {shownTitles.length > 0 && (
       <>
         <span className="flex shrink-0 items-center gap-1 text-[11px] text-warn-fg">
@@ -302,6 +304,8 @@ interface NoticeStackProps {
   onRetry: () => void;
   canEditResend?: boolean;
   onEditResend?: () => void;
+  /** 连接类报错的一键自救：直达「接口与模型 → 接口连接」并自动跑一次真对话探测 */
+  onCheckConnection?: () => void;
   isStreaming: boolean;
 }
 
@@ -333,6 +337,7 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
   onRetry,
   canEditResend = false,
   onEditResend,
+  onCheckConnection,
   isStreaming,
 }) => {
   const [expandedNotices, setExpandedNotices] = useState(false);
@@ -516,8 +521,13 @@ export const NoticeStack: React.FC<NoticeStackProps> = ({
       >
         <div className="space-y-1.5">
           <p className="leading-relaxed">{error.hint}</p>
-          {(canRetry || canEditResend) && (
+          {(canRetry || canEditResend || (onCheckConnection && shouldOfferConnectionCheck(error.title))) && (
             <div className="flex flex-wrap items-center gap-1.5">
+              {onCheckConnection && shouldOfferConnectionCheck(error.title) && (
+                <Button size="xs" variant="danger" icon={<Wifi className="h-3 w-3" />} onClick={onCheckConnection}>
+                  检查接口连接
+                </Button>
+              )}
               {canRetry && (
                 <Button
                   size="xs"

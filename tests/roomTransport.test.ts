@@ -69,7 +69,7 @@ test('get：中转返回 HTML（200 + 网页）时报可操作的中文错误，
     (err: Error) => {
       assert.match(err.message, /房间通道读取失败：中转地址返回了网页/);
       assert.doesNotMatch(err.message, /Unexpected token/i);
-      assert.match(err.message, /同步中转地址/);
+      assert.match(err.message, /设置 → 同步与关于 → 多端同步 → 同步中转服务/);
       return true;
     }
   );

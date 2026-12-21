@@ -284,7 +284,7 @@ export const Composer: React.FC<ComposerProps> = ({
           placeholder={
             directiveMode
               ? '写下要发生的剧情…（例：睡一个好觉，第二天早上询问白苏苏想不想回警队）'
-              : `以「${activePersona.name}」的身份输入行动或对话…（*动作* “对话”）`
+              : `以「${activePersona.name}」输入行动或对话…`
           }
           aria-label={directiveMode ? '输入剧情推进指令' : '输入你的发言'}
           className="max-h-40 w-full resize-none bg-transparent py-1 text-sm leading-relaxed text-fg placeholder:text-fg-subtle outline-none focus-visible:outline-none"

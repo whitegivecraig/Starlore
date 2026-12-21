@@ -57,7 +57,7 @@ const API_PRESETS: Array<{ label: string; protocol: LlmProtocol; baseUrl: string
   { label: 'Gemini 原生', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
 ];
 
-export const ApiPanel: React.FC = () => {
+export const ApiPanel: React.FC<{ autoProbe?: boolean }> = ({ autoProbe = false }) => {
   const {
     apiConfig,
     balance: storedBalance,
@@ -383,7 +383,7 @@ export const ApiPanel: React.FC = () => {
             {modelErr.hint}
           </Alert>
         )}
-        <ApiConnectionProbe apiConfig={apiConfig} isTauri={isTauriRuntime} onApplyBaseUrl={(url) => updateApiConfig({ baseUrl: url })} />
+        <ApiConnectionProbe apiConfig={apiConfig} isTauri={isTauriRuntime} autoRun={autoProbe} onApplyBaseUrl={(url) => updateApiConfig({ baseUrl: url })} />
       </SectionCard>
       </div>
 

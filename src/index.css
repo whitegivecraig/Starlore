@@ -15,6 +15,13 @@
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
+  /* 正文阅读偏好缺省值（必须与 v0.6.4 现状一致；由 useReadingPrefs 按用户偏好覆盖） */
+  --reading-font-size: 15px;
+  --reading-line-height: 1.82;
+  --reading-bubble-max: min(92%, 46rem);
+  --reading-column-max: 56rem;
+  --reading-font-family: inherit;
+
   /* 层级：app 页面底 → surface 主容器 → raised 卡片/顶底栏 → inset 输入框内壁 */
   --bg-app: #07080d;
   --bg-surface: #0e1018;
@@ -402,7 +409,7 @@
 /* ── 复用样式：气泡与卡片 ─────────────────────────────────── */
 
 .bubble {
-  max-width: min(92%, 46rem);
+  max-width: var(--reading-bubble-max, min(92%, 46rem));
   border-radius: 1.125rem;
   padding: 0.625rem 0.875rem;
   line-height: 1.7;

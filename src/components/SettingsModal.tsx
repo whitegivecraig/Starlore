@@ -1,6 +1,7 @@
-import React, { Suspense, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
 import type { SettingsTab } from './chat/types.ts';
+import { normalizeSettingsAnchor, settingsAnchorSelector } from '../utils/settingsAnchor.ts';
 import { PanelErrorBoundary } from './ErrorBoundary.tsx';
 import { lazyWithRetry } from './ui/lazyRetry.ts';
 import { Modal, Tabs, type TabItem } from './ui/index.ts';
@@ -50,6 +51,10 @@ const PanelFallback = () => (
 interface SettingsModalProps {
   open: boolean;
   activeTab: SettingsTab;
+  /** 打开时要定位并高亮的设置锚点（data-setting-anchor），如 api-connection / reading-prefs */
+  initialAnchor?: string;
+  /** 从连接类报错直达时，自动在「接口与模型」里跑一次 16 token 真对话探测 */
+  autoProbe?: boolean;
   onChangeTab: (tab: SettingsTab) => void;
   onClose: () => void;
 }
@@ -57,10 +62,10 @@ interface SettingsModalProps {
 type GroupId = 'roles' | 'story' | 'engine' | 'sync';
 
 const GROUPS: TabItem<GroupId>[] = [
-  { id: 'roles', label: '角色与面具', icon: <Sparkles className="h-3.5 w-3.5" /> },
-  { id: 'story', label: '剧本与世界', icon: <BookOpen className="h-3.5 w-3.5" /> },
-  { id: 'engine', label: '模型与引擎', icon: <Cpu className="h-3.5 w-3.5" /> },
-  { id: 'sync', label: '同步与关于', icon: <Cloud className="h-3.5 w-3.5" /> },
+  { id: 'roles', label: '角色与面具', shortLabel: '角色', icon: <Sparkles className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'story', label: '剧本与世界', shortLabel: '剧本', icon: <BookOpen className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'engine', label: '模型与引擎', shortLabel: '模型', icon: <Cpu className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'sync', label: '同步与关于', shortLabel: '同步', icon: <Cloud className="h-3.5 w-3.5 shrink-0" /> },
 ];
 
 /**
@@ -132,6 +137,7 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
   { id: 'media', label: '生图与语音接口（TTS / STT）', path: '生图与语音', tab: 'media', keywords: '生图 画画 语音 tts stt 音色 朗读' },
   { id: 'media-backdrop', label: '自定义剧场背景壁纸（4:3 PC / 9:20 手机）', path: '生图与语音', tab: 'media', anchor: 'media-backdrop', keywords: '背景 壁纸 素材 导入 4:3 9:20 横屏 竖屏 ui' },
   { id: 'text', label: '正文正则替换 / 显示清洗', path: '界面与正文', tab: 'text', keywords: '正则 清洗 替换 显示 规则' },
+  { id: 'reading-prefs', label: '正文阅读：字号 / 行高 / 阅读宽度 / 字体', path: '界面与正文', tab: 'text', anchor: 'reading-prefs', keywords: '字号 字体 行高 行距 阅读 宽度 正文 排版 放大 缩小 serif' },
   { id: 'action-bar', label: '消息操作条：按钮显隐与上下排序', path: '界面与正文', tab: 'text', anchor: 'action-bar', keywords: '操作条 按钮 排序 显示 隐藏 继续写 接话 重新生成 朗读 播放' },
   { id: 'ui-skins', label: 'UI 皮肤方案与接入现成 UI（CSS / JSON）', path: '界面与正文', tab: 'text', anchor: 'ui-skins', keywords: 'ui 皮肤 主题 羊皮卷 樱花 导入 css json 外部接入' },
   { id: 'extensions', label: '侧栏沙盒扩展面板（行囊 / 状态栏 / 插件）', path: '扩展面板', tab: 'extensions', keywords: '扩展 插件 沙盒 侧栏 背包 状态栏 extension' },
@@ -146,6 +152,8 @@ const SETTING_SEARCH_INDEX: SettingSearchItem[] = [
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
   activeTab,
+  initialAnchor,
+  autoProbe = false,
   onChangeTab,
   onClose,
 }) => {
@@ -153,6 +161,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const subItems = SUB_TABS[activeGroup];
   const [searchQuery, setSearchQuery] = useState('');
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
+  const locatedAnchorRef = useRef<string | null>(null);
 
   const searchHits = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -164,14 +173,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     }).slice(0, 6);
   }, [searchQuery]);
 
-  const jumpToSetting = (item: SettingSearchItem) => {
-    setSearchQuery('');
-    onChangeTab(item.tab);
-    if (!item.anchor) return;
+  /** 滚动到设置锚点并短暂高亮；面板懒加载时最多重试 15 次 × 60ms */
+  const locateAnchor = (rawAnchor: string) => {
+    const selector = settingsAnchorSelector(rawAnchor);
+    if (!selector) return;
     let tries = 0;
     const locate = () => {
       const root = contentScrollRef.current;
-      const target = root?.querySelector<HTMLElement>(`[data-setting-anchor="${item.anchor}"]`);
+      const target = root?.querySelector<HTMLElement>(selector);
       if (target) {
         const details = target.closest('details') ?? (target.tagName === 'DETAILS' ? (target as HTMLDetailsElement) : null);
         if (details) details.open = true;
@@ -188,6 +197,25 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
     };
     window.setTimeout(locate, 50);
+  };
+
+  // 外部直达（报错卡片「检查接口连接」/ 等待气泡「去放宽等待上限」等）：打开时定位到指定设置并高亮
+  useEffect(() => {
+    if (!open) {
+      locatedAnchorRef.current = null;
+      return;
+    }
+    const anchor = normalizeSettingsAnchor(initialAnchor);
+    if (!anchor || locatedAnchorRef.current === anchor) return;
+    locatedAnchorRef.current = anchor;
+    locateAnchor(anchor);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, activeTab, initialAnchor]);
+
+  const jumpToSetting = (item: SettingSearchItem) => {
+    setSearchQuery('');
+    onChangeTab(item.tab);
+    if (item.anchor) locateAnchor(item.anchor);
   };
 
   return (
@@ -221,7 +249,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="快速直达设置项（如：导入角色卡、上下文、世界书预算、API Key、同步…）"
+                placeholder="搜索设置项（角色卡、世界书、API Key、同步…）"
                 aria-label="搜索设置项"
                 className="w-full rounded-lg border border-line bg-inset py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
               />
@@ -289,7 +317,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {activeTab === 'memory' && <MemoryPanel />}
                 {activeTab === 'preset' && <PromptPresetPanel />}
                 {activeTab === 'text' && <TextRulesPanel />}
-                {activeTab === 'api' && <ApiPanel />}
+                {activeTab === 'api' && <ApiPanel autoProbe={autoProbe} />}
                 {activeTab === 'media' && <MediaPanel />}
                 {activeTab === 'extensions' && <ExtensionsPanel />}
                 {activeTab === 'sync' && <SyncAndAboutPanel />}

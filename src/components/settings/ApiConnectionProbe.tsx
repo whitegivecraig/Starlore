@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Wifi } from 'lucide-react';
 import type { ApiConfig } from '../../types/index.ts';
 import { Alert, Button } from '../ui/index.ts';
@@ -8,6 +8,8 @@ interface ApiConnectionProbeProps {
   apiConfig: ApiConfig;
   isTauri: boolean;
   onApplyBaseUrl: (url: string) => void;
+  /** 从连接类报错卡片「检查接口连接」直达时自动跑一次探测（仍可手动重测） */
+  autoRun?: boolean;
 }
 
 /**
@@ -17,6 +19,7 @@ export const ApiConnectionProbe: React.FC<ApiConnectionProbeProps> = ({
   apiConfig,
   isTauri,
   onApplyBaseUrl,
+  autoRun = false,
 }) => {
   const [testing, setTesting] = useState(false);
   const [state, setState] = useState<{ baseUrl: string; result: ApiConnectionTestResult } | null>(null);
@@ -33,6 +36,14 @@ export const ApiConnectionProbe: React.FC<ApiConnectionProbeProps> = ({
       setTesting(false);
     }
   };
+
+  // 自动探测只随 autoRun 变化触发一次；StrictMode 下卸载清理计时器、重挂载后再触发，不会重复跑
+  useEffect(() => {
+    if (!autoRun) return;
+    const timer = window.setTimeout(() => { void runProbe(); }, 120);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoRun]);
 
   return (
     <div className="space-y-2">

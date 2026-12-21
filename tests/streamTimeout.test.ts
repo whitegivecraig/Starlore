@@ -110,7 +110,8 @@ test('首字超时的报错会告诉用户当前上限与去哪里改', () => {
   const info = formatApiError(err, config({ firstTokenTimeoutSec: 300 }));
   assert.match(info.title, /首字/);
   assert.match(info.hint, /300 秒/);
-  assert.match(info.hint, /设置 → 接口/);
+  assert.match(info.hint, /设置 → 模型与引擎 → 接口与模型/);
+  assert.match(info.hint, /流式等待上限/);
   assert.match(info.hint, /0 表示一直等/);
 });
 

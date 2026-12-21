@@ -4,6 +4,8 @@ import { cn } from './cn.ts';
 export interface TabItem<T extends string> {
   id: T;
   label: string;
+  /** 窄屏（< sm）短标签，避免 4 列均分时全部省略号 */
+  shortLabel?: string;
   icon?: React.ReactNode;
   /** 右侧补充说明，例如条目数量 */
   badge?: React.ReactNode;
@@ -46,6 +48,7 @@ export function Tabs<T extends string>({
             type="button"
             role="tab"
             aria-selected={active}
+            aria-label={item.shortLabel ? item.label : undefined}
             onClick={() => onChange(item.id)}
             className={cn(
               'flex min-w-0 shrink-0 items-center justify-center gap-1 px-1.5 py-2 text-[11px] font-medium transition-colors cursor-pointer sm:justify-start sm:gap-1.5 sm:px-3 sm:text-xs',
@@ -56,7 +59,14 @@ export function Tabs<T extends string>({
             )}
           >
             {item.icon}
-            <span className="truncate whitespace-nowrap">{item.label}</span>
+            {item.shortLabel ? (
+              <>
+                <span className="truncate whitespace-nowrap sm:hidden">{item.shortLabel}</span>
+                <span className="hidden truncate whitespace-nowrap sm:inline">{item.label}</span>
+              </>
+            ) : (
+              <span className="truncate whitespace-nowrap">{item.label}</span>
+            )}
             {item.badge && <span className="ml-auto text-[11px] text-fg-subtle">{item.badge}</span>}
           </button>
         );

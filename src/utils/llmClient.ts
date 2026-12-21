@@ -466,7 +466,7 @@ export function formatApiError(
         ? '本地服务没有响应：确认 LM Studio / Ollama 已启动 Local Server，并在设置里允许跨域（LM Studio → Developer → Enable CORS；Ollama 需 OLLAMA_ORIGINS=*）。'
         : hasProxy
           ? '已配置代理但仍无法连接：请确认代理服务（/__llm_proxy、sync-relay 或 Cloudflare Worker）正在运行且可访问上游。'
-          : '第三方接口未开放 CORS 或网络不可达：可在「设置 → 模型与数据 → CORS 跨域代理」填入 /__llm_proxy（本地开发/预览）或你的 Worker / sync-relay 代理地址。',
+          : '第三方接口未开放 CORS 或网络不可达：可在「设置 → 模型与引擎 → 接口与模型 → 接口连接」把「CORS 跨域代理」填入 /__llm_proxy（本地开发/预览）或你的 Worker / sync-relay 代理地址。',
     };
   }
   if (status === '401' || status === '403') {
@@ -510,7 +510,7 @@ export function formatApiError(
     return {
       title: waitedForFirst ? '等首字太久，已停下' : '生成中途卡住，已停下',
       hint: waitedForFirst
-        ? `「首字等待上限」当前是 ${firstLabel}。集显/低配跑本地模型时，加载模型加长提示词预填充经常超过一分钟，可以到「设置 → 接口」把它调到 300 秒，或填 0 表示一直等。云端接口出现这个提示，多半是中转站或网络卡住了。`
+        ? `「首字等待上限」当前是 ${firstLabel}。集显/低配跑本地模型时，加载模型加长提示词预填充经常超过一分钟，可以到「设置 → 模型与引擎 → 接口与模型 → 常用生成与上下文预算」的「流式等待上限」把它调到 300 秒，或填 0 表示一直等。云端接口出现这个提示，多半是中转站或网络卡住了。`
         : `「字间空闲上限」当前是 ${idleLabel}。已经写出来的内容会留在气泡里，不会丢；如果模型只是慢，把这个值调大或者填 0 再重试即可。`,
     };
   }

@@ -160,9 +160,23 @@ const UndoToast = () => {
 
 export function App() {
   useViewportInsets();
+  // 阅读字号快捷键（Alt + = / -）：按需加载安装，不占首屏入口包
+  useEffect(() => {
+    let off: (() => void) | undefined;
+    let cancelled = false;
+    void import('./hooks/useReadingShortcuts.ts').then((m) => {
+      if (cancelled) return;
+      off = m.installReadingShortcuts();
+    });
+    return () => { cancelled = true; off?.(); };
+  }, []);
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('characters');
+  /** 打开设置时要定位到的具体设置锚点（如 api-connection / api-generation / reading-prefs） */
+  const [settingsAnchor, setSettingsAnchor] = useState<string | undefined>(undefined);
+  /** 从报错卡片「检查接口连接」直达时，自动跑一次 16 token 真对话探测 */
+  const [settingsAutoProbe, setSettingsAutoProbe] = useState(false);
   const [urlSyncInvite, setUrlSyncInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
     extractSyncInviteFromUrl(window.location.href)
   );
@@ -248,16 +262,6 @@ export function App() {
   const sceneDockVisible = sceneDockWide && sceneDockOpen;
 
   useEffect(() => {
-    if (!urlPairInvite) return;
-    try {
-      const clean = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, '', clean);
-    } catch {
-      /* ignore */
-    }
-  }, [urlPairInvite]);
-
-  useEffect(() => {
     try {
       window.localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
     } catch {
@@ -312,16 +316,6 @@ export function App() {
       if (from && from !== id) moveColumn(from, id);
     },
   });
-
-  useEffect(() => {
-    if (!urlPairInvite) return;
-    try {
-      const clean = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, '', clean);
-    } catch {
-      /* ignore */
-    }
-  }, [urlPairInvite]);
 
   useEffect(() => {
     try {
@@ -396,16 +390,6 @@ export function App() {
 
   // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
   useEffect(() => {
-    if (!urlPairInvite) return;
-    try {
-      const clean = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, '', clean);
-    } catch {
-      /* ignore */
-    }
-  }, [urlPairInvite]);
-
-  useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
       if (e.key.toLowerCase() !== 'k') return;
@@ -415,16 +399,6 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
-
-  useEffect(() => {
-    if (!urlPairInvite) return;
-    try {
-      const clean = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, '', clean);
-    } catch {
-      /* ignore */
-    }
-  }, [urlPairInvite]);
 
   useEffect(() => {
     let alive = true;
@@ -451,16 +425,6 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    if (!urlPairInvite) return;
-    try {
-      const clean = `${window.location.pathname}${window.location.search}`;
-      window.history.replaceState(null, '', clean);
-    } catch {
-      /* ignore */
-    }
-  }, [urlPairInvite]);
-
-  useEffect(() => {
     if (!urlSyncCode) return;
     const url = new URL(window.location.href);
     let changed = false;
@@ -480,8 +444,14 @@ export function App() {
     }
   }, [urlSyncCode]);
 
-  const handleOpenSettings = (tab: SettingsTab = 'characters') => {
+  const handleOpenSettings = (
+    tab: SettingsTab = 'characters',
+    anchor?: string,
+    opts?: { autoProbe?: boolean }
+  ) => {
     setSettingsTab(tab);
+    setSettingsAnchor(anchor);
+    setSettingsAutoProbe(opts?.autoProbe === true);
     setSettingsOpen(true);
   };
 
@@ -664,6 +634,8 @@ export function App() {
                 <SettingsModal
                   open={settingsOpen}
                   activeTab={settingsTab}
+                  initialAnchor={settingsAnchor}
+                  autoProbe={settingsAutoProbe}
                   onChangeTab={setSettingsTab}
                   onClose={() => setSettingsOpen(false)}
                 />

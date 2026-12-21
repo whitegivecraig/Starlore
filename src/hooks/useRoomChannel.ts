@@ -118,7 +118,7 @@ export function useRoomChannel(): RoomChannel {
     const candidates = overrideUrl?.trim() ? [overrideUrl.trim().replace(/\/+$/, '')] : relayCandidates;
     if (candidates.length === 0) {
       patchState({
-        error: '还没有可用的同步中转地址：请先在「设置 → 模型与数据」填写，或确认当前站点已配置同源 /sync-relay 反代。',
+        error: '还没有可用的同步中转地址：请先在「设置 → 同步与关于 → 多端同步」填写，或确认当前站点已配置同源 /sync-relay 反代。',
       });
       return null;
     }
@@ -134,9 +134,9 @@ export function useRoomChannel(): RoomChannel {
     }
     const hint = !overrideUrl && usingDefaultRelay
       ? `内置同步中转都不可用（${lastDetail}）；当前站点会自动尝试同源 /sync-relay 反代与内置 __lan_sync。` +
-        '请在「设置 → 模型与数据 → 同步中转地址」填写一个独立的同步中转服务（Cloudflare Worker 或自托管 Python 中转）。'
+        '请在「设置 → 同步与关于 → 多端同步 → 同步中转服务」填写一个独立的同步中转服务（Cloudflare Worker 或自托管 Python 中转）。'
       : `同步中转探测失败（${lastDetail}）。` +
-        '请检查「设置 → 模型与数据 → 同步中转地址」是否指向支持读写的同步中转服务，而不是剧场页面本身。';
+        '请检查「设置 → 同步与关于 → 多端同步 → 同步中转服务」是否指向支持读写的同步中转服务，而不是剧场页面本身。';
     patchState({ busy: false, error: hint });
     return null;
   }, [patchState, relayCandidates, usingDefaultRelay]);

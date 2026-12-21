@@ -210,9 +210,14 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
     return (
       <div
         className={cn(
-          'space-y-2 text-[15px] break-words',
+          'space-y-2 break-words',
           tone === 'surface' ? 'leading-[1.82]' : 'leading-relaxed'
         )}
+        style={{
+          fontSize: 'var(--reading-font-size, 15px)',
+          lineHeight: tone === 'surface' ? 'var(--reading-line-height, 1.82)' : undefined,
+          fontFamily: 'var(--reading-font-family, inherit)',
+        }}
       >
         {segments.map((seg, segIdx) => {
           if (seg.kind === 'html') {

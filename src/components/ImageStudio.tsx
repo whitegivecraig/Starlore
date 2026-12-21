@@ -164,7 +164,7 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
   const handlePolish = async () => {
     if (polishing || busy) return;
     if (!apiConfig.model.trim() && !apiConfig.apiKey.trim()) {
-      setError('润色提示词要用文本模型：先在「模型与数据」里连上模型');
+      setError('润色提示词要用文本模型：先在「设置 → 模型与引擎 → 接口与模型」里连上模型');
       return;
     }
     setPolishing(true);

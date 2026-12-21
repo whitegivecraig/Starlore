@@ -369,7 +369,7 @@ try {
   // 先把接口地址清空：本机如果正好开着 LM Studio / 中转站，在线引擎会接管规划，
   // 这一步的离线判定就不可复现。清空后管家走确定性离线规则，第 7 步再写回真实地址。
   await cdp.eval(`(() => {
-    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
     btn?.click();
   })()`);
   await waitForExpr(
@@ -495,7 +495,7 @@ try {
 
   // 7. 接口配置档：另存一档 → 改模型 → 切回验证各档互不污染 → 刷新持久化
   await cdp.eval(`(() => {
-    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
     btn?.click();
   })()`);
   await waitForExpr(
@@ -571,13 +571,13 @@ try {
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
-    `return !!document.querySelector('button[aria-label^="模型与全局设置"]') && document.documentElement.dataset.theme === 'light';`,
+    `return !!document.querySelector('button[aria-label^="接口与模型设置"]') && document.documentElement.dataset.theme === 'light';`,
     'app hydrated after profile reload'
   );
   // 刷新后按钮可能先于 React 事件绑定出现：轮询点击，直到设置面板真正打开
   await waitForExpr(
     cdp,
-    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    `const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
      if (!btn) return false;
      btn.click();
      return document.body.innerText.includes('接口配置档');`,
@@ -725,14 +725,14 @@ try {
   // 9c. 导演绑档：角色卡绑定专属接口配置档 + 单独开启内心独白，并确认落盘
   await waitForExpr(
     cdp,
-    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    `const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
      if (!btn) return false;
      btn.click();
      return document.body.innerText.includes('角色与面具');`,
     'settings opened for director binding'
   );
   await cdp.eval(`(() => {
-    const group = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '角色与面具');
+    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '角色与面具');
     group?.click();
   })()`);
   await waitForExpr(
@@ -993,14 +993,14 @@ try {
   // 9f. 操作条自定义：设置里关掉「编辑」→ 消息下方不再渲染该按钮，偏好落盘
   await waitForExpr(
     cdp,
-    `const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    `const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
      if (!btn) return false;
      btn.click();
      return document.body.innerText.includes('角色与面具');`,
     'settings opened for action bar prefs'
   );
   await cdp.eval(`(() => {
-    const group = [...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '模型与引擎');
+    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '模型与引擎');
     group?.click();
   })()`);
   const engineGroupOpened = await waitForExpr(
@@ -1703,7 +1703,7 @@ try {
 
   // 14. 设置页验证「测试对话连接」与「每次回复字数」控件
   await cdp.eval(`(() => {
-    const btn = [...document.querySelectorAll('button[aria-label^="模型与全局设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
     btn?.click();
   })()`);
   await waitForExpr(
@@ -1724,14 +1724,17 @@ try {
   });
   await sleep(250);
   const mobileLayout = await cdp.eval(`(() => {
-    const header = document.querySelector('header');
+    const header = [...document.querySelectorAll('header')].find((el) => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && r.right > 0 && r.left < window.innerWidth;
+    });
     const footer = document.querySelector('footer');
     const hRect = header ? header.getBoundingClientRect() : null;
     const fRect = footer ? footer.getBoundingClientRect() : null;
     return {
       scrollWidth: document.documentElement.scrollWidth,
       innerWidth: window.innerWidth,
-      noOverlap: !!(hRect && fRect && hRect.bottom <= fRect.top),
+      noOverlap: !!(hRect && hRect.height > 0 && fRect && fRect.height > 0 && hRect.bottom <= fRect.top),
     };
   })()`);
   assert(
@@ -1740,6 +1743,90 @@ try {
   );
   await cdp.call('Emulation.clearDeviceMetricsOverride');
   console.log('[e2e] 15/15 移动端 375x740 安全布局无溢出通过');
+
+  // 16. 正文阅读偏好：设置搜索 → 锚点定位 → A+ 放大字号 → CSS 变量与气泡生效 → 刷新后保持 → 清理还原
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(cdp, `return !!document.querySelector('input[aria-label="搜索设置项"]');`, 'settings search input');
+  await cdp.eval(`(() => {
+    const input = document.querySelector('input[aria-label="搜索设置项"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, '正文阅读');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => (b.textContent || '').includes('正文阅读：字号'));`,
+    'reading prefs settings search hit'
+  );
+  await cdp.eval(`[...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('正文阅读：字号'))?.click()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[data-setting-anchor="reading-prefs"]') && document.body.innerText.includes('实时预览');`,
+    'reading prefs section anchored'
+  );
+  await sleep(300);
+  await cdp.eval(`document.querySelector('[data-setting-anchor="reading-prefs"] button[aria-label^="增大正文字号"]')?.click()`);
+  await waitForExpr(
+    cdp,
+    `return document.documentElement.style.getPropertyValue('--reading-font-size').trim() === '16px';`,
+    'reading font size css var bumped to 16px'
+  );
+  const readingApplied = await cdp.eval(`(() => {
+    const previewBubble = document.querySelector('[data-setting-anchor="reading-prefs"] .bubble-ai');
+    const stored = JSON.parse(localStorage.getItem('starlore-reading-prefs-v1') || 'null');
+    return {
+      previewFontSize: previewBubble ? getComputedStyle(previewBubble).fontSize : null,
+      storedFontSize: stored ? stored.fontSize : null,
+      sizeLabel: document.querySelector('[data-setting-anchor="reading-prefs"] [data-reading-size]')?.textContent || '',
+    };
+  })()`);
+  assert(
+    readingApplied && readingApplied.previewFontSize === '16px' && readingApplied.storedFontSize === 16 && readingApplied.sizeLabel.trim() === '16px',
+    `reading prefs apply check failed: ${JSON.stringify(readingApplied)}`
+  );
+  await cdp.call('Page.reload');
+  await waitForExpr(
+    cdp,
+    `return document.querySelector('#root')?.children.length > 0 && document.documentElement.style.getPropertyValue('--reading-font-size').trim() === '16px';`,
+    'reading font size persisted after reload'
+  );
+  await cdp.eval(`(() => {
+    localStorage.removeItem('starlore-reading-prefs-v1');
+    const style = document.documentElement.style;
+    ['--reading-font-size', '--reading-line-height', '--reading-bubble-max', '--reading-column-max', '--reading-font-family'].forEach((name) => style.removeProperty(name));
+  })()`);
+  console.log('[e2e] 16 正文阅读偏好：搜索定位、A+ 生效、刷新保持通过');
+
+  // 17. 设置搜索跳转到接口连接锚点并高亮（与「检查接口连接 / 去放宽等待上限」共用同一套锚点直达逻辑）
+  await waitForExpr(cdp, `return !!document.querySelector('button[aria-label*="AI 管家"]');`, 'app remount after reload');
+  await cdp.eval(`(() => {
+    const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
+    btn?.click();
+  })()`);
+  await waitForExpr(cdp, `return !!document.querySelector('input[aria-label="搜索设置项"]');`, 'settings search input (anchor jump)');
+  await cdp.eval(`(() => {
+    const input = document.querySelector('input[aria-label="搜索设置项"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(input, 'API Key');
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => (b.textContent || '').includes('API Key / 接口地址'));`,
+    'settings search hit for api connection'
+  );
+  await cdp.eval(`[...document.querySelectorAll('button')].find(b => (b.textContent || '').includes('API Key / 接口地址'))?.click()`);
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('[data-setting-anchor="api-connection"]')?.classList.contains('ring-accent');`,
+    'api-connection anchor highlighted after search jump'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await sleep(200);
+  console.log('[e2e] 17 设置搜索定位锚点并高亮通过');
 
   assert(
     cdp.pageErrors.length === 0,

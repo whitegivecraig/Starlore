@@ -43,7 +43,7 @@ import { ChatOverlays, ChatStageLayer } from './chat/ChatOverlays.tsx';
 
 interface ChatViewProps {
   onOpenSessions: () => void;
-  onOpenSettings: (tab?: SettingsTab) => void;
+  onOpenSettings: (tab?: SettingsTab, anchor?: string, opts?: { autoProbe?: boolean }) => void;
   /** 打开 AI 管家 / 内置手册工作台 */
   onOpenWorkbench?: () => void;
   /** 打开联机同房跑团面板 */
@@ -453,12 +453,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
     openLightbox: setLightbox,
   });
 
-  const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api'), [onOpenSettings]);
+  const onOpenApiSettingsStable = useCallback(() => onOpenSettings('api', 'api-connection'), [onOpenSettings]);
+  const onOpenTimeoutSettingsStable = useCallback(() => onOpenSettings('api', 'api-generation'), [onOpenSettings]);
   // 操作条顺序算一次就复用，避免每条消息各自解析偏好
   const actionOrder = useMemo(() => resolveVisibleActions(actionBarPrefs), [actionBarPrefs]);
   const listActions = useMemo(
-    () => ({ ...messageActions, onOpenApiSettings: onOpenApiSettingsStable }),
-    [messageActions, onOpenApiSettingsStable]
+    () => ({ ...messageActions, onOpenApiSettings: onOpenApiSettingsStable, onOpenTimeoutSettings: onOpenTimeoutSettingsStable }),
+    [messageActions, onOpenApiSettingsStable, onOpenTimeoutSettingsStable]
   );
 
   // 说话人 / 隔离统计 / 知情候选：全量历史扫描统一收在 useSceneScan（内部已延迟到空闲帧）
@@ -735,6 +736,9 @@ export const ChatView: React.FC<ChatViewProps> = ({
             thinkingChars: gen.thinkingChars,
             waitSeconds: gen.waitSeconds,
             finishReasons: gen.finishReasons,
+            isLocalBaseUrl: isLocalBaseUrl(apiConfig.baseUrl),
+            firstTokenTimeoutSec: apiConfig.firstTokenTimeoutSec,
+            stoppedMsgId: gen.stoppedNotice?.msgId ?? null,
           }}
           editing={{
             id: editingMsgId,

@@ -25,6 +25,7 @@ import { MessageContent } from '../MessageContent.tsx';
 import { MessageImageCard } from '../MessageImage.tsx';
 import { Badge, Button, IconButton, Textarea } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
+import { StreamPendingBody, StoppedNotice } from './StreamLazy.tsx';
 
 export type BubbleVariant = 'user' | 'other-user' | 'directive' | 'ai' | 'cast';
 
@@ -44,8 +45,12 @@ interface MessageItemProps {
   /** 本条消息正在流式输出中 */
   streaming?: boolean;
   thinkingChars?: number;
-  /** 首字已等待的秒数（由生成流程维护，等待上限可调后用来提示用户） */
+  /** 首字已等秒数 / 是否本地推理服务 / 首字上限（秒，0=不限）：等待期文案用 */
   waitSeconds?: number;
+  isLocalBaseUrl?: boolean;
+  firstTokenTimeoutSec?: number;
+  /** 本轮被用户手动停止：气泡下方给出「继续写 / 重新生成」下一步 */
+  stopped?: boolean;
   canRegenerate?: boolean;
   canDelete?: boolean;
   swipeIndex?: number;
@@ -83,6 +88,8 @@ interface MessageItemProps {
   /** 直接写入本条消息的知情角色；undefined = 全场公开 */
   onSetVisibility?: (msg: ChatMessage, ids: string[] | undefined) => void;
   onOpenApiSettings?: () => void;
+  /** 「去放宽等待上限」：直达 设置 → 接口与模型 → 常用生成与上下文预算 */
+  onOpenTimeoutSettings?: () => void;
 }
 
 const VARIANT_CLASS: Record<BubbleVariant, string> = {
@@ -109,7 +116,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   isPending,
   streaming = false,
   thinkingChars = 0,
-  waitSeconds = 0,
+  waitSeconds = 0, isLocalBaseUrl = false, firstTokenTimeoutSec, stopped = false,
   canRegenerate,
   canDelete,
   swipeIndex = 0,
@@ -138,7 +145,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   onToggleVisibility,
   visibilityCandidates,
   onSetVisibility,
-  onOpenApiSettings,
+  onOpenApiSettings, onOpenTimeoutSettings,
 }) => {
   const isUser = msg.role === 'user';
   const hasImage = !isUser && !!msg.image;
@@ -413,14 +420,9 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             </div>
           </div>
         ) : isPending ? (
-          <span className="inline-flex items-center gap-1.5 text-sm text-fg-muted">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-            {thinkingChars > 0
-              ? `思考中…（已 ${thinkingChars} 字）`
-              : waitSeconds >= 8
-                ? `正在处理…（已等 ${waitSeconds} 秒，可在设置里放宽等待上限）`
-                : '正在处理…'}
-          </span>
+          <StreamPendingBody thinkingChars={thinkingChars} waitSeconds={waitSeconds}
+            isLocalBaseUrl={isLocalBaseUrl} firstTokenTimeoutSec={firstTokenTimeoutSec}
+            onOpenTimeoutSettings={onOpenTimeoutSettings} />
         ) : (
           <>
             {hasImage && msg.image && (
@@ -454,13 +456,19 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         </details>
       )}
 
-      {/* 被长度上限截断：提示保留，续写入口固定在操作条的播放按钮上 */}
       {truncated && (
-        <div className="mt-1 px-1">
-          <span className="text-[11px] text-warn-fg">
-            回复被长度上限截断（点下方播放按钮继续写）
-          </span>
+        <div className="mt-1 flex flex-wrap items-center gap-1.5 px-1 text-[11px] text-warn-fg">
+          <span>回复被长度上限截断</span>
+          <button type="button" onClick={() => onContinue(msg.id)} disabled={actionsDisabled}
+            className="rounded-lg border border-warn-line bg-warn-soft px-2 py-0.5 font-medium text-warn-fg transition hover:brightness-110 disabled:cursor-default disabled:opacity-45 cursor-pointer">
+            继续写下去
+          </button>
         </div>
+      )}
+      {stopped && !isUser && !isPending && (
+        <StoppedNotice disabled={actionsDisabled} canContinue={actionOrder.includes('continue')}
+          canRegenerate={!!canRegenerate && actionOrder.includes('regenerate')}
+          onContinue={() => onContinue(msg.id)} onRegenerate={() => onRegenerate(msg.id)} />
       )}
 
       {/* 离线演示模式生成的假回复：直接内联引导配置真实 API */}

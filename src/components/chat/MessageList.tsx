@@ -14,6 +14,12 @@ export interface MessageStreamState {
   thinkingChars: number;
   waitSeconds: number;
   finishReasons: Record<string, string>;
+  /** 当前接口是否本机推理服务：等待期文案用 */
+  isLocalBaseUrl: boolean;
+  /** 首字等待上限（秒，0=不限）：等待过久时提示当前上限 */
+  firstTokenTimeoutSec?: number;
+  /** 用户刚手动停止的那条消息 id：气泡下方给出「已停止生成 + 继续写 / 重新生成」 */
+  stoppedMsgId?: string | null;
 }
 
 interface MessageListProps {
@@ -48,7 +54,7 @@ interface MessageListProps {
   onCopy: (id: string, text: string) => void;
   speakingId: string | null;
   speechLoadingId: string | null;
-  actions: ReturnType<typeof useMessageActions> & { onOpenApiSettings: () => void };
+  actions: ReturnType<typeof useMessageActions> & { onOpenApiSettings: () => void; onOpenTimeoutSettings: () => void };
   /** 用户自定义后的操作条顺序（已过滤掉隐藏项） */
   actionOrder: MessageActionId[];
   visibilityCandidates: Array<{ id: string; name: string }>;
@@ -118,7 +124,7 @@ export const MessageList: React.FC<MessageListProps> = ({
         <div
           className={cn(
             'mx-auto flex w-full flex-col space-y-4',
-            fullWidth ? 'max-w-none' : 'max-w-4xl'
+            fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,56rem)]'
           )}
         >
           {(messageRange.start > 0 || historyMode === 'anchor') && (
@@ -171,6 +177,9 @@ export const MessageList: React.FC<MessageListProps> = ({
                 streaming={isStreamingThis}
                 thinkingChars={isPending ? stream.thinkingChars : 0}
                 waitSeconds={isPending ? stream.waitSeconds : 0}
+                isLocalBaseUrl={stream.isLocalBaseUrl}
+                firstTokenTimeoutSec={stream.firstTokenTimeoutSec}
+                stopped={stream.stoppedMsgId === msg.id}
                 canRegenerate={index > 0}
                 canDelete={total > 1}
                 swipeIndex={msg.swipeIndex ?? 0}
@@ -200,6 +209,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 visibilityCandidates={visibilityCandidates}
                 onSetVisibility={actions.onSetVisibility}
                 onOpenApiSettings={actions.onOpenApiSettings}
+                onOpenTimeoutSettings={actions.onOpenTimeoutSettings}
               />
             );
           })}

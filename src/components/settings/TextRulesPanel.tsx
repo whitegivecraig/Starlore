@@ -43,6 +43,7 @@ import {
   type UiSkinId,
 } from '../../utils/uiSkins.ts';
 import { MessageContent } from '../MessageContent.tsx';
+import { ReadingPrefsSection } from './ReadingPrefsSection.tsx';
 import { cn } from '../ui/cn.ts';
 import { Alert, Badge, Button, EmptyState, IconButton, Input, SectionCard, Textarea } from '../ui/index.ts';
 
@@ -382,6 +383,8 @@ export const TextRulesPanel: React.FC = () => {
           </Button>
         </div>
       </SectionCard>
+
+      <ReadingPrefsSection />
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
