@@ -12,13 +12,16 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "星语剧场",
         "width": 1200,
         "height": 820,
         "minWidth": 420,
         "minHeight": 640,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "backgroundColor": "#07080d",
+        "create": false
       }
     ],
     "security": {

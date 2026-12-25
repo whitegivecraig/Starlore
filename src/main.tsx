@@ -17,8 +17,23 @@ window.addEventListener('vite:preloadError', (event) => {
   tryAutoReloadForChunk();
 });
 
+declare global {
+  interface Window {
+    __STARLORE_MOUNTED__?: boolean;
+    __TAURI_INTERNALS__?: {
+      invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+    };
+  }
+}
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <App />
   </StrictMode>,
 )
+
+window.__STARLORE_MOUNTED__ = true;
+// 通知桌面端已完成首帧挂载，停止启动期 WebView2 GPU 崩溃观察并清理启动探针
+if (typeof window.__TAURI_INTERNALS__?.invoke === 'function') {
+  void window.__TAURI_INTERNALS__.invoke('app_ready').catch(() => {});
+}

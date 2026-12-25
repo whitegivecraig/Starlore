@@ -25,12 +25,76 @@
   <body>
     <div id="root"></div>
     <script>
-      // 安卓老系统 WebView 兜底检测：Tailwind v4 需要 Chrome 99+（@layer）与 111+（color-mix / oklch）
+      // 挂载前致命错误兜底：避免 React 启动前异常导致纯白无提示页面
+      (function () {
+        var shown = false;
+        function showBootError(detail) {
+          try {
+            if (shown || window.__STARLORE_MOUNTED__) return;
+            shown = true;
+            var root = document.getElementById('root');
+            if (root) root.style.display = 'none';
+            var wrap = document.createElement('div');
+            wrap.id = 'boot-error-fallback';
+            wrap.style.cssText =
+              'position:fixed;inset:0;z-index:99998;overflow-y:auto;background:#07080d;color:#e9ebf4;' +
+              'font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans SC",sans-serif;' +
+              'padding:24px 18px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;';
+            var card = document.createElement('div');
+            card.style.cssText =
+              'width:100%;max-width:480px;background:#0e1018;border:1px solid rgba(255,255,255,0.12);' +
+              'border-radius:16px;padding:22px 20px;box-sizing:border-box;line-height:1.65;font-size:14px;';
+            var title = document.createElement('h1');
+            title.style.cssText = 'margin:0 0 10px;font-size:18px;font-weight:700;color:#ffffff;';
+            title.textContent = '界面初始化失败';
+            var desc = document.createElement('p');
+            desc.style.cssText = 'margin:0 0 12px;color:#a3abbf;';
+            desc.textContent = '应用在首帧渲染前遇到异常（本地存档不会丢失）。可尝试刷新重试；桌面端如反复白屏，请更新 WebView2 Runtime 或使用 --disable-gpu 参数启动。';
+            var pre = document.createElement('pre');
+            pre.style.cssText =
+              'margin:0 0 16px;padding:10px 12px;border-radius:10px;background:#161926;' +
+              'border:1px solid rgba(255,255,255,0.08);color:#fecdd3;font-size:12px;' +
+              'white-space:pre-wrap;word-break:break-word;max-height:140px;overflow:auto;';
+            pre.textContent = String(detail || 'Unknown startup error');
+            var btn = document.createElement('button');
+            btn.type = 'button';
+            btn.textContent = '重新加载';
+            btn.style.cssText =
+              'padding:9px 16px;border:none;border-radius:10px;background:#7b6cf6;' +
+              'color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;';
+            btn.onclick = function () { window.location.reload(); };
+            card.appendChild(title);
+            card.appendChild(desc);
+            card.appendChild(pre);
+            card.appendChild(btn);
+            wrap.appendChild(card);
+            document.body.appendChild(wrap);
+          } catch (e) {}
+        }
+        window.addEventListener('error', function (ev) {
+          if (window.__STARLORE_MOUNTED__) return;
+          if (ev && ev.target && ev.target.tagName === 'SCRIPT') {
+            showBootError('脚本加载失败：' + (ev.target.src || 'unknown script'));
+          } else if (ev && (ev.error || ev.message)) {
+            showBootError((ev.error && ev.error.message) || ev.message);
+          }
+        }, true);
+        window.addEventListener('unhandledrejection', function (ev) {
+          if (window.__STARLORE_MOUNTED__) return;
+          var r = ev && ev.reason;
+          showBootError((r && r.message) || String(r || 'Unhandled promise rejection'));
+        });
+      })();
+
+      // WebView 内核兜底检测（Android System WebView / Windows Edge WebView2）：
+      // Tailwind v4 需要 Chrome 99+（@layer）与 111+（color-mix / oklch）
       (function () {
         try {
           var ua = navigator.userAgent || '';
-          if (!/Android/i.test(ua)) return;
-          var m = /Chrome\/(\d+)/i.exec(ua);
+          var isAndroid = /Android/i.test(ua);
+          var isWindowsWebView2 = /Windows/i.test(ua) && typeof window.__TAURI_INTERNALS__ !== 'undefined';
+          if (!isAndroid && !isWindowsWebView2) return;
+          var m = isAndroid ? /Chrome\/(\d+)/i.exec(ua) : /(?:Edg|Chrome)\/(\d+)/i.exec(ua);
           if (!m) return;
           var ver = parseInt(m[1], 10);
           if (!ver || ver >= 111) return;
@@ -54,25 +118,35 @@
             'width:100%;max-width:460px;background:#0e1018;border:1px solid rgba(255,255,255,0.12);' +
             'border-radius:16px;padding:22px 20px;box-sizing:border-box;line-height:1.65;font-size:14px;';
 
+          var runtimeName = isAndroid ? 'Android System WebView' : 'Microsoft Edge WebView2 Runtime';
+          var stepsHtml = isAndroid
+            ? '<div style="font-weight:600;color:#ffffff;margin-bottom:6px;">更新方法（安卓 11 支持独立升级）：</div>' +
+              '<ol style="margin:0;padding-left:18px;">' +
+              '<li style="margin-bottom:4px;">打开手机自带 <strong>应用商店</strong> 或 <strong>Google Play</strong>，搜索 <strong>Android System WebView</strong> 并更新到最新版本；</li>' +
+              '<li style="margin-bottom:4px;">部分国产系统可在 <strong>设置 → 应用管理 → 显示系统应用</strong> 中找到「Android System WebView」或「Chrome」进行更新，或在开发者选项中切换更高版本的「WebView 实现」；</li>' +
+              '<li>更新完成后，彻底关闭并重新打开「星语剧场」即可。</li>' +
+              '</ol>'
+            : '<div style="font-weight:600;color:#ffffff;margin-bottom:6px;">更新方法：</div>' +
+              '<ol style="margin:0;padding-left:18px;">' +
+              '<li style="margin-bottom:4px;">前往微软官网搜索并安装最新的 <strong>Microsoft Edge WebView2 Runtime（常青版）</strong>；</li>' +
+              '<li style="margin-bottom:4px;">若仍白屏，可在「设置 → 应用」中找到 WebView2 执行修复，或用参数 <code>--disable-gpu</code> 启动星语剧场；</li>' +
+              '<li>更新完成后，彻底关闭并重新打开「星语剧场」即可。</li>' +
+              '</ol>';
+
           card.innerHTML =
             '<div style="display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;' +
             'background:rgba(251,191,36,0.14);color:#fde3a1;border:1px solid rgba(251,191,36,0.3);margin-bottom:12px;">' +
-            '系统组件版本过低（Chrome/' + ver + '）</div>' +
-            '<h1 style="margin:0 0 10px;font-size:18px;font-weight:700;color:#ffffff;">请先更新 Android System WebView</h1>' +
+            '系统组件版本过低（' + (isAndroid ? 'Chrome/' : 'WebView2/') + ver + '）</div>' +
+            '<h1 style="margin:0 0 10px;font-size:18px;font-weight:700;color:#ffffff;">请先更新 ' + runtimeName + '</h1>' +
             '<p style="margin:0 0 12px;color:#a3abbf;">' +
             '检测到当前设备的系统 WebView 内核版本为 <strong style="color:#ffffff;">' + ver + '</strong>' +
-            '（建议 <strong style="color:#ffffff;">111+</strong>，最低需 99+）。安卓 11 及以下老系统的出厂内置 WebView 版本较低，' +
+            '（建议 <strong style="color:#ffffff;">111+</strong>，最低需 99+）。较低版本的内置 WebView 内核' +
             (severelyOutdated
               ? '会导致界面样式完全失效、白屏或无法正常交互。'
               : '可能导致部分界面色彩、弹窗高度或半透明效果异常。') +
             '</p>' +
             '<div style="background:#161926;border:1px solid rgba(255,255,255,0.08);border-radius:12px;padding:12px 14px;margin-bottom:16px;font-size:13px;color:#d6d9e6;">' +
-            '<div style="font-weight:600;color:#ffffff;margin-bottom:6px;">更新方法（安卓 11 支持独立升级）：</div>' +
-            '<ol style="margin:0;padding-left:18px;">' +
-            '<li style="margin-bottom:4px;">打开手机自带 <strong>应用商店</strong> 或 <strong>Google Play</strong>，搜索 <strong>Android System WebView</strong> 并更新到最新版本；</li>' +
-            '<li style="margin-bottom:4px;">部分国产系统可在 <strong>设置 → 应用管理 → 显示系统应用</strong> 中找到「Android System WebView」或「Chrome」进行更新，或在开发者选项中切换更高版本的「WebView 实现」；</li>' +
-            '<li>更新完成后，彻底关闭并重新打开「星语剧场」即可。</li>' +
-            '</ol></div>' +
+            stepsHtml + '</div>' +
             '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
             '<button id="wv-reload-btn" type="button" style="flex:1;min-width:120px;padding:10px 14px;border:none;border-radius:10px;' +
             'background:#7b6cf6;color:#ffffff;font-size:14px;font-weight:600;cursor:pointer;">重新检测</button>' +

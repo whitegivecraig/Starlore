@@ -1,3 +1,4 @@
+mod gpu_fallback;
 mod memory_db;
 mod net_proxy;
 mod stage_assets;
@@ -5,7 +6,27 @@ mod stage_assets;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "windows")]
+use std::sync::atomic::AtomicBool;
+#[cfg(target_os = "windows")]
+use std::sync::Arc;
 use tauri::Manager;
+
+#[cfg(target_os = "windows")]
+struct AppReadyFlag(Arc<AtomicBool>);
+
+#[tauri::command]
+fn app_ready(app: tauri::AppHandle) {
+  #[cfg(target_os = "windows")]
+  if let (Ok(local_dir), Some(flag)) = (
+    app.path().app_local_data_dir(),
+    app.try_state::<AppReadyFlag>(),
+  ) {
+    gpu_fallback::mark_app_ready(&local_dir, &flag.0);
+  }
+  #[cfg(not(target_os = "windows"))]
+  let _ = app;
+}
 
 #[derive(Serialize, Deserialize)]
 struct VaultSnapshot {
@@ -271,6 +292,9 @@ async fn get_vault_info(app: tauri::AppHandle) -> Result<VaultInfo, String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+  #[cfg(target_os = "windows")]
+  gpu_fallback::maybe_wait_for_restart();
+
   let builder = tauri::Builder::default();
 
   #[cfg(desktop)]
@@ -285,6 +309,7 @@ pub fn run() {
 
   let app = builder
     .invoke_handler(tauri::generate_handler![
+      app_ready,
       vault_write_shard,
       vault_read_shard,
       vault_delete_shard,
@@ -311,6 +336,23 @@ pub fn run() {
             .level(log::LevelFilter::Info)
             .build(),
         )?;
+      }
+      if let Some(win_cfg) = app.config().app.windows.first().cloned() {
+        let mut win_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+        #[cfg(target_os = "windows")]
+        {
+          let local_dir = app.path().app_local_data_dir()?;
+          let ready_flag = Arc::new(AtomicBool::new(false));
+          app.manage(AppReadyFlag(Arc::clone(&ready_flag)));
+          let plan = gpu_fallback::prepare_startup(&local_dir);
+          win_builder = win_builder.additional_browser_args(&plan.additional_browser_args);
+          win_builder.build()?;
+          gpu_fallback::spawn_crash_watcher(plan, ready_flag);
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+          win_builder.build()?;
+        }
       }
       Ok(())
     })
