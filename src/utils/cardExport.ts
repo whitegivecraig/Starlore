@@ -77,6 +77,26 @@ export function buildTavernCardPayload(
     .filter(Boolean);
   const characterBook = worldbookToCharacterBook(worldbook);
 
+  const extRaw = character.tavernExtensions ?? {};
+  const groupOnlyGreetings = Array.isArray(extRaw.group_only_greetings)
+    ? extRaw.group_only_greetings.filter((g): g is string => typeof g === 'string' && !!g.trim())
+    : [];
+  const spriteMap = character.emotionAvatars;
+  const v3Assets =
+    spec === 'chara_card_v3' && spriteMap
+      ? Object.entries(spriteMap)
+          .filter(([, uri]) => typeof uri === 'string' && !!uri.trim())
+          .map(([emotion, uri]) => {
+            const clean = uri!.trim();
+            return {
+              type: 'emotion',
+              name: emotion,
+              uri: clean,
+              ext: clean.includes('image/webp') ? 'webp' : clean.includes('image/jpeg') ? 'jpg' : 'png',
+            };
+          })
+      : [];
+
   const data: Record<string, unknown> = {
     name: character.name,
     description: descriptionParts.join('\n\n'),
@@ -91,7 +111,11 @@ export function buildTavernCardPayload(
     tags: character.tags ?? [],
     creator: '星语剧场 (textai)',
     character_version: '1.0',
-    extensions: character.tavernExtensions ?? {},
+    extensions: extRaw,
+    ...(spec === 'chara_card_v3' && groupOnlyGreetings.length > 0
+      ? { group_only_greetings: groupOnlyGreetings }
+      : {}),
+    ...(v3Assets.length > 0 ? { assets: v3Assets } : {}),
     ...(characterBook ? { character_book: characterBook } : {}),
   };
 

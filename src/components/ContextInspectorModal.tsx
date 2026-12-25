@@ -5,6 +5,7 @@ import { cn } from './ui/cn.ts';
 import { useContextPreview } from './chat/useContextPreview.ts';
 import { PricingTimeline } from './PricingTimeline.tsx';
 import { ContextDiagnosticAction } from './ContextDiagnosticAction.tsx';
+import { FourSegmentBudgetCard } from './FourSegmentBudgetCard.tsx';
 import { useAppActions, useAppConfig, useAppEntities, useAppSessions } from '../store/useAppStore.ts';
 import {
   diagnoseContextCost,
@@ -211,6 +212,8 @@ export const ContextInspectorModal: React.FC<ContextInspectorModalProps> = ({
           </span>
         </div>
       </div>
+
+      <FourSegmentBudgetCard breakdown={breakdown} totalCharsBudget={apiConfig.maxPromptChars ?? Math.max(10500, breakdown.total.chars)} />
 
       {/* 花费估算与省流诊断 */}
       <SectionCard

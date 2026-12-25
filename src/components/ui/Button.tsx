@@ -33,7 +33,7 @@ const SIZES: Record<ButtonSize, string> = {
   xs: 'px-2 py-1 text-[11px] rounded-lg gap-1',
   sm: 'px-2.5 py-1.5 text-xs rounded-lg gap-1.5',
   md: 'px-3.5 py-2 text-xs rounded-xl gap-1.5',
-  'icon-sm': 'p-1 rounded-md',
+  'icon-sm': 'p-1 rounded-md starlore-touch-target',
   icon: 'p-2 rounded-xl',
 };
 

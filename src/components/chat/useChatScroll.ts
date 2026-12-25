@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { prefersReducedMotion } from '../../utils/motionPrefs.ts';
 
 interface UseChatScrollOptions {
   sessionId: string;
@@ -36,7 +37,8 @@ export const useChatScroll = ({
   const scrollToBottom = useCallback((smooth = true) => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    const useSmooth = smooth && !prefersReducedMotion();
+    el.scrollTo({ top: el.scrollHeight, behavior: useSmooth ? 'smooth' : 'auto' });
     stickToBottom.current = true;
     setShowJumpToBottom(false);
   }, []);

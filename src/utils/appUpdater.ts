@@ -7,6 +7,7 @@
  */
 
 import { nativeFetch } from './nativeHttp.ts';
+import { readUiPref, writeUiPref } from './uiPrefs.ts';
 
 export type ClientPlatform = 'windows' | 'android' | 'web';
 
@@ -114,21 +115,13 @@ export function detectClientPlatform(): ClientPlatform {
 }
 
 export function shouldAutoShowUpdate(latestVersion: string): boolean {
-  try {
-    const seen = localStorage.getItem(SEEN_VERSION_KEY);
-    if (!seen) return true;
-    return compareSemver(latestVersion, seen) > 0;
-  } catch {
-    return true;
-  }
+  const seen = readUiPref(SEEN_VERSION_KEY);
+  if (!seen) return true;
+  return compareSemver(latestVersion, seen) > 0;
 }
 
 export function markUpdateSeen(latestVersion: string): void {
-  try {
-    localStorage.setItem(SEEN_VERSION_KEY, normalizeVersion(latestVersion));
-  } catch {
-    /* ignore */
-  }
+  writeUiPref(SEEN_VERSION_KEY, normalizeVersion(latestVersion));
 }
 
 /**
@@ -137,22 +130,14 @@ export function markUpdateSeen(latestVersion: string): void {
  * 注意只有 forced 档能走到这里，notice 档关掉就是永不再弹。
  */
 export function snoozeUpdate(hours = 24): void {
-  try {
-    localStorage.setItem(SNOOZE_KEY, String(Date.now() + hours * 3600_000));
-  } catch {
-    /* ignore */
-  }
+  writeUiPref(SNOOZE_KEY, String(Date.now() + hours * 3600_000));
 }
 
 export function isUpdateSnoozed(): boolean {
-  try {
-    const raw = localStorage.getItem(SNOOZE_KEY);
-    if (!raw) return false;
-    const until = Number(raw);
-    return Number.isFinite(until) && until > Date.now();
-  } catch {
-    return false;
-  }
+  const raw = readUiPref(SNOOZE_KEY);
+  if (!raw) return false;
+  const until = Number(raw);
+  return Number.isFinite(until) && until > Date.now();
 }
 
 export function parseUpdatePayload(

@@ -216,7 +216,7 @@ export function useAutoSummary({ isStreaming, paused, demoMode, input }: AutoSum
           const reason = err instanceof Error ? err.message.slice(0, 80) : '未知错误';
           setNoticeState({
             sessionId: session.id,
-            text: `自动封存失败（${reason}），1 分钟后重试；可在「设置 → 记忆」手动总结`,
+            text: `自动封存失败（${reason}），1 分钟后重试；可在「设置 → 剧本与世界 → 剧情记忆」手动总结`,
           });
         }
       } finally {

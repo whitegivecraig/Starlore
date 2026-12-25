@@ -1,3 +1,5 @@
+import { readUiPref, readUiPrefJson, removeUiPref, writeUiPref } from './uiPrefs.ts';
+
 export type UiSkinId = 'default' | 'parchment' | 'sakura' | 'custom';
 
 export interface UiSkinMeta {
@@ -128,25 +130,15 @@ export function buildCustomUiCss(theme: CustomUiTheme): string {
 
 export function readStoredUiSkin(): UiSkinId {
   if (typeof window === 'undefined') return 'default';
-  try {
-    const v = window.localStorage.getItem(UI_SKIN_STORAGE_KEY);
-    if (v === 'parchment' || v === 'sakura' || v === 'custom') return v;
-  } catch {
-    /* ignore */
-  }
+  const v = readUiPref(UI_SKIN_STORAGE_KEY);
+  if (v === 'parchment' || v === 'sakura' || v === 'custom') return v;
   return 'default';
 }
 
 export function readStoredCustomUi(): CustomUiTheme | null {
   if (typeof window === 'undefined') return null;
-  try {
-    const raw = window.localStorage.getItem(CUSTOM_UI_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as CustomUiTheme;
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
+  const parsed = readUiPrefJson<CustomUiTheme | null>(CUSTOM_UI_STORAGE_KEY, null);
+  return parsed && typeof parsed === 'object' ? parsed : null;
 }
 
 export function applyUiSkin(skin: UiSkinId, customOverride?: CustomUiTheme | null): void {
@@ -155,17 +147,13 @@ export function applyUiSkin(skin: UiSkinId, customOverride?: CustomUiTheme | nul
   const effectiveSkin: UiSkinId = skin === 'custom' && !custom ? 'default' : skin;
 
   document.documentElement.setAttribute('data-ui-skin', effectiveSkin);
-  try {
-    window.localStorage.setItem(UI_SKIN_STORAGE_KEY, effectiveSkin);
-    if (customOverride !== undefined) {
-      if (customOverride) {
-        window.localStorage.setItem(CUSTOM_UI_STORAGE_KEY, JSON.stringify(customOverride));
-      } else {
-        window.localStorage.removeItem(CUSTOM_UI_STORAGE_KEY);
-      }
+  writeUiPref(UI_SKIN_STORAGE_KEY, effectiveSkin);
+  if (customOverride !== undefined) {
+    if (customOverride) {
+      writeUiPref(CUSTOM_UI_STORAGE_KEY, JSON.stringify(customOverride));
+    } else {
+      removeUiPref(CUSTOM_UI_STORAGE_KEY);
     }
-  } catch {
-    /* ignore */
   }
 
   let styleEl = document.getElementById(CUSTOM_UI_STYLE_ID) as HTMLStyleElement | null;

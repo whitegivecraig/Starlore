@@ -6,6 +6,42 @@
 
 ---
 
+## [0.7.0] - 2026-12-25
+
+> **版本焦点：记忆引擎 3.0（索引 / 剧情弧 / 四段预算）、真实 500 轮压测与 13.3× 召回提速、联机退避重连与离线队列、UI 偏好统一收口与操作效率/无障碍升级**
+
+### 记忆引擎 3.0 与性能飞跃（M1）
+
+- **BM25 与 RAG 召回热路径提速**：`ragMemory.ts` 引入有界 FIFO 分词缓存（`TOKEN_CACHE_MAX = 4000`）并在分词前跳过 `system` 消息；`bm25.ts`（`scoreBm25`）改为仅针对查询词的单遍稀疏倒排计数并预计算 `weightedIdf` 与分母常量。真实 1,001 条消息存档（`docs/qa/gemma12b-qat-real-session.json`）热态 `buildPromptMessages` 从 **159.52 ms → 11.97 ms（13.3×）**，`retrieveRelevantHistory` 从 **61.79 ms → 9.21 ms（6.7×）**；千楼合成基准 `retrieveRelevantHistory` **12.0 ms → 2.2 ms**，`buildPromptMessages` **46.9 ms → 32.5 ms**。
+- **增量倒排索引接入事实召回**：新增 `src/utils/memory/recallIndex.ts`（CJK bigram + ASCII 词项倒排索引，支持增量更新与 `maxMsgIndex` 过滤），并在 `memoryPrompt.ts` 中通过 `WeakMap` 缓存为大账本（>24 条事实）预筛候选，再精确校验 `subject / aliases`，零误召且避免每轮全表扫描。
+- **剧情弧分层归档**：新增 `src/utils/memory/storyArc.ts` 并接入 `memoryPrompt.ts`，每累计 8 幕已归档幕志压缩为不可变剧情弧速览，仅在锚点速览之后的剩余预算内注入，不挤占核心锚点。
+- **四段硬预算与可视化**：`src/utils/sessionMemory/budget.ts` 新增 `computeFourSegmentBudget`，并在 `ContextInspectorModal.tsx` 接入 `FourSegmentBudgetCard.tsx` 直观展示静态底座 / 原文窗 / 永恒记忆 / 世界书与召回四段配额。
+- **`summarize.ts` 拆瘦**：抽离 `src/utils/sessionMemory/summarizeParse.ts`，`summarize.ts` 从 **579 行降至 418 行**（≤ 500 行线）。
+- **500 轮真实双智能体狗食与向量回归**：本地 LM Studio（`gemma-4-12b-it-qat`）完成 **500 轮 / 1,001 条消息 / 62 幕志** 真实对话（4h 21m，0 错误，报告见 `docs/qa/gemma12b-qat-500-report.md`），并修复实测暴露的 2 处真实缺陷：`entityScanner.ts` 扩充引号噪词过滤、`promptBuilder.ts` 仅在多 AI 发言人场景注入 `[角色发言]` 前缀（1,001 条历史泄漏标记 **489 → 0**）。62 幕志真向量回归（`text-embedding-nomic-embed-text-v1.5`）实测 Recall@3：纯 BM25 **4/6**、纯向量 **2/6**、混合 RRF **5/6**。
+
+### 持久化减层与首屏拆分（M2）
+
+- **轻量 UI 偏好统一收口**：新增 `src/utils/uiPrefs.ts`（带容错与布尔/数字/JSON 解析），迁移 `App.tsx`、`ChatView.tsx`、`ChatOverlays.tsx`、`MemoryReminderModal.tsx`、`useChatWorkbenchEvents.ts`、`useEnterBehavior.ts`、`useTheme.ts` 的全部直接 `localStorage` 读写，组件与 hook 内业务偏好直连 `localStorage` 归零（仅保留 `ErrorBoundary.tsx` 崩溃救援兜底读取）。
+- **预设数据异步化与引导按需加载**：拆分 `src/data/defaults.ts` 与异步 `src/utils/presetSeed.ts`（`presets` 独立 20.52 KB gzip 懒 chunk），`OnboardingTour.tsx`（3.85 KB gzip）改为按需加载；入口 JS gzip 降至 **114.9 KB / 预算 116.0 KB**（首屏同步 JS **192.8 / 200.0 KB**）。
+
+### 生态兼容与联机加固（M3）
+
+- **联机断线退避重连与离线指令队列接入**：新增 `src/utils/roomReconnect.ts`（指数退避 `nextReconnectDelayMs` + 幂等 `OutboundCommandQueue`），并正式接入 `src/utils/roomPeerClient.ts`：轮询改为动态退避 `setTimeout`（故障时指数退避封顶、恢复即重置），连续/离线发送多条指令不再覆盖前一条，回执后按序补发。
+- **ST V3 角色卡导出兼容**：`cardExport.ts` 补齐 `group_only_greetings` 群聊专属开场白与 `emotionAvatars` → `assets` 多资产无损往返导出。
+
+### 操作效率、无障碍与引导升级（并入原 v0.6.6）
+
+- **设置搜索与全局快捷键**：`SettingsModal.tsx` 新增搜索（`/` 聚焦、空状态提示），新增 `ShortcutHelpModal.tsx` 统一监听 `Ctrl/Cmd+K`、`Ctrl/Cmd+F`、`?`。
+- **消息菜单懒加载与手势优化**：从 `MessageItem.tsx` 拆出 `useMessageMoreMenu.ts`、`MessageMoreMenu.tsx`、懒加载 `MessageMoreMenuPopup.tsx` 与 `VisibilityPicker.tsx`。
+- **无障碍与触控体验**：`Overlay.tsx` 补齐焦点陷阱/还原与 `aria-labelledby`；新增 `LiveRegion.tsx` + `announce.ts`、`motionPrefs.ts`（减少动态效果）、粗指针 `36px` `.starlore-touch-target`；优化首次上手教程与设置页快速接入向导（`setupWizardState.ts`）。
+
+### 门禁与实测
+
+- `oxlint src tests`：**0 warnings / 0 errors**（458 文件）｜`check:arch`：**通过**（325 文件，0 违规）｜`build`：**592 ms**，TypeScript 0 错误｜`check:budget`：入口 JS **114.9 / 116.0 KB**｜`npm test`：**1,158 / 1,158 通过**｜`npm run test:e2e`：**全部 18 步通过、0 page errors**。
+- 版本号全位对齐 `0.7.0`（`package.json` / `package-lock.json` / `src-tauri/Cargo.toml` / `src-tauri/Cargo.lock` / `src-tauri/tauri.conf.json`）。
+
+---
+
 ## [0.6.5] - 2026-12-21
 
 ### 阅读舒适度 2.0（M1）

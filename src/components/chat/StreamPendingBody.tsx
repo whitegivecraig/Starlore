@@ -6,7 +6,7 @@ export interface StreamPendingBodyProps {
   waitSeconds: number;
   isLocalBaseUrl: boolean;
   firstTokenTimeoutSec?: number;
-  /** 直达「设置 → 接口与模型 → 常用生成与上下文预算 → 流式等待上限」 */
+  /** 直达「设置 → 模型与引擎 → 接口与模型 → 常用生成与上下文预算 → 流式等待上限」 */
   onOpenTimeoutSettings?: () => void;
 }
 

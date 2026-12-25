@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import {
   Brain,
   Check,
@@ -25,7 +25,14 @@ import { MessageContent } from '../MessageContent.tsx';
 import { MessageImageCard } from '../MessageImage.tsx';
 import { Badge, Button, IconButton, Textarea } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
+import { MessageMoreMenu } from './MessageMoreMenu.tsx';
+import { useMessageMoreMenu } from './useMessageMoreMenu.ts';
 import { StreamPendingBody, StoppedNotice } from './StreamLazy.tsx';
+import { lazyWithRetry } from '../ui/lazyRetry.ts';
+
+const VisibilityPicker = lazyWithRetry(() =>
+  import('./VisibilityPicker.tsx').then((m) => ({ default: m.VisibilityPicker }))
+);
 
 export type BubbleVariant = 'user' | 'other-user' | 'directive' | 'ai' | 'cast';
 
@@ -88,7 +95,7 @@ interface MessageItemProps {
   /** 直接写入本条消息的知情角色；undefined = 全场公开 */
   onSetVisibility?: (msg: ChatMessage, ids: string[] | undefined) => void;
   onOpenApiSettings?: () => void;
-  /** 「去放宽等待上限」：直达 设置 → 接口与模型 → 常用生成与上下文预算 */
+  /** 「去放宽等待上限」：直达 设置 → 模型与引擎 → 接口与模型 → 常用生成与上下文预算 */
   onOpenTimeoutSettings?: () => void;
 }
 
@@ -151,7 +158,6 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   const hasImage = !isUser && !!msg.image;
   const visibleTo = msg.visibleToCharacterIds ?? [];
   const isPrivate = visibleTo.length > 0;
-  const [confirmDelete, setConfirmDelete] = useState(false);
   /** 知情范围勾选面板：开着时把公开消息显示成「全员勾选」 */
   const [pickerOpen, setPickerOpen] = useState(false);
   const [draftVisibility, setDraftVisibility] = useState<string[]>([]);
@@ -179,11 +185,25 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     setPickerOpen(false);
   };
 
-  useEffect(() => {
-    if (!confirmDelete) return;
-    const t = window.setTimeout(() => setConfirmDelete(false), 3000);
-    return () => window.clearTimeout(t);
-  }, [confirmDelete]);
+  const {
+    confirmDelete, setConfirmDelete, moreOpen, setMoreOpen,
+    primaryActions, overflowActions, handleMenuAction, gestureHandlers,
+  } = useMessageMoreMenu({
+    actionOrder, isUser, isPending, isEditing, swipeCount, canRegenerate, canDelete,
+    canVisibility: !!onToggleVisibility || canPick,
+    onDelete: () => onDelete(msg.id),
+    onRunAction: (id) => {
+      if (id === 'regenerate') onRegenerate(msg.id);
+      else if (id === 'continue') onContinue(msg.id);
+      else if (id === 'replySuggest') onSuggestReplies();
+      else if (id === 'speak') onSpeak(msg, displayContent);
+      else if (id === 'image') onOpenImageStudio(msg, displayContent);
+      else if (id === 'visibility') openPicker();
+      else if (id === 'edit') onStartEdit(msg, displayContent);
+      else if (id === 'copy') onCopy(msg.id, displayContent);
+      else if (id === 'branch') onBranch(msg.id);
+    },
+  });
 
   /**
    * 操作条按钮按用户偏好（显隐 + 顺序）渲染。
@@ -381,7 +401,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       </div>
 
       {/* 气泡 */}
-      <div className={cn('bubble', VARIANT_CLASS[variant], hasImage && 'p-2')}>
+      <div className={cn('bubble', VARIANT_CLASS[variant], hasImage && 'p-2')} {...gestureHandlers}>
         {isEditing ? (
           <div className="min-w-[240px] space-y-2">
             <Textarea
@@ -496,68 +516,42 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         </div>
       )}
 
-      {/* 操作条：触屏常显，桌面悬停/聚焦时出现 */}
+      {/* 操作条：主操作 + 更多菜单（触屏常显，桌面悬停/聚焦时出现） */}
       {!isEditing && (
         <div
           className={cn(
-            // 手机上按钮多（继续写 / 接话 / 朗读…）：允许换行，别把窄屏撑出横向滚动
             'mt-1 flex flex-wrap items-center gap-x-0.5 gap-y-1 px-1 transition-opacity',
-            'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
+            moreOpen ? 'opacity-100' : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
           )}
         >
-          {/* 顺序与显隐来自用户偏好（设置 → 界面与正文 → 消息操作条） */}
-          {actionOrder.map((id) => renderAction(id))}
+          {/* 顺序与显隐来自用户偏好（设置 → 模型与引擎 → 界面与正文 → 消息操作条） */}
+          {primaryActions.map((id) => renderAction(id))}
+          <MessageMoreMenu
+            open={moreOpen}
+            onToggle={() => setMoreOpen((v) => !v)}
+            onClose={() => setMoreOpen(false)}
+            items={overflowActions}
+            copied={copied}
+            speakState={speakState}
+            isPrivate={isPrivate}
+            confirmDelete={confirmDelete}
+            actionsDisabled={actionsDisabled}
+            onAction={handleMenuAction}
+          />
         </div>
       )}
 
-      {/* 知情范围勾选：一个都不勾就是全场公开 */}
+      {/* 知情范围勾选：一个都不勾就是全场公开（按需加载） */}
       {pickerOpen && canPick && (
-        <div className="mt-1 w-full max-w-sm rounded-xl border border-line bg-raised/95 p-2 shadow-lg">
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] text-fg-subtle">
-              谁知道这条消息（都不勾 = 全场公开）
-            </span>
-            <button
-              type="button"
-              onClick={() => setPickerOpen(false)}
-              className="shrink-0 cursor-pointer rounded p-1.5 text-fg-subtle transition-colors hover:text-fg"
-              aria-label="关闭知情范围面板"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          </div>
-          <div className="grid max-h-40 gap-1 overflow-y-auto sm:grid-cols-2">
-            {candidates.map((c) => {
-              const checked = draftVisibility.includes(c.id);
-              return (
-                <label
-                  key={c.id}
-                  className="flex cursor-pointer items-center gap-1.5 rounded-md px-1 py-0.5 text-[11px] text-fg hover:bg-hover/50"
-                >
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(e) =>
-                      setDraftVisibility((prev) =>
-                        e.target.checked ? [...prev, c.id] : prev.filter((id) => id !== c.id)
-                      )
-                    }
-                    className="accent-accent"
-                  />
-                  <span className="truncate">{c.name}</span>
-                </label>
-              );
-            })}
-          </div>
-          <div className="mt-1.5 flex items-center justify-end gap-1.5">
-            <Button size="xs" variant="ghost" onClick={() => setDraftVisibility([])}>
-              全场公开
-            </Button>
-            <Button size="xs" variant="primary" onClick={savePicker}>
-              保存
-            </Button>
-          </div>
-        </div>
+        <Suspense fallback={null}>
+          <VisibilityPicker
+            candidates={candidates}
+            draft={draftVisibility}
+            onChangeDraft={setDraftVisibility}
+            onSave={savePicker}
+            onClose={() => setPickerOpen(false)}
+          />
+        </Suspense>
       )}
     </div>
   );

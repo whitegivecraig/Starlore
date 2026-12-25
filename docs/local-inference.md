@@ -4,7 +4,7 @@
 
 1. 启动 LM Studio 的 Local Server（默认 `http://127.0.0.1:1234/v1`）。
 2. LM Studio 需在 Developer 页勾选 **Enable CORS**；Ollama 需设置环境变量 `OLLAMA_ORIGINS=*` 后重启。
-3. 在「设置 → 模型与数据」里点「拉取模型列表」，模型名留空会自动识别（优先挑 `qwen` 系）。
+3. 在「设置 → 模型与引擎 → 接口与模型」里点「拉取模型列表」，模型名留空会自动识别（优先挑 `qwen` 系）。
 
 ### 本地 `llama.cpp` 系模型建议
 

@@ -2,6 +2,7 @@ import type { ImportedCharacter } from './cardImport.ts';
 import { uid } from './id.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizePlotPlan } from './plotPlan.ts';
+import { readUiPrefJson, writeUiPref } from './uiPrefs.ts';
 import type {
   ApiConfig,
   PlotPlan,
@@ -510,21 +511,15 @@ const INSTALLED_PACKS_KEY = 'starlore.packs.v1';
 /** 读取本地已安装模组包的 id → 版本表（Node / SSR 下返回空表） */
 export function readInstalledPackVersions(): Record<string, string> {
   if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem(INSTALLED_PACKS_KEY);
-    if (!raw) return {};
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
-    const out: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-      const id = key.trim();
-      const version = asStr(value);
-      if (id && version) out[id] = version;
-    }
-    return out;
-  } catch {
-    return {};
+  const parsed = readUiPrefJson<unknown>(INSTALLED_PACKS_KEY, null);
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+  const out: Record<string, string> = {};
+  for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const id = key.trim();
+    const version = asStr(value);
+    if (id && version) out[id] = version;
   }
+  return out;
 }
 
 /** 记录一个已安装包的版本，返回最新的完整版本表 */
@@ -534,11 +529,7 @@ export function recordInstalledPackVersion(id: string, version: string): Record<
   if (!cleanId) return table;
   table[cleanId] = asStr(version, '0.0.0');
   if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(INSTALLED_PACKS_KEY, JSON.stringify(table));
-    } catch {
-      // 隐私模式写不进去：本次会话仍按已安装处理
-    }
+    writeUiPref(INSTALLED_PACKS_KEY, JSON.stringify(table));
   }
   return table;
 }

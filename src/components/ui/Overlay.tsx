@@ -1,8 +1,9 @@
-﻿import React, { useEffect, useId, useSyncExternalStore } from 'react';
+﻿import React, { useEffect, useId, useRef, useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from './cn.ts';
 import { IconButton } from './Button.tsx';
+import { getFocusableElements, nextFocusIndex } from '../../utils/focusTrap.ts';
 
 /**
  * 浮层统一挂到 body：设置里再开「模组包」这类嵌套弹窗时，
@@ -35,6 +36,53 @@ const useEscape = (open: boolean, onClose: () => void, enabled = true) => {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [open, onClose, enabled]);
+};
+
+/** 焦点圈闭与归还：打开时聚焦浮层，Tab 循环不出浮层，关闭时归还打开前焦点 */
+const useFocusTrap = (
+  open: boolean,
+  containerRef: React.RefObject<HTMLElement | null>,
+  active = true
+) => {
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    if (!prevFocusRef.current && document.activeElement instanceof HTMLElement) {
+      prevFocusRef.current = document.activeElement;
+    }
+    if (!active) return;
+    const container = containerRef.current;
+    if (container && !container.contains(document.activeElement)) {
+      const focusables = getFocusableElements(container);
+      (focusables[0] ?? container).focus({ preventScroll: true });
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab' || !containerRef.current) return;
+      const list = getFocusableElements(containerRef.current);
+      if (list.length === 0) {
+        e.preventDefault();
+        containerRef.current.focus({ preventScroll: true });
+        return;
+      }
+      const idx = list.indexOf(document.activeElement as HTMLElement);
+      const next = nextFocusIndex(idx, list.length, e.shiftKey);
+      if (next >= 0) {
+        e.preventDefault();
+        list[next].focus();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, active, containerRef]);
+
+  useEffect(() => {
+    if (open) return;
+    const prev = prevFocusRef.current;
+    prevFocusRef.current = null;
+    if (prev && prev.isConnected) {
+      prev.focus({ preventScroll: true });
+    }
+  }, [open]);
 };
 
 /**
@@ -124,7 +172,10 @@ export const Modal: React.FC<ModalProps> = ({
   children,
 }) => {
   const { covered, isTop } = useModalStack(open, z);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
   useEscape(open, onClose, closable && isTop);
+  useFocusTrap(open, dialogRef, isTop && !covered);
   if (!open) return null;
 
   return mountOverlay(
@@ -140,6 +191,7 @@ export const Modal: React.FC<ModalProps> = ({
       }}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={title ? titleId : undefined}
     >
       <div
         className="fixed inset-0 bg-overlay backdrop-blur-xs transition-opacity"
@@ -147,8 +199,10 @@ export const Modal: React.FC<ModalProps> = ({
         onClick={closable ? onClose : undefined}
       />
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[94%] sm:max-h-[90%] w-full flex-col overflow-hidden',
+          'relative z-10 flex max-h-[94%] sm:max-h-[90%] w-full flex-col overflow-hidden outline-none',
           'bg-surface border border-line rounded-t-2xl sm:rounded-2xl shadow-pop',
           maxWidthClass
         )}
@@ -158,7 +212,7 @@ export const Modal: React.FC<ModalProps> = ({
           <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-3.5 py-2.5 sm:px-4 sm:py-3">
             <div className="min-w-0">
               {title && (
-                <h2 className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                <h2 id={titleId} className="flex items-center gap-1.5 text-sm font-semibold text-fg">
                   {icon}
                   {title}
                 </h2>
@@ -221,7 +275,10 @@ export const Drawer: React.FC<DrawerProps> = ({
   hideHeader = false,
   bodyClassName = 'p-4',
 }) => {
+  const titleId = useId();
+  const drawerRef = useRef<HTMLElement | null>(null);
   useEscape(open, onClose);
+  useFocusTrap(open, drawerRef, true);
   if (!open) return null;
 
   return mountOverlay(
@@ -231,6 +288,7 @@ export const Drawer: React.FC<DrawerProps> = ({
       style={{ top: 'var(--app-vv-top, 0px)', height: 'var(--app-vv-h, 100dvh)' }}
       role="dialog"
       aria-modal="true"
+      aria-labelledby={!hideHeader && title ? titleId : undefined}
     >
       <div
         className="fixed inset-0 bg-overlay backdrop-blur-xs"
@@ -238,15 +296,17 @@ export const Drawer: React.FC<DrawerProps> = ({
         onClick={onClose}
       />
       <aside
+        ref={drawerRef}
+        tabIndex={-1}
         className={cn(
-          'relative z-10 flex h-full min-h-0 flex-col bg-surface border-r border-line shadow-pop',
+          'relative z-10 flex h-full min-h-0 flex-col bg-surface border-r border-line shadow-pop outline-none',
           widthClass
         )}
         style={{ contain: 'layout paint', transform: 'translateZ(0)' }}
       >
         {!hideHeader && (
           <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <h2 className="text-sm font-semibold text-fg">{title}</h2>
+            <h2 id={titleId} className="text-sm font-semibold text-fg">{title}</h2>
             <div className="flex items-center gap-1">
               {actions}
               <IconButton label={closeLabel} onClick={onClose}>

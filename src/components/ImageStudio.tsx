@@ -124,7 +124,7 @@ const ImageStudioInner: React.FC<ImageStudioProps> = ({
     if (busy) return;
     if (!ready) {
       setError(
-        '还没填生图模型：去「设置 → 生图与语音」里配置（如 gpt-image-1 / Kwai-Kolors/Kolors）'
+        '还没填生图模型：去「设置 → 模型与引擎 → 生图与语音」里配置（如 gpt-image-1 / Kwai-Kolors/Kolors）'
       );
       return;
     }

@@ -1,6 +1,6 @@
 /**
- * 新手教程步骤（首次启动自动弹一次，之后可从「设置 → 关于」随时重看）。
- * 只放「第一次用必须知道」的六件事，深入功能仍由玩家自己探索。
+ * 新手教程步骤（首次启动自动弹一次，之后可随时重看）。
+ * 只放「第一次用必须知道」的流程，深入功能仍由玩家自己探索。
  */
 
 export type OnboardingIcon = 'sparkles' | 'plug' | 'play' | 'book' | 'brain' | 'package' | 'wand';
@@ -11,6 +11,10 @@ export interface OnboardingStepAction {
   kind: 'settings' | 'butler';
   /** kind=settings 时的目标标签，如 api / characters */
   tab?: string;
+  /** kind=settings 时定位到的设置锚点，如 api-connection */
+  anchor?: string;
+  /** kind=settings 时自动展开「快速接入向导」（SetupWizard） */
+  openWizard?: boolean;
 }
 
 export interface OnboardingStep {
@@ -45,14 +49,14 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
       '拿不准参数就别手调：「硬件预设」能按机型一键套用采样、上下文与超时策略（核显档会把首字等待放宽到 5 分钟）。没接模型也能先浏览卡片与世界书，不耽误。',
     ],
     tip: '默认首字超时 120 秒，集显本地模型通常够用；真卡死了再自己收紧。',
-    actions: [{ label: '去配置模型', kind: 'settings', tab: 'api' }],
+    actions: [{ label: '去配置模型', kind: 'settings', tab: 'api', anchor: 'api-connection', openWizard: true }],
   },
   {
     id: 'play',
     title: '选一个角色开聊',
     icon: 'play',
     body: [
-      '在「设置 → 角色卡」点任意角色即可设为当前；聊天页顶部也能随时切换。',
+      '在「设置 → 角色与面具 → 登场角色」点任意角色即可设为当前；聊天页顶部也能随时切换。',
       '《潮汐之下》的默认开局是「🎬 导演」：它会把 {{user}} 当作一名新觉醒的引潮者，在晚高峰的地铁口开场，第一句话就会称呼你的名字。想换视角，就在左侧「新建存档」另起一条线。',
     ],
     tip: '开场白只是引子——你可以立刻打断导演，改用自己的节奏推进。',
@@ -82,7 +86,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     title: '导入、导出与模组',
     icon: 'package',
     body: [
-      '「设置 → 角色卡 → 示例库 → 模组工坊」里可以直接安装 .starlorepack 模组包（我们导出的 tide-below.starlorepack 就是这种）。',
+      '「设置 → 角色与面具 → 登场角色 → 示例库 → 模组工坊」里可以直接安装 .starlorepack 模组包（我们导出的 tide-below.starlorepack 就是这种）。',
       '其它平台的数据也认：把 SillyTavern / TavernAI / Chub 的角色卡（PNG 或 JSON，含卡内 character_book）或独立导出的 Lorebook 世界书丢进来，应用会先识别平台指纹、自动适配成内部格式再安装，并在摘要里注明来源；装好后照样能参与版本检测与模组体检。',
       '会话存档可以导出为 starlore-session-bundle-v1，一次带走角色、世界书、剧情目标与全部消息，换机或分享都方便。',
     ],

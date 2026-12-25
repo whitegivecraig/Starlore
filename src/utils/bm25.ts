@@ -104,34 +104,69 @@ export function scoreBm25(
   queryWeights: Map<string, number>
 ): number[] {
   const N = docs.length;
-  if (N === 0 || queryWeights.size === 0) return docs.map(() => 0);
+  const Q = queryWeights.size;
+  if (N === 0 || Q === 0) return docs.map(() => 0);
 
-  const avgLen = docs.reduce((sum, d) => sum + d.tokens.length, 0) / N || 1;
-  const df = new Map<string, number>();
-  for (const doc of docs) {
-    const uniq = new Set(doc.tokens);
-    for (const t of uniq) {
-      df.set(t, (df.get(t) ?? 0) + 1);
-    }
+  // 只为查询词建立索引与计数，跳过绝大部分非查询词，避免每篇文档分配 Set/Map
+  const termIndex = new Map<string, number>();
+  const qWeights = new Float64Array(Q);
+  let qIdx = 0;
+  for (const [term, weight] of queryWeights) {
+    termIndex.set(term, qIdx);
+    qWeights[qIdx] = weight;
+    qIdx += 1;
   }
 
-  const scores: number[] = [];
-  for (const doc of docs) {
-    const tfMap = new Map<string, number>();
-    for (const t of doc.tokens) {
-      tfMap.set(t, (tfMap.get(t) ?? 0) + 1);
-    }
+  const df = new Int32Array(Q);
+  const tfBuf = new Int32Array(Q);
+  const touched: number[] = [];
+  const postDoc: number[] = [];
+  const postTerm: number[] = [];
+  const postTf: number[] = [];
+  let totalLen = 0;
 
-    let score = 0;
-    for (const [qt, weight] of queryWeights) {
-      const tf = tfMap.get(qt) ?? 0;
-      if (tf === 0) continue;
-      const docFreq = df.get(qt) ?? 0;
-      const idf = Math.log(1 + (N - docFreq + 0.5) / (docFreq + 0.5));
-      const denom = tf + BM25_K1 * (1 - BM25_B + (BM25_B * doc.tokens.length) / avgLen);
-      score += weight * idf * ((tf * (BM25_K1 + 1)) / denom);
+  for (let d = 0; d < N; d += 1) {
+    const tokens = docs[d].tokens;
+    const len = tokens.length;
+    totalLen += len;
+    for (let i = 0; i < len; i += 1) {
+      const qi = termIndex.get(tokens[i]);
+      if (qi === undefined) continue;
+      if (tfBuf[qi] === 0) {
+        touched.push(qi);
+        df[qi] += 1;
+      }
+      tfBuf[qi] += 1;
     }
-    scores.push(score);
+    for (let j = 0; j < touched.length; j += 1) {
+      const qi = touched[j];
+      postDoc.push(d);
+      postTerm.push(qi);
+      postTf.push(tfBuf[qi]);
+      tfBuf[qi] = 0;
+    }
+    touched.length = 0;
+  }
+
+  const avgLen = totalLen / N || 1;
+  const k1Plus1 = BM25_K1 + 1;
+  const k1Base = BM25_K1 * (1 - BM25_B);
+  const k1BOverAvg = (BM25_K1 * BM25_B) / avgLen;
+
+  const weightedIdf = new Float64Array(Q);
+  for (let qi = 0; qi < Q; qi += 1) {
+    const docFreq = df[qi];
+    if (docFreq === 0) continue;
+    weightedIdf[qi] = qWeights[qi] * Math.log(1 + (N - docFreq + 0.5) / (docFreq + 0.5));
+  }
+
+  const scores = new Array<number>(N).fill(0);
+  for (let p = 0; p < postDoc.length; p += 1) {
+    const d = postDoc[p];
+    const qi = postTerm[p];
+    const tf = postTf[p];
+    const denom = tf + k1Base + k1BOverAvg * docs[d].tokens.length;
+    scores[d] += weightedIdf[qi] * ((tf * k1Plus1) / denom);
   }
   return scores;
 }

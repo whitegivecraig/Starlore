@@ -33,14 +33,14 @@ import { copyText } from '../../utils/clipboard.ts';
 
 /* ── 顶部提示条 ─────────────────────────────────────────── */
 
-/** 演示模式 / 本地服务没连上：点一下就能去配置 */
+/** 演示模式 / 本地服务没连上：点一下直达接口连接并展开快速接入向导 */
 export const DemoBanner: React.FC<{
   baseUrl: string;
-  onOpenSettings: (tab: SettingsTab) => void;
+  onOpenSettings: (tab: SettingsTab, anchor?: string, opts?: { openWizard?: boolean }) => void;
 }> = ({ baseUrl, onOpenSettings }) => (
   <button
     type="button"
-    onClick={() => onOpenSettings('api')}
+    onClick={() => onOpenSettings('api', 'api-connection', { openWizard: true })}
     className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-warn-line bg-warn-soft px-3 py-1.5 text-left transition-colors hover:brightness-110 cursor-pointer"
   >
     <span className="flex min-w-0 items-center gap-1.5 text-xs text-warn-fg">

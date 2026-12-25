@@ -4,7 +4,7 @@
  * 部署方式：
  * 1. 在 Cloudflare Dashboard 创建 KV Namespace，命名为 SYNC_KV
  * 2. 将本文件部署为 Worker，并绑定变量名 SYNC_KV
- * 3. 将 Worker 地址填入应用的「设置 → 模型与数据 → 同步中转地址」
+ * 3. 将 Worker 地址填入应用的「设置 → 同步与关于 → 多端同步 → 同步中转服务地址」
  */
 
 const CORS_HEADERS = {

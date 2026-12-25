@@ -30,6 +30,7 @@ import {
   buildSceneRulesSections,
 } from './promptSections.ts';
 import { retrieveRelevantHistory, type RagSnippet } from './ragMemory.ts';
+import { parseSpeakerMarker } from './speakerMarker.ts';
 import type { EverMemoryStats } from './memory/memoryPrompt.ts';
 import { extractSectionBody } from './sessionMemory.ts';
 import { matchWorldbook, matchWorldbookEntries } from './worldbookMatch.ts';
@@ -389,6 +390,8 @@ export function buildPromptMessages(params: {
         : openingMsg.content,
     });
   }
+  // 仅多 AI 发言人或配角代答时注入 [角色发言] 标记，避免单角色模仿叠加前缀
+  const multiAiSpeaker = turns.some((m) => m.role === 'assistant' && !!m.speakerId && m.speakerId !== character.id);
   for (const m of turns) {
     if (m.role === 'user' && m.kind === 'directive') {
       historyMessages.push({
@@ -401,8 +404,9 @@ export function buildPromptMessages(params: {
       });
       continue;
     }
-    if (m.role === 'assistant' && m.speakerName) {
-      historyMessages.push({ role: 'assistant', content: `[${m.speakerName}发言] ${m.content}` });
+    if (m.role === 'assistant') {
+      const cleaned = parseSpeakerMarker(m.content).clean;
+      historyMessages.push({ role: 'assistant', content: multiAiSpeaker && m.speakerName ? `[${m.speakerName}发言] ${cleaned}` : cleaned });
       continue;
     }
     const speaker = m.personaId ? speakerNameById.get(m.personaId) : undefined;

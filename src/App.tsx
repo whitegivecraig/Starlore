@@ -5,11 +5,11 @@ import { AppStoreProvider } from './store/AppStoreProvider.tsx';
 import { ChatView } from './components/ChatView.tsx';
 import { SessionsDrawer } from './components/SessionsDrawer.tsx';
 import { SessionsPanel } from './components/SessionsDrawer.tsx';
-import { Button, IconButton, cn } from './components/ui/index.ts';
+import { Button, IconButton, LiveRegion, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './components/ui/lazyRetry.ts';
-import { OnboardingTour } from './components/OnboardingTour.tsx';
+const OnboardingTour = lazyWithRetry(() => import('./components/OnboardingTour.tsx').then((m) => ({ default: m.OnboardingTour })));
 import {
   hasSeenOnboarding,
   ONBOARDING_REPLAY_EVENT,
@@ -24,7 +24,8 @@ import {
   type UpdateInfo,
 } from './utils/appUpdater.ts';
 import type { SettingsTab } from './components/chat/types.ts';
-import { TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
+import { CHAT_FIND_REQUEST_EVENT, TOGGLE_VIEW_EVENT } from './utils/workbenchEvents.ts';
+import { detectShortcutPlatform, isEditableElement, matchShortcut } from './utils/shortcuts.ts';
 import {
   extractPairInviteFromUrl,
   extractRoomInviteFromUrl,
@@ -33,6 +34,7 @@ import {
 import { useAutoSyncRunner } from './hooks/useAutoSync.ts';
 import { useViewportInsets } from './hooks/useViewportInsets.ts';
 import { useMediaQuery } from './hooks/useMediaQuery.ts';
+import { readUiPrefBool, readUiPrefJson, readUiPrefNumber, writeUiPref } from './utils/uiPrefs.ts';
 
 /** PC 右侧「本场档案」停靠栏：开关与拖出来的宽度都记在本机 */
 const SCENE_DOCK_OPEN_KEY = 'starlore-scene-dock-open';
@@ -56,30 +58,23 @@ function defaultSessionsWidth(): number {
 }
 
 function readSceneDockOpen(): boolean {
-  try {
-    return window.localStorage.getItem(SCENE_DOCK_OPEN_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return readUiPrefBool(SCENE_DOCK_OPEN_KEY, false);
 }
 
 function readSceneDockWidth(): number {
-  const raw = Number(window.localStorage.getItem(SCENE_DOCK_WIDTH_KEY));
-  if (!Number.isFinite(raw) || raw <= 0) return SCENE_DOCK_DEFAULT_WIDTH;
-  return Math.min(SCENE_DOCK_MAX_WIDTH, Math.max(SCENE_DOCK_MIN_WIDTH, Math.round(raw)));
+  return readUiPrefNumber(SCENE_DOCK_WIDTH_KEY, {
+    fallback: SCENE_DOCK_DEFAULT_WIDTH,
+    min: SCENE_DOCK_MIN_WIDTH,
+    max: SCENE_DOCK_MAX_WIDTH,
+  });
 }
 
 function readSessionsWidth(): number {
-  try {
-    const raw = Number(window.localStorage.getItem(SESSIONS_WIDTH_KEY));
-    if (!Number.isFinite(raw) || raw <= 0) return defaultSessionsWidth();
-    return Math.min(
-      SESSIONS_MAX_WIDTH,
-      Math.max(SESSIONS_MIN_WIDTH, Math.round(raw))
-    );
-  } catch {
-    return defaultSessionsWidth();
-  }
+  return readUiPrefNumber(SESSIONS_WIDTH_KEY, {
+    fallback: defaultSessionsWidth(),
+    min: SESSIONS_MIN_WIDTH,
+    max: SESSIONS_MAX_WIDTH,
+  });
 }
 
 /** 主布局三列：存档 | 聊天 | 本场档案，顺序可被用户拖拽调整并记忆 */
@@ -88,11 +83,8 @@ type ColumnId = 'sessions' | 'chat' | 'dock';
 const DEFAULT_COLUMN_ORDER: readonly ColumnId[] = ['sessions', 'chat', 'dock'];
 
 function readColumnOrder(): ColumnId[] {
-  try {
-    const raw = window.localStorage.getItem(COLUMN_ORDER_KEY);
-    if (!raw) return [...DEFAULT_COLUMN_ORDER];
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed)) return [...DEFAULT_COLUMN_ORDER];
+  const parsed = readUiPrefJson<unknown>(COLUMN_ORDER_KEY, null);
+  if (!Array.isArray(parsed)) return [...DEFAULT_COLUMN_ORDER];
     const valid = new Set<string>(DEFAULT_COLUMN_ORDER);
     const seen = new Set<ColumnId>();
     const out: ColumnId[] = [];
@@ -106,9 +98,6 @@ function readColumnOrder(): ColumnId[] {
       if (!seen.has(id)) out.push(id);
     }
     return out;
-  } catch {
-    return [...DEFAULT_COLUMN_ORDER];
-  }
 }
 
 const SettingsModal = lazyWithRetry(() =>
@@ -125,6 +114,7 @@ const AgentWorkbenchModal = lazyWithRetry(() =>
     default: m.AgentWorkbenchModal,
   }))
 );
+const ShortcutHelpModal = lazyWithRetry(() => import('./components/ShortcutHelpModal.tsx').then((m) => ({ default: m.ShortcutHelpModal })));
 const RoomModal = lazyWithRetry(() =>
   import('./components/RoomModal.tsx').then((m) => ({ default: m.RoomModal }))
 );
@@ -177,6 +167,8 @@ export function App() {
   const [settingsAnchor, setSettingsAnchor] = useState<string | undefined>(undefined);
   /** 从报错卡片「检查接口连接」直达时，自动跑一次 16 token 真对话探测 */
   const [settingsAutoProbe, setSettingsAutoProbe] = useState(false);
+  /** 从教程 / 横幅直达接口连接时，自动展开「快速接入向导」 */
+  const [settingsAutoWizard, setSettingsAutoWizard] = useState(false);
   const [urlSyncInvite, setUrlSyncInvite] = useState<{ code: string; relayUrl?: string } | null>(() =>
     extractSyncInviteFromUrl(window.location.href)
   );
@@ -191,6 +183,7 @@ export function App() {
   /** forced 档被用户延后后，改用顶部横幅持续提示，而不是把人锁在弹窗外 */
   const [updateBanner, setUpdateBanner] = useState<UpdateInfo | null>(null);
   const [workbenchOpen, setWorkbenchOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   /** 每次打开换一个 key，让教程组件重新挂载、回到第 1 步 */
   const [onboardingRun, setOnboardingRun] = useState(0);
@@ -262,11 +255,7 @@ export function App() {
   const sceneDockVisible = sceneDockWide && sceneDockOpen;
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
-    } catch {
-      /* ignore */
-    }
+    writeUiPref(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
   }, [columnOrder]);
 
   const moveColumn = useCallback((from: ColumnId, to: ColumnId) => {
@@ -318,11 +307,7 @@ export function App() {
   });
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SCENE_DOCK_OPEN_KEY, String(sceneDockOpen));
-    } catch {
-      /* ignore */
-    }
+    writeUiPref(SCENE_DOCK_OPEN_KEY, String(sceneDockOpen));
   }, [sceneDockOpen]);
 
   const toggleArchive = useCallback(() => {
@@ -342,11 +327,7 @@ export function App() {
           Math.max(SCENE_DOCK_MIN_WIDTH, Math.round(next))
         );
         setSceneDockWidth(clamped);
-        try {
-          window.localStorage.setItem(SCENE_DOCK_WIDTH_KEY, String(clamped));
-        } catch {
-          /* ignore */
-        }
+        writeUiPref(SCENE_DOCK_WIDTH_KEY, String(clamped));
       };
       const onMove = (ev: PointerEvent) => apply(startWidth + (startX - ev.clientX));
       const onUp = () => {
@@ -371,11 +352,7 @@ export function App() {
           Math.max(SESSIONS_MIN_WIDTH, Math.round(next))
         );
         setSessionsWidth(clamped);
-        try {
-          window.localStorage.setItem(SESSIONS_WIDTH_KEY, String(clamped));
-        } catch {
-          /* ignore */
-        }
+        writeUiPref(SESSIONS_WIDTH_KEY, String(clamped));
       };
       const onMove = (ev: PointerEvent) => apply(startWidth + (ev.clientX - startX));
       const onUp = () => {
@@ -388,13 +365,14 @@ export function App() {
     [sessionsWidth]
   );
 
-  // Ctrl/Cmd + K 全局唤起 AI 管家；Composer 只占 Enter/Shift+Enter，不冲突
   useEffect(() => {
+    const platform = detectShortcutPlatform();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
-      if (e.key.toLowerCase() !== 'k') return;
-      e.preventDefault();
-      setWorkbenchOpen((v) => !v);
+      const modalOpen = Boolean(document.querySelector('[role="dialog"][aria-modal="true"]'));
+      const matched = matchShortcut(e, { platform, editable: isEditableElement(e.target), modalOpen, composing: e.isComposing });
+      if (matched === 'open-workbench') { e.preventDefault(); setWorkbenchOpen((v) => !v); }
+      else if (matched === 'find-in-chat') { e.preventDefault(); window.dispatchEvent(new CustomEvent<string>(CHAT_FIND_REQUEST_EVENT, { detail: '' })); }
+      else if (matched === 'show-shortcuts') { e.preventDefault(); setShortcutsOpen((v) => !v); }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -406,7 +384,7 @@ export function App() {
       void (async () => {
         const info = await checkForAppUpdate();
         if (!alive || !info || info.level === 'none') return;
-        // 静默版：不主动推送，只在「设置 → 关于」手动检查时才出现
+        // 静默版：不主动推送，只在「设置 → 同步与关于」手动检查时才出现
         if (info.level === 'silent') return;
         if (info.level === 'forced') {
           // 强制档永不写入 seen，保证每次启动都拦；延后过的只保留横幅
@@ -447,11 +425,12 @@ export function App() {
   const handleOpenSettings = (
     tab: SettingsTab = 'characters',
     anchor?: string,
-    opts?: { autoProbe?: boolean }
+    opts?: { autoProbe?: boolean; openWizard?: boolean }
   ) => {
     setSettingsTab(tab);
     setSettingsAnchor(anchor);
     setSettingsAutoProbe(opts?.autoProbe === true);
+    setSettingsAutoWizard(opts?.openWizard === true);
     setSettingsOpen(true);
   };
 
@@ -615,19 +594,23 @@ export function App() {
             {/* 窄屏：存档列表走抽屉 */}
             <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
 
-            <OnboardingTour
-              key={onboardingRun}
-              open={onboardingOpen}
-              onClose={() => setOnboardingOpen(false)}
-              onOpenSettings={(tab) => {
-                setOnboardingOpen(false);
-                handleOpenSettings(tab as SettingsTab);
-              }}
-              onOpenButler={() => {
-                setOnboardingOpen(false);
-                setWorkbenchOpen(true);
-              }}
-            />
+            {onboardingOpen && (
+              <Suspense fallback={null}>
+                <OnboardingTour
+                  key={onboardingRun}
+                  open={onboardingOpen}
+                  onClose={() => setOnboardingOpen(false)}
+                  onOpenSettings={(tab, anchor, opts) => {
+                    setOnboardingOpen(false);
+                    handleOpenSettings(tab as SettingsTab, anchor, opts);
+                  }}
+                  onOpenButler={() => {
+                    setOnboardingOpen(false);
+                    setWorkbenchOpen(true);
+                  }}
+                />
+              </Suspense>
+            )}
 
             {settingsOpen && (
               <Suspense fallback={null}>
@@ -636,6 +619,7 @@ export function App() {
                   activeTab={settingsTab}
                   initialAnchor={settingsAnchor}
                   autoProbe={settingsAutoProbe}
+                  autoWizard={settingsAutoWizard}
                   onChangeTab={setSettingsTab}
                   onClose={() => setSettingsOpen(false)}
                 />
@@ -686,7 +670,13 @@ export function App() {
                 onConsumeInitialInvite={() => setUrlRoomInvite(null)}
               />
             </Suspense>
+            {shortcutsOpen && (
+              <Suspense fallback={null}>
+                <ShortcutHelpModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
+              </Suspense>
+            )}
             <UndoToast />
+            <LiveRegion />
             {/* 余额轮询：进场即查一次，之后每 5 分钟自动刷新顶栏余额 */}
             <BalancePoller />
             <AutoSyncRunner />

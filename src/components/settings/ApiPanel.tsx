@@ -37,6 +37,7 @@ import {
   Switch,
 } from '../ui/index.ts';
 import { SetupWizard } from './SetupWizard.tsx';
+import { shouldAutoOpenSetupWizard } from './setupWizardState.ts';
 import { ScenePresetPicker } from './ScenePresetPicker.tsx';
 import { SidecarConfigSection } from './SidecarConfigSection.tsx';
 import { ApiAdvancedSection } from './ApiAdvancedSection.tsx';
@@ -57,7 +58,10 @@ const API_PRESETS: Array<{ label: string; protocol: LlmProtocol; baseUrl: string
   { label: 'Gemini 原生', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
 ];
 
-export const ApiPanel: React.FC<{ autoProbe?: boolean }> = ({ autoProbe = false }) => {
+export const ApiPanel: React.FC<{ autoProbe?: boolean; autoWizard?: boolean }> = ({
+  autoProbe = false,
+  autoWizard = false,
+}) => {
   const {
     apiConfig,
     balance: storedBalance,
@@ -87,8 +91,9 @@ export const ApiPanel: React.FC<{ autoProbe?: boolean }> = ({ autoProbe = false 
   } | null>(null);
   const [checking, setChecking] = useState(false);
   const [showRaw, setShowRaw] = useState(false);
+  // 从教程 / 横幅直达「接口连接」时首帧即展开向导，避免懒加载面板挂载后二次重排导致锚点滚动偏移
   const [wizardOpen, setWizardOpen] = useState(
-    () => !apiConfig.apiKey.trim() && !isLocalBaseUrl(apiConfig.baseUrl)
+    () => autoWizard || shouldAutoOpenSetupWizard(apiConfig)
   );
 
   // 模型列表与状态提示按接口地址归属：切换配置档后旧接口的列表不会串到新接口

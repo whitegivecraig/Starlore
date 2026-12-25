@@ -3,32 +3,22 @@
  *
  * - 首次启动（localStorage 没有 done 标记）自动弹出一次；
  * - 跳过或走完都算「已看过」，不会反复打扰；
- * - 「设置 → 关于」里的「重看新手教程」按钮通过自定义事件重新打开。
+ * - 「设置 → 同步与关于」里的「重看新手教程」按钮通过自定义事件重新打开。
  *
  * 与 appUpdater 等其它模块一致：Web Storage 不可用时安全降级，不抛错。
  */
+
+import { readUiPref, writeUiPref } from './uiPrefs.ts';
 
 export const ONBOARDING_STORAGE_KEY = 'starlore-onboarding-v1';
 export const ONBOARDING_REPLAY_EVENT = 'starlore:replay-onboarding';
 
 export function hasSeenOnboarding(): boolean {
-  try {
-    return typeof localStorage === 'undefined'
-      ? false
-      : localStorage.getItem(ONBOARDING_STORAGE_KEY) === 'done';
-  } catch {
-    return false;
-  }
+  return readUiPref(ONBOARDING_STORAGE_KEY) === 'done';
 }
 
 export function markOnboardingSeen(): void {
-  try {
-    if (typeof localStorage !== 'undefined') {
-      localStorage.setItem(ONBOARDING_STORAGE_KEY, 'done');
-    }
-  } catch {
-    /* ignore */
-  }
+  writeUiPref(ONBOARDING_STORAGE_KEY, 'done');
 }
 
 /**

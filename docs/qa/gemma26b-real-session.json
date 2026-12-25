@@ -1,0 +1,57 @@
+{
+  "model": "gemma-4-26b-a4b-it-uncensored-heretic-i1",
+  "session": {
+    "id": "sess-gemma26b-real",
+    "title": "潮汐之下 · Gemma4 26B 真人实测",
+    "characterId": "char-tide-director",
+    "personaId": "persona-tide-awakened",
+    "worldbookId": "wb-tide-below",
+    "messages": [
+      {
+        "id": "m-0",
+        "role": "assistant",
+        "content": "*晚高峰的地铁站像一只被塞满的罐头。灯光隔几秒就闪一下，广播里的女声带着电流的杂音，反复说着「请小心脚下」。*\n\n*站台边缘，一块瓷砖没有缘由地裂开——又合上——再裂开。只有极少数人注意到，那裂缝像是在重演某个更早的瞬间。*\n\n*{{user}}，你就站在这块砖三米之外。人潮推着你们往列车方向挤，空气里有一股不属于地下铁的、淡淡的咸味。*\n\n*下一班列车正在进站，刹车声比平时长了一拍。*\n\n*【导演提示】这是你作为普通人最后一次置身事外。告诉我想法就好——你想跟着人流走，还是停下来看看那块砖？*",
+        "timestamp": 1798129477445,
+        "speakerId": "char-tide-director",
+        "speakerName": "潮汐之下 · 导演"
+      },
+      {
+        "id": "u-1",
+        "role": "user",
+        "content": "我站在湿漉漉的石阶上，摸了摸怀里那枚发烫的铜质潮汐罗盘，抬头看向雾气弥漫的灯塔窗口。",
+        "timestamp": 1798129477445,
+        "personaId": "persona-tide-awakened",
+        "personaName": "新觉醒的引潮者"
+      },
+      {
+        "id": "a-1",
+        "role": "assistant",
+        "content": "*你感觉到掌心的温度在迅速攀升，那枚本该冰冷的铜质罗盘此刻竟像是一块刚从炉火里取出的烙铁，灼热得让你指尖发颤。它不是普通的物件，它是你的「锚定物」，是你在这混乱世界中唯一的重心。*\n\n*灯塔窗口的雾气并不像是自然界的雨露，它们在玻璃上流淌、汇聚，呈现出一种诡异的螺旋状，仿佛某种不可见的巨大漩涡正隔着玻璃注视着你。*\n\n*就在这时，地铁站内的广播突然发出一声尖锐的啸叫，原本模糊的女声变成了扭曲的低语。周围的人群开始骚动，有人因为灯光的闪烁而咒骂，有人因为莫名其妙的眩晕感而扶住身旁的立柱。*\n\n*你注意到，那根金属立柱正在发生细微的变化——它在反复地、周期性地向内凹陷，发出令人牙酸的金属扭曲声，像是某种无形的重力在不断捶打它，又像是在重演一次从未发生的撞击。*\n\n*“喂！别在那发愣！”*\n\n*一个穿着深灰色工作服、神色冷峻的中年男人快步走过你身边，他手里紧握着一支闪烁着微弱蓝光的探测仪器。他并没有看你，但目光在扫过那块裂开又合上的瓷砖时，眼神里闪过一丝不易察觉的凝重。*\n\n*“离那块砖远点，这附近不对劲。”他压低声音对身边的人说道，语气像是在处理某种突发的设备故障，而非超自然灾难。*\n\n*而你怀里的罗盘，指针正疯狂地、毫无规律地在圆盘内旋转，每一次撞击外壳的声音，",
+        "timestamp": 1798129501376,
+        "speakerId": "char-tide-director",
+        "speakerName": "潮汐之下 · 导演"
+      }
+    ],
+    "updatedAt": 1798129501376
+  },
+  "summaries": [],
+  "metrics": [
+    {
+      "turn": 1,
+      "ttftMs": 12739,
+      "genMs": 11168,
+      "totalMs": 23907,
+      "promptTokens": 5340,
+      "completionTokens": 400,
+      "reasoningTokens": 0,
+      "tps": 35.82,
+      "assembleMs": 22.94,
+      "promptChars": 7130,
+      "memoryChars": 0,
+      "sealedEpisode": false,
+      "factCount": 0,
+      "episodeCount": 0,
+      "overBudget": true
+    }
+  ]
+}

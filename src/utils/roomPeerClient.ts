@@ -30,6 +30,7 @@ import {
 } from './roomProtocol.ts';
 import { rollDiceExpression } from './trpgEngine.ts';
 import type { RoomTransport } from './roomTransport.ts';
+import { OutboundCommandQueue, nextReconnectDelayMs } from './roomReconnect.ts';
 import { uid } from './id.ts';
 
 export interface RoomPeerOptions {
@@ -78,10 +79,12 @@ export class RoomPeerClient {
   private readonly peerId: string;
   private snapshot: RoomSnapshot | null = null;
   private pendingDirective: RoomDirectiveEvent | null = null;
+  /** 离线/连续发送指令时的幂等排队缓冲（重连或前一条回执后按序补发） */
+  private readonly directiveQueue = new OutboundCommandQueue<RoomDirectiveEvent>();
   /** 待处理的掷骰事件：单槽位，host 回执进快照后清空 */
   private pendingRoll: RoomRollEvent | null = null;
   private failures = 0;
-  private timer: ReturnType<typeof setInterval> | null = null;
+  private timer: ReturnType<typeof setTimeout> | null = null;
   private running = false;
   private stopped = false;
   /** 曾出现在成员表：用于识别「被房主移出」而不再名单里的情况 */
@@ -128,18 +131,36 @@ export class RoomPeerClient {
       this.running = false;
       throw e;
     }
-    const interval = this.opts.pollIntervalMs ?? 2000;
-    this.timer = setInterval(() => {
-      void this.tick();
-    }, interval);
+    this.scheduleNextTick();
   }
 
   stop(): void {
     this.running = false;
     if (this.timer) {
-      clearInterval(this.timer);
+      clearTimeout(this.timer);
       this.timer = null;
     }
+  }
+
+  /** 根据连续失败次数计算退避间隔（正常时使用 pollIntervalMs，故障时指数退避封顶） */
+  private scheduleNextTick(): void {
+    if (!this.running) return;
+    if (this.timer) {
+      clearTimeout(this.timer);
+      this.timer = null;
+    }
+    const baseInterval = this.opts.pollIntervalMs ?? 2000;
+    const delay =
+      this.failures > 0
+        ? Math.max(
+            baseInterval,
+            nextReconnectDelayMs(this.failures - 1, { maxAttempts: 0 }) ?? baseInterval
+          )
+        : baseInterval;
+    this.timer = setTimeout(() => {
+      this.timer = null;
+      void this.tick().finally(() => this.scheduleNextTick());
+    }, delay);
   }
 
   /**
@@ -153,7 +174,7 @@ export class RoomPeerClient {
     const trimmed = text.trim();
     if (!trimmed) return null;
     const directiveId = uid('dir');
-    this.pendingDirective = {
+    const directive: RoomDirectiveEvent = {
       kind: 'directive',
       directiveId,
       authorPeerId: this.peerId,
@@ -164,6 +185,11 @@ export class RoomPeerClient {
       characterName: options?.characterName,
       at: this.now(),
     };
+    if (this.pendingDirective) {
+      this.directiveQueue.enqueue(directiveId, directive, directive.at);
+    } else {
+      this.pendingDirective = directive;
+    }
     await this.putUplink(this.snapshot?.seq ?? 0);
     return directiveId;
   }
@@ -260,6 +286,11 @@ export class RoomPeerClient {
       // 房主移交控制帧：指向自己时触发一次接管回调
       await this.fetchControl();
     } catch (e) {
+      this.failures += 1;
+      const limit = this.opts.hostAwayAfterFailures ?? 5;
+      if (this.failures >= limit) {
+        this.opts.onHostAway?.();
+      }
       this.opts.onError?.(e instanceof Error ? e : new Error(String(e)));
     }
   }
@@ -332,7 +363,13 @@ export class RoomPeerClient {
       (event) => event.kind === 'directive' && event.directiveId === pending.directiveId
     );
     if (echoed) {
-      this.pendingDirective = null;
+      this.directiveQueue.ack(pending.directiveId);
+      const drained = this.directiveQueue.drain();
+      this.pendingDirective = drained[0]?.payload ?? null;
+      for (let i = 1; i < drained.length; i += 1) {
+        this.directiveQueue.ack(drained[i].id);
+        this.directiveQueue.enqueue(drained[i].id, drained[i].payload, drained[i].queuedAt);
+      }
     }
   }
 

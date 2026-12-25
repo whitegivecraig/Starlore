@@ -5,7 +5,7 @@ import { READING_FONT_SIZES } from '../../utils/readingPrefs.ts';
 
 /**
  * 顶栏「更多玩法 / 更多操作」菜单里的阅读字号快捷行。
- * 只做 A− / A+ 两键微调，完整设置仍走 设置 → 界面与正文 → 正文阅读。
+ * 只做 A− / A+ 两键微调，完整设置仍走 设置 → 模型与引擎 → 界面与正文 → 正文阅读。
  */
 export const ReadingQuickItem: React.FC = () => {
   const { prefs, stepFontSize } = useReadingPrefs();

@@ -23,6 +23,7 @@ import {
   type RefObject,
   type SetStateAction,
 } from 'react';
+import { readUiPrefBool, writeUiPref } from '../../utils/uiPrefs.ts';
 import {
   CHAT_FIND_REQUEST_EVENT,
   ROOM_DIRECTIVE_EVENT,
@@ -177,20 +178,12 @@ export function useChatOverlayRuntime({
   const { mediaConfig } = useAppConfig();
 
   const [diceTrayOpen, setDiceTrayOpen] = useState(false);
-  const [sidecarHintDismissed, setSidecarHintDismissed] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('starlore-sidecar-hint-dismissed') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [sidecarHintDismissed, setSidecarHintDismissed] = useState<boolean>(() =>
+    readUiPrefBool('starlore-sidecar-hint-dismissed', false)
+  );
   const dismissSidecarHint = useCallback(() => {
     setSidecarHintDismissed(true);
-    try {
-      window.localStorage.setItem('starlore-sidecar-hint-dismissed', 'true');
-    } catch {
-      /* ignore */
-    }
+    writeUiPref('starlore-sidecar-hint-dismissed', 'true');
   }, []);
 
   // 语音识别结果回填：要拿到「此刻」的草稿，不能用闭包里的旧值

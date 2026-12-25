@@ -1828,6 +1828,32 @@ try {
   await sleep(200);
   console.log('[e2e] 17 设置搜索定位锚点并高亮通过');
 
+  // 18. 教程「去配置模型」直达接口连接锚点并自动展开快速接入向导
+  await cdp.eval(`localStorage.removeItem('starlore-onboarding-v1')`);
+  await cdp.call('Page.reload');
+  await waitForExpr(
+    cdp,
+    `return !!document.querySelector('button[aria-label="跳过教程"]') && [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === '下一步');`,
+    'onboarding tour reopened'
+  );
+  await cdp.eval(`[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '下一步')?.click()`);
+  await waitForExpr(
+    cdp,
+    `return [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === '去配置模型');`,
+    'onboarding model step'
+  );
+  await cdp.eval(`[...document.querySelectorAll('button')].find(b => b.textContent?.trim() === '去配置模型')?.click()`);
+  await waitForExpr(
+    cdp,
+    `const anchor = document.querySelector('[data-setting-anchor="api-connection"]');
+     const wizard = [...document.querySelectorAll('div')].some(d => (d.textContent || '').includes('快速接入向导（纯本地 / 自带 Key）'));
+     return !!anchor && wizard && anchor.classList.contains('ring-accent');`,
+    'onboarding opens api-connection with setup wizard expanded'
+  );
+  await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
+  await sleep(200);
+  console.log('[e2e] 18 教程直达接口连接并自动展开快速接入向导通过');
+
   assert(
     cdp.pageErrors.length === 0,
     `Uncaught page errors detected:\n${cdp.pageErrors.join('\n')}`

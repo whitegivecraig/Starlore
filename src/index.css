@@ -485,8 +485,25 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
   .animate-msg-in {
     animation: none;
+  }
+}
+
+/* 粗指针设备（手机 / 平板）放大紧凑图标按钮的最小可点区域，桌面尺寸不变 */
+@media (pointer: coarse) {
+  .starlore-touch-target {
+    min-width: 36px;
+    min-height: 36px;
   }
 }
 

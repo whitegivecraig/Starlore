@@ -1,3 +1,5 @@
+import { readUiPrefJson, writeUiPref } from './uiPrefs.ts';
+
 export interface BackdropConfig {
   /** PC / 4:3 横屏专用背景素材（data URL 或图片 URL） */
   landscapeUrl?: string;
@@ -57,13 +59,8 @@ export function resolveBackdropUrl(
 
 export function readBackdropConfig(): BackdropConfig {
   if (typeof window === 'undefined') return DEFAULT_BACKDROP_CONFIG;
-  try {
-    const raw = window.localStorage.getItem(BACKDROP_STORAGE_KEY);
-    if (!raw) return DEFAULT_BACKDROP_CONFIG;
-    return clampBackdropConfig(JSON.parse(raw) as Partial<BackdropConfig>);
-  } catch {
-    return DEFAULT_BACKDROP_CONFIG;
-  }
+  const raw = readUiPrefJson<Partial<BackdropConfig> | null>(BACKDROP_STORAGE_KEY, null);
+  return raw ? clampBackdropConfig(raw) : DEFAULT_BACKDROP_CONFIG;
 }
 
 export function trySaveBackdropConfig(next: BackdropConfig): {
@@ -73,11 +70,7 @@ export function trySaveBackdropConfig(next: BackdropConfig): {
   const normalized = clampBackdropConfig(next);
   let persisted = true;
   if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(BACKDROP_STORAGE_KEY, JSON.stringify(normalized));
-    } catch {
-      persisted = false;
-    }
+    persisted = writeUiPref(BACKDROP_STORAGE_KEY, JSON.stringify(normalized));
     window.dispatchEvent(new CustomEvent(BACKDROP_CHANGE_EVENT, { detail: normalized }));
   }
   return { config: normalized, persisted };

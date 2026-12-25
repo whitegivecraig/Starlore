@@ -8,6 +8,7 @@ import { resolveEmotionAvatar } from '../utils/emotionSprite.ts';
 import { resolveCurrentLocationStatus } from '../utils/locationCard.ts';
 import { currencySymbol, formatBalanceTime } from '../utils/balanceFormat.ts';
 import { copyText } from '../utils/clipboard.ts';
+import { readUiPrefBool, writeUiPref } from '../utils/uiPrefs.ts';
 import { useSpeech } from '../hooks/useSpeech.ts';
 import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
 import { useTheme } from '../hooks/useTheme.ts';
@@ -43,7 +44,7 @@ import { ChatOverlays, ChatStageLayer } from './chat/ChatOverlays.tsx';
 
 interface ChatViewProps {
   onOpenSessions: () => void;
-  onOpenSettings: (tab?: SettingsTab, anchor?: string, opts?: { autoProbe?: boolean }) => void;
+  onOpenSettings: (tab?: SettingsTab, anchor?: string, opts?: { autoProbe?: boolean; openWizard?: boolean }) => void;
   /** 打开 AI 管家 / 内置手册工作台 */
   onOpenWorkbench?: () => void;
   /** 打开联机同房跑团面板 */
@@ -116,21 +117,13 @@ export const ChatView: React.FC<ChatViewProps> = ({
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
-  const [locationCardOpen, setLocationCardOpen] = useState<boolean>(() => {
-    try {
-      return window.localStorage.getItem('starlore-location-card-open') === 'true';
-    } catch {
-      return false;
-    }
-  });
+  const [locationCardOpen, setLocationCardOpen] = useState<boolean>(() =>
+    readUiPrefBool('starlore-location-card-open', false)
+  );
   const toggleLocationCard = useCallback((next?: boolean) => {
     setLocationCardOpen((prev) => {
       const target = typeof next === 'boolean' ? next : !prev;
-      try {
-        window.localStorage.setItem('starlore-location-card-open', target ? 'true' : 'false');
-      } catch {
-        /* ignore */
-      }
+      writeUiPref('starlore-location-card-open', target ? 'true' : 'false');
       return target;
     });
   }, []);
@@ -703,7 +696,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
       />
 
       {gen.demoMode && (
-        <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={(tab) => onOpenSettings(tab)} />
+        <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={onOpenSettings} />
       )}
 
       {/* 消息区容器：相对定位，使「回到底部」、地点浮卡与提示紧贴区域内而不被长输入框遮挡 */}

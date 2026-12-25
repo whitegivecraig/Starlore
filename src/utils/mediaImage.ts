@@ -50,7 +50,7 @@ export async function generateImage(opts: {
 
   const model = image.model.trim();
   if (!model) {
-    throw new Error('还没选生图模型：到「设置 → 生图与语音」先选供应商，再从下拉里挑一个模型');
+    throw new Error('还没选生图模型：到「设置 → 模型与引擎 → 生图与语音」先选供应商，再从下拉里挑一个模型');
   }
 
   const { baseUrl: rawBaseUrl, apiKey } = resolveEndpoint(image, apiConfig);

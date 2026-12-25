@@ -1,10 +1,9 @@
 import {
   DEFAULT_API_CONFIG,
   DEFAULT_MEDIA_CONFIG,
-  PRESET_CHARACTERS,
-  PRESET_PERSONAS,
-  PRESET_WORLDBOOKS,
-} from '../data/presets.ts';
+  FALLBACK_CHARACTER,
+  FALLBACK_PERSONA,
+} from '../data/defaults.ts';
 import type {
   ApiConfig,
   Character,
@@ -184,9 +183,9 @@ function normalizeSessionRecord(session: ChatSession, maxSummaryTo = 0): ChatSes
 
 export function normalizePersistedState(parsed: Partial<PersistedState>): PersistedState {
   const seeded = new Set(Array.isArray(parsed.seededPresetIds) ? parsed.seededPresetIds : []);
-  const characters = mergeNewPresets(parsed.characters, PRESET_CHARACTERS, seeded);
-  const worldbooks = mergeNewPresets(parsed.worldbooks, PRESET_WORLDBOOKS, seeded);
-  const personas = mergeNewPresets(parsed.personas, PRESET_PERSONAS, seeded);
+  const characters = mergeNewPresets(parsed.characters, [FALLBACK_CHARACTER], seeded);
+  const worldbooks = mergeNewPresets(parsed.worldbooks, [], seeded);
+  const personas = mergeNewPresets(parsed.personas, [FALLBACK_PERSONA], seeded);
   const summaries = Array.isArray(parsed.summaries)
     ? parsed.summaries
         .map((s) => normalizeSummary(s))

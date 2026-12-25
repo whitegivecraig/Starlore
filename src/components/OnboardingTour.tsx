@@ -29,8 +29,8 @@ const STEP_ICONS: Record<OnboardingIcon, React.ReactNode> = {
 interface OnboardingTourProps {
   open: boolean;
   onClose: () => void;
-  /** 步骤内「去配置模型」等跳转：由 App 关掉教程并打开设置页对应标签 */
-  onOpenSettings: (tab: string) => void;
+  /** 步骤内「去配置模型」等跳转：由 App 关掉教程并打开设置页对应标签 / 锚点 */
+  onOpenSettings: (tab: string, anchor?: string, opts?: { openWizard?: boolean }) => void;
   onOpenButler: () => void;
 }
 
@@ -142,7 +142,13 @@ export const OnboardingTour: React.FC<OnboardingTourProps> = ({
                   )
                 }
                 onClick={() =>
-                  a.kind === 'butler' ? onOpenButler() : onOpenSettings(a.tab ?? 'api')
+                  a.kind === 'butler'
+                    ? onOpenButler()
+                    : onOpenSettings(
+                        a.tab ?? 'api',
+                        a.anchor,
+                        a.openWizard ? { openWizard: true } : undefined
+                      )
                 }
               >
                 {a.label}

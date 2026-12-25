@@ -1,18 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
+import { readUiPref, writeUiPref } from '../utils/uiPrefs.ts';
 
 export type EnterKeyMode = 'send' | 'newline';
 
 const STORAGE_KEY = 'starlore.enterKeyMode';
 const SYNC_EVENT = 'starlore:enter-key-mode';
 
-const readEnterKeyMode = (): EnterKeyMode => {
-  if (typeof window === 'undefined') return 'send';
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) === 'newline' ? 'newline' : 'send';
-  } catch {
-    return 'send';
-  }
-};
+const readEnterKeyMode = (): EnterKeyMode =>
+  readUiPref(STORAGE_KEY) === 'newline' ? 'newline' : 'send';
 
 /**
  * 回车键行为偏好（设备本地存储）：
@@ -44,11 +39,7 @@ export const useEnterBehavior = () => {
 
   const setEnterKeyMode = useCallback((next: EnterKeyMode) => {
     setEnterKeyModeState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // 隐私模式下忽略写入失败，当前会话仍生效
-    }
+    writeUiPref(STORAGE_KEY, next);
     window.dispatchEvent(new CustomEvent<EnterKeyMode>(SYNC_EVENT, { detail: next }));
   }, []);
 

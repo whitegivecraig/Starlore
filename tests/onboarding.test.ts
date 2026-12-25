@@ -44,6 +44,14 @@ test('onboarding: 教程以「打开 AI 管家」收尾，并把模型步骤指�
   assert.ok(modelStep?.actions?.some((a) => a.kind === 'settings' && a.tab === 'api'));
 });
 
+test('onboarding: 「去配置模型」直达接口连接锚点并展开快速接入向导', () => {
+  const modelStep = ONBOARDING_STEPS.find((s) => s.id === 'model');
+  const action = modelStep?.actions?.find((a) => a.kind === 'settings');
+  assert.equal(action?.tab, 'api');
+  assert.equal(action?.anchor, 'api-connection');
+  assert.equal(action?.openWizard, true);
+});
+
 test('onboarding: 导入步骤说明支持其它平台适配包', () => {
   const importStep = ONBOARDING_STEPS.find((s) => s.id === 'import');
   assert.ok(importStep, '应有 import 步骤');

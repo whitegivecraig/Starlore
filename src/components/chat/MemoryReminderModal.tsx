@@ -10,6 +10,7 @@ import React from 'react';
 import { Brain, ShieldCheck } from 'lucide-react';
 import { useAppActions } from '../../store/useAppStore.ts';
 import { MEMORY_REMINDER_STORAGE_KEY } from '../../utils/memory/reminderPolicy.ts';
+import { writeUiPref } from '../../utils/uiPrefs.ts';
 import { Button, Modal } from '../ui/index.ts';
 
 interface MemoryReminderModalProps {
@@ -23,20 +24,12 @@ export const MemoryReminderModal: React.FC<MemoryReminderModalProps> = ({ open, 
   /** 开开关的出口顺手把忽略标记写上：用户已做选择，不必下次再问 */
   const choose = (patch: { autoSummary?: boolean; autoFactGuard?: boolean }) => {
     updateApiConfig(patch);
-    try {
-      localStorage.setItem(MEMORY_REMINDER_STORAGE_KEY, '1');
-    } catch {
-      /* 隐私模式等场景写不进本地存储，不影响本次选择 */
-    }
+    writeUiPref(MEMORY_REMINDER_STORAGE_KEY, '1');
     onClose();
   };
 
   const dismiss = () => {
-    try {
-      localStorage.setItem(MEMORY_REMINDER_STORAGE_KEY, '1');
-    } catch {
-      /* 同上：写不进也只影响本机会不会再弹 */
-    }
+    writeUiPref(MEMORY_REMINDER_STORAGE_KEY, '1');
     onClose();
   };
 
@@ -70,7 +63,7 @@ export const MemoryReminderModal: React.FC<MemoryReminderModalProps> = ({ open, 
       <ul className="list-disc space-y-1 pl-4 text-[11px] leading-relaxed text-fg-muted">
         <li>完整引擎：攒够阈值自动封存「不可变幕志」，并抽取常驻事实索引（会调用模型）。</li>
         <li>零费事实捕捉：只用确定性规则扫描新消息里的锚点词，不花任何 Token。</li>
-        <li>随时可以在「设置 → 剧情记忆」里改主意，或继续用手动总结。</li>
+        <li>随时可以在「设置 → 剧本与世界 → 剧情记忆」里改主意，或继续用手动总结。</li>
       </ul>
     </Modal>
   );

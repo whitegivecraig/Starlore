@@ -12,7 +12,7 @@
 
 import React, { Suspense, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ScrollText, X } from 'lucide-react';
+import { Loader2, ScrollText, X } from 'lucide-react';
 import {
   useAppActions,
   useAppConfig,
@@ -25,6 +25,7 @@ import {
   MEMORY_REMINDER_STORAGE_KEY,
   shouldShowMemoryReminder,
 } from '../../utils/memory/reminderPolicy.ts';
+import { readUiPref } from '../../utils/uiPrefs.ts';
 import { PanelErrorBoundary } from '../ErrorBoundary.tsx';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { ImageLightbox } from '../MessageImage.tsx';
@@ -57,11 +58,27 @@ const SceneStatusDrawer = lazyWithRetry(() => import('../SceneStatusDrawer.tsx')
 // PC 右侧停靠栏复用同一份内容，只是外壳从抽屉换成常驻列
 const SceneStatusBody = lazyWithRetry(() => import('../SceneStatusDrawer.tsx').then((m) => ({ default: m.SceneStatusBody })));
 
+/** 懒加载浮层占位骨架，避免首次打开时界面无反馈 */
+const OverlayLoading: React.FC<{ compact?: boolean }> = ({ compact = false }) => (
+  <div
+    role="status"
+    aria-live="polite"
+    className={
+      compact
+        ? 'flex h-10 items-center justify-center rounded-xl border border-line bg-surface/90 px-3 text-xs text-fg-muted'
+        : 'flex h-32 items-center justify-center rounded-2xl border border-line bg-surface/90 px-4 text-xs text-fg-muted'
+    }
+  >
+    <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin text-accent" />
+    正在打开…
+  </div>
+);
+
 /** 底部条带浮层外壳：层级 + 错误边界 + 懒加载占位 */
 const OverlayPanel: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <div className="relative z-10 shrink-0">
     <PanelErrorBoundary>
-      <Suspense fallback={null}>{children}</Suspense>
+      <Suspense fallback={<OverlayLoading compact />}>{children}</Suspense>
     </PanelErrorBoundary>
   </div>
 );
@@ -69,7 +86,7 @@ const OverlayPanel: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 /** 居中模态 / 抽屉外壳：错误边界 + 懒加载占位 */
 const OverlayModal: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   <PanelErrorBoundary>
-    <Suspense fallback={null}>{children}</Suspense>
+    <Suspense fallback={<OverlayLoading />}>{children}</Suspense>
   </PanelErrorBoundary>
 );
 
@@ -208,13 +225,9 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
   const { apiConfig, mediaConfig, storageError } = useAppConfig();
   const { updateSessionMeta, setMessageImage } = useAppActions();
   // 记忆引擎提醒：忽略标记持久化在 localStorage，跨会话生效
-  const [memoryReminderDismissed, setMemoryReminderDismissed] = useState(() => {
-    try {
-      return localStorage.getItem(MEMORY_REMINDER_STORAGE_KEY) === '1';
-    } catch {
-      return false;
-    }
-  });
+  const [memoryReminderDismissed, setMemoryReminderDismissed] = useState(
+    () => readUiPref(MEMORY_REMINDER_STORAGE_KEY) === '1'
+  );
   const showMemoryReminder = shouldShowMemoryReminder({
     demoMode: gen.demoMode,
     autoSummary: apiConfig.autoSummary,

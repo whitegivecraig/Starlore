@@ -10,6 +10,7 @@
 
 import type { Character, Worldbook, WorldLedger } from '../types/index.ts';
 import { detectEmotion } from './emotionSprite.ts';
+import { readUiPrefJson, writeUiPref } from './uiPrefs.ts';
 
 /** 世界状态 flags 里可写的场景曲字段（按优先级从高到低） */
 const SCENE_BGM_FLAG_KEYS = ['sceneBgmUrl', 'sceneBgm', 'bgmUrl', 'bgm'] as const;
@@ -117,24 +118,15 @@ export function resolveAmbientGain(kindVolume: unknown, masterVolume: unknown): 
 /** 读取本地保存的声景偏好（Node / SSR 下返回默认值） */
 export function readAmbientPrefs(): AmbientPrefs {
   if (typeof window === 'undefined') return DEFAULT_AMBIENT_PREFS;
-  try {
-    const raw = window.localStorage.getItem(AMBIENT_STORAGE_KEY);
-    if (!raw) return DEFAULT_AMBIENT_PREFS;
-    return clampAmbientPrefs(JSON.parse(raw));
-  } catch {
-    return DEFAULT_AMBIENT_PREFS;
-  }
+  const raw = readUiPrefJson<unknown>(AMBIENT_STORAGE_KEY, null);
+  return raw ? clampAmbientPrefs(raw) : DEFAULT_AMBIENT_PREFS;
 }
 
 /** 保存声景偏好并广播变更事件，供聊天视图实时跟随 */
 export function saveAmbientPrefs(patch: Partial<AmbientPrefs>): AmbientPrefs {
   const next = clampAmbientPrefs({ ...readAmbientPrefs(), ...patch });
   if (typeof window !== 'undefined') {
-    try {
-      window.localStorage.setItem(AMBIENT_STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // 隐私模式写不进去：本次会话仍然生效
-    }
+    writeUiPref(AMBIENT_STORAGE_KEY, JSON.stringify(next));
     window.dispatchEvent(new CustomEvent(AMBIENT_CHANGE_EVENT, { detail: next }));
   }
   return next;

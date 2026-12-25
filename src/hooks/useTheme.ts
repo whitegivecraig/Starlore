@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { writeUiPref } from '../utils/uiPrefs.ts';
 
 export type Theme = 'dark' | 'light';
 
@@ -29,11 +30,7 @@ export const useTheme = () => {
 
   const setTheme = useCallback((next: Theme) => {
     setThemeState(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, next);
-    } catch {
-      // 隐私模式下写不进去就算了，本次会话内仍然生效
-    }
+    writeUiPref(STORAGE_KEY, next);
   }, []);
 
   const toggleTheme = useCallback(() => {

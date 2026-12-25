@@ -115,3 +115,72 @@ export function fitSummarySections(parts: string[], charLimit = SUMMARY_CHAR_LIM
     .map((p, i) => `【${partTitle(p)}】\n${clipSentence(bodies[i], caps[i])}`)
     .join('\n\n');
 }
+
+export interface FourSegmentBudgetInput {
+  /** 总字符预算上限 */
+  totalCharsBudget: number;
+  /** 静态底座实际字符数（系统指令 + 角色卡 + 面具） */
+  staticChars: number;
+  /** 永恒记忆实际字符数 */
+  memoryChars: number;
+  /** 世界书与深层召回实际字符数 */
+  worldbookAndRagChars: number;
+  /** 原文窗口实际字符数 */
+  windowChars: number;
+}
+
+export interface FourSegmentBudgetSegment {
+  key: 'static' | 'memory' | 'worldbookAndRag' | 'window';
+  label: string;
+  usedChars: number;
+  capChars: number;
+  overBudget: boolean;
+}
+
+export interface FourSegmentBudgetReport {
+  totalCharsBudget: number;
+  totalUsedChars: number;
+  estimatedTokens: number;
+  overBudget: boolean;
+  segments: FourSegmentBudgetSegment[];
+}
+
+/**
+ * 四段分项硬预算报告（v0.7.0 M1）：
+ * 把提示词预算拆为 静态底座 / 永恒记忆 / 世界书与召回 / 原文窗 四段，
+ * 避免模型输出长度变化掩盖真正的记忆泄漏。
+ */
+export function computeFourSegmentBudget(input: FourSegmentBudgetInput): FourSegmentBudgetReport {
+  const totalBudget = Math.max(1000, Math.round(input.totalCharsBudget || 0));
+  const staticCap = Math.min(Math.max(0, Math.round(input.staticChars)), Math.round(totalBudget * 0.45));
+  const memoryCap = Math.round(totalBudget * 0.2);
+  const worldCap = Math.round(totalBudget * 0.2);
+  const windowCap = Math.max(400, totalBudget - staticCap - memoryCap - worldCap);
+
+  const mk = (
+    key: FourSegmentBudgetSegment['key'],
+    label: string,
+    usedRaw: number,
+    capChars: number
+  ): FourSegmentBudgetSegment => {
+    const usedChars = Math.max(0, Math.round(usedRaw || 0));
+    return { key, label, usedChars, capChars, overBudget: usedChars > capChars };
+  };
+
+  const segments: FourSegmentBudgetSegment[] = [
+    mk('static', '静态底座', input.staticChars, staticCap),
+    mk('memory', '永恒记忆', input.memoryChars, memoryCap),
+    mk('worldbookAndRag', '世界书与召回', input.worldbookAndRagChars, worldCap),
+    mk('window', '原文窗口', input.windowChars, windowCap),
+  ];
+  const totalUsedChars = segments.reduce((sum, s) => sum + s.usedChars, 0);
+  // 粗略估算 Token（中文偏 1 字 ≈ 0.85~1 token，按保守 0.9 估算用于预算展示）
+  const estimatedTokens = Math.ceil(totalUsedChars * 0.9);
+  return {
+    totalCharsBudget: totalBudget,
+    totalUsedChars,
+    estimatedTokens,
+    overBudget: totalUsedChars > totalBudget || segments.some((s) => s.overBudget),
+    segments,
+  };
+}

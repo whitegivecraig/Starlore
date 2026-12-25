@@ -10,6 +10,19 @@
 import type { SessionFact, SessionSummary } from '../../types/index.ts';
 import { clipSentence } from '../sessionMemory/shared.ts';
 import { localMemoryText } from '../sessionMemory/summarize.ts';
+import { buildStoryArcs, formatStoryArcSection } from './storyArc.ts';
+import { buildFactRecallIndex, matchFactsWithIndex, type RecallIndex } from './recallIndex.ts';
+
+const factIndexCache = new WeakMap<readonly SessionFact[], RecallIndex>();
+
+function getFactRecallIndex(facts: readonly SessionFact[]): RecallIndex {
+  let idx = factIndexCache.get(facts);
+  if (!idx) {
+    idx = buildFactRecallIndex(facts);
+    factIndexCache.set(facts, idx);
+  }
+  return idx;
+}
 
 export const RECENT_EPISODES_KEEP = 2;
 export const EPISODES_BUDGET_CHARS = 900;
@@ -130,9 +143,15 @@ export function buildEverMemorySection(params: BuildEverMemorySectionParams): { 
   const indexFit = fitLines(sorted.map((f) => `· ${f.subject}（${KIND_LABEL[f.kind]}）：${clipCodePoints(f.statement, 28)}`), FACT_INDEX_BUDGET_CHARS);
   if (indexFit.text) sections.push(`【常驻事实索引】\n${indexFit.text}`);
 
-  // 4) 按需触发事实详情段：扫描最近 4 条消息（小写），命中 subject / aliases 即展开完整陈述
+  // 4) 按需触发事实详情段：扫描最近 4 条消息（小写），大账本走倒排索引预筛，再精确校验 subject / aliases
   const recentText = recentMessages.slice(-4).map((m) => String(m?.content ?? '').toLowerCase()).join('\n');
-  const triggered = facts
+  let candidateFacts: readonly SessionFact[] = facts;
+  if (facts.length > 24 && params.facts) {
+    const hits = matchFactsWithIndex(getFactRecallIndex(params.facts), recentText, 32);
+    const hitIds = new Set(hits.map((h) => h.id));
+    candidateFacts = facts.filter((f) => hitIds.has(f.id));
+  }
+  const triggered = candidateFacts
     .filter((f) => (f.status === 'active' || f.status === 'resolved') && isVisibleTo(f.visibleToCharacterIds, target))
     .filter((f) => isTriggered(f, recentText))
     .filter((f, i, arr) => arr.findIndex((g) => g.id === f.id) === i);
@@ -149,6 +168,17 @@ export function buildEverMemorySection(params: BuildEverMemorySectionParams): { 
     const rosterFacts = facts.filter((f) => (f.status === 'active' || f.status === 'resolved') && isVisibleTo(f.visibleToCharacterIds, target));
     const rosterBody = clipCodePoints([...new Set(rosterFacts.map((f) => f.subject))].join('、'), rosterAllow);
     if (rosterBody) sections.push(`${rosterHeader}${rosterBody}`);
+  }
+
+  // 6) 往期剧情弧速览：仅在锚点速览之后的剩余预算内附紧凑剧情弧（不挤占锚点）
+  const archivedEpisodes = episodes.slice(0, Math.max(0, episodes.length - RECENT_EPISODES_KEEP));
+  if (archivedEpisodes.length >= 8) {
+    const usedAfterRoster = sections.join('\n\n').length;
+    const arcAllow = Math.min(360, EVER_MEMORY_HARD_CAP - usedAfterRoster - 2);
+    if (arcAllow >= 80) {
+      const arcText = formatStoryArcSection(buildStoryArcs(archivedEpisodes, sessionId, facts), arcAllow);
+      if (arcText) sections.push(arcText);
+    }
   }
 
   // 6) 总长严格封顶：各段预算合计 2,200，加上段头间隔与速览仍 ≤ 2,300

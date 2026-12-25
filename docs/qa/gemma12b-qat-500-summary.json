@@ -1,0 +1,27 @@
+{
+  "updatedAt": "2026-12-24T20:58:16.142Z",
+  "model": "gemma-4-12b-it-qat",
+  "completedTurns": 500,
+  "targetTurns": 500,
+  "messageCount": 1001,
+  "episodeCount": 62,
+  "factCount": 160,
+  "avgTps": 49.13,
+  "minTps": 45.83,
+  "avgTtftMs": 13901.07,
+  "p95TtftMs": 14476,
+  "avgAssembleMs": 92.69,
+  "p95AssembleMs": 168.16,
+  "maxAssembleMs": 186.47,
+  "maxPromptChars": 20581,
+  "lastPromptChars": 19915,
+  "lastMemoryChars": 2300,
+  "issuesByCategory": {
+    "truncated_length": 492,
+    "speaker_prefix_leak": 489,
+    "broken_markdown_bold": 1,
+    "fact_verb_noise": 149,
+    "repetition_overlap": 472,
+    "slow_assemble": 345
+  }
+}

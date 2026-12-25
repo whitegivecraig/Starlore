@@ -1,4 +1,4 @@
-import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG, PRESET_PERSONAS } from '../data/presets.ts';
+import { DEFAULT_API_CONFIG, DEFAULT_MEDIA_CONFIG, FALLBACK_PERSONA } from '../data/defaults.ts';
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { ChatSession, SessionSummary } from '../types/index.ts';
 import { ensureApiProfiles } from './apiProfiles.ts';
@@ -94,7 +94,7 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
   return {
     characters: raw.characters,
     worldbooks: Array.isArray(raw.worldbooks) ? raw.worldbooks : [],
-    personas: Array.isArray(raw.personas) && raw.personas.length ? raw.personas : PRESET_PERSONAS,
+    personas: Array.isArray(raw.personas) && raw.personas.length ? raw.personas : [FALLBACK_PERSONA],
     sessions: raw.sessions,
     summaries: Array.isArray(raw.summaries)
       ? raw.summaries

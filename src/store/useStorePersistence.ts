@@ -52,11 +52,11 @@ import {
 import {
   DEFAULT_API_CONFIG,
   DEFAULT_MEDIA_CONFIG,
-  PRESET_CHARACTERS,
-  PRESET_PERSONAS,
-  PRESET_WORLDBOOKS,
-} from '../data/presets.ts';
+  FALLBACK_CHARACTER,
+  FALLBACK_PERSONA,
+} from '../data/defaults.ts';
 import { ensureApiProfiles } from '../utils/apiProfiles.ts';
+import { hydratePresetSeeds, needsPresetHydration } from '../utils/presetSeed.ts';
 import type { PersistedState } from './useAppStore.ts';
 
 export interface PersistenceBoot {
@@ -83,11 +83,11 @@ const MEDIA_GC_DEBOUNCE_MS = 30_000;
 const MEDIA_GC_MIN_INTERVAL_MS = 60_000;
 
 function defaultState(): PersistedState {
-  const firstSession = buildInitialSession(PRESET_CHARACTERS[0], PRESET_PERSONAS[0]);
+  const firstSession = buildInitialSession(FALLBACK_CHARACTER, FALLBACK_PERSONA);
   return {
-    characters: PRESET_CHARACTERS,
-    worldbooks: PRESET_WORLDBOOKS,
-    personas: PRESET_PERSONAS,
+    characters: [FALLBACK_CHARACTER],
+    worldbooks: [],
+    personas: [FALLBACK_PERSONA],
     sessions: [firstSession],
     summaries: [],
     activeSessionId: firstSession.id,
@@ -324,7 +324,7 @@ export function useStorePersistence(
           setStorageError(
             idbOk
               ? null
-              : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 数据备份」导出后清理旧存档。'
+              : '本地存储已满，且扩展存储不可用，最近的对话没有保存成功。请到「设置 → 同步与关于 → 整包数据备份」导出后清理旧存档。'
           );
         }
       });
@@ -619,6 +619,13 @@ export function useStorePersistence(
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [persist]);
+
+  useEffect(() => {
+    if (!hydrated || !needsPresetHydration(latestState.current)) return;
+    let alive = true;
+    void hydratePresetSeeds(latestState.current).then((next) => { if (alive && next) { latestState.current = next; setState(next); } });
+    return () => { alive = false; };
+  }, [hydrated, setState]);
 
   return { storageError, vaultError, hydrated, getState, writeState };
 }

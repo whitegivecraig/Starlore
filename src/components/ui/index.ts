@@ -7,3 +7,5 @@ export { Alert, Badge, EmptyState, SectionCard } from './Feedback.tsx';
 export type { Tone } from './Feedback.tsx';
 export { Tabs } from './Tabs.tsx';
 export type { TabItem } from './Tabs.tsx';
+export { LiveRegion } from './LiveRegion.tsx';
+export { announce } from '../../utils/announce.ts';
