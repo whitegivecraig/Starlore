@@ -21,11 +21,11 @@ import allInOneWorkerCode from '../../../workers/all-in-one-worker.js?raw';
 import { Button } from '../ui/index.ts';
 
 export const CF_DEPLOY_URL =
-  'https://deploy.workers.cloudflare.com/?url=https://github.com/whitegivecraig/textai/tree/main/workers';
+  'https://deploy.workers.cloudflare.com/?url=https://github.com/whitegivecraig/Starlore/tree/main/workers';
 export const RENDER_DEPLOY_URL =
-  'https://render.com/deploy?repo=https://github.com/whitegivecraig/textai';
+  'https://render.com/deploy?repo=https://github.com/whitegivecraig/Starlore';
 export const DEPLOY_DOCS_URL =
-  'https://github.com/whitegivecraig/textai/blob/main/docs/deploy-relay.md';
+  'https://github.com/whitegivecraig/Starlore/blob/main/docs/deploy-relay.md';
 export const GHCR_DOCKER_CMD =
   'docker run -d --name starlore-relay --restart unless-stopped -p 8099:8099 -v starlore_relay_data:/data -e PROXY_AUTH_TOKEN="替换为你的长随机口令" ghcr.io/whitegivecraig/starlore-relay:latest';
 

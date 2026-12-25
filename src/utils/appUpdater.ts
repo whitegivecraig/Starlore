@@ -40,10 +40,10 @@ export interface UpdateInfo {
   source: 'mirror' | 'github' | 'cdn';
 }
 
-const GITHUB_LATEST_URL = 'https://api.github.com/repos/whitegivecraig/textai/releases/latest';
-export const GITHUB_RELEASES_PAGE = 'https://github.com/whitegivecraig/textai/releases/latest';
+const GITHUB_LATEST_URL = 'https://api.github.com/repos/whitegivecraig/Starlore/releases/latest';
+export const GITHUB_RELEASES_PAGE = 'https://github.com/whitegivecraig/Starlore/releases/latest';
 /** api.github.com 在部分移动网络/境内网络不可达时的兜底：jsDelivr 的仓库文件带 CORS，能直接读到版本号 */
-const CDN_PACKAGE_URL = 'https://cdn.jsdelivr.net/gh/whitegivecraig/textai@main/package.json';
+const CDN_PACKAGE_URL = 'https://cdn.jsdelivr.net/gh/whitegivecraig/Starlore@main/package.json';
 const SEEN_VERSION_KEY = 'starlore.seenUpdateVersion';
 const SNOOZE_KEY = 'starlore.updateSnoozeUntil';
 
@@ -155,7 +155,7 @@ export function parseUpdatePayload(
     const releaseUrl =
       typeof obj.releaseUrl === 'string' && obj.releaseUrl
         ? obj.releaseUrl
-        : 'https://github.com/whitegivecraig/textai/releases/latest';
+        : 'https://github.com/whitegivecraig/Starlore/releases/latest';
     const policy = normalizePolicy(obj.policy);
     const minSupported =
       typeof obj.minSupportedVersion === 'string' ? normalizeVersion(obj.minSupportedVersion) : '';
@@ -192,7 +192,7 @@ export function parseUpdatePayload(
     const releaseUrl =
       typeof obj.html_url === 'string' && obj.html_url
         ? obj.html_url
-        : 'https://github.com/whitegivecraig/textai/releases/latest';
+        : 'https://github.com/whitegivecraig/Starlore/releases/latest';
     const assets = Array.isArray(obj.assets)
       ? (obj.assets as Array<{ name?: string; browser_download_url?: string }>)
       : [];
@@ -240,7 +240,7 @@ async function fetchJsonWithTimeout(url: string, timeoutMs: number): Promise<unk
 /** 各平台的发布产物名由 release.yml 固定，拿到版本号就能拼出直链，不必再请求 API */
 export function buildReleaseAssetUrl(version: string, platform: ClientPlatform): string {
   const tag = `v${normalizeVersion(version)}`;
-  const base = `https://github.com/whitegivecraig/textai/releases/download/${tag}`;
+  const base = `https://github.com/whitegivecraig/Starlore/releases/download/${tag}`;
   if (platform === 'android') return `${base}/Starlore-Android-arm64.apk`;
   if (platform === 'windows') return `${base}/Starlore-Setup-x64.exe`;
   return `${base}/starlore-${tag}-web.zip`;

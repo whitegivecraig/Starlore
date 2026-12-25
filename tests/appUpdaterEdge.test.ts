@@ -32,8 +32,8 @@ import {
 
 const SEEN_KEY = 'starlore.seenUpdateVersion';
 const SNOOZE_KEY = 'starlore.updateSnoozeUntil';
-const GITHUB_LATEST = 'https://api.github.com/repos/whitegivecraig/textai/releases/latest';
-const CDN_PACKAGE = 'https://cdn.jsdelivr.net/gh/whitegivecraig/textai@main/package.json';
+const GITHUB_LATEST = 'https://api.github.com/repos/whitegivecraig/Starlore/releases/latest';
+const CDN_PACKAGE = 'https://cdn.jsdelivr.net/gh/whitegivecraig/Starlore@main/package.json';
 
 /* ── 测试替身 ─────────────────────────────────────────────── */
 
@@ -316,7 +316,7 @@ test('appUpdater: mirror manifest maps downloadable urls per platform with safe 
   // assets 缺失 / 类型坏了 / 平台产物没配：回落到 release 页，不要让 downloadUrl 变成 undefined
   for (const assets of [undefined, null, 'oops', 42, [], {}, { windowsSetup: 42 }]) {
     const info = parseUpdatePayload({ version: '0.6.0', assets }, '0.5.7', 'windows', 'mirror');
-    assert.equal(info?.downloadUrl, 'https://github.com/whitegivecraig/textai/releases/latest');
+    assert.equal(info?.downloadUrl, 'https://github.com/whitegivecraig/Starlore/releases/latest');
   }
 });
 
@@ -351,13 +351,13 @@ test('appUpdater: mirror manifest tolerates dirty policy and version-floor field
   assert.equal(older?.level, 'none');
 
   const badReleaseUrl = parseUpdatePayload({ version: '0.6.0', releaseUrl: '' }, '0.5.7', 'web', 'mirror');
-  assert.equal(badReleaseUrl?.releaseUrl, 'https://github.com/whitegivecraig/textai/releases/latest');
+  assert.equal(badReleaseUrl?.releaseUrl, 'https://github.com/whitegivecraig/Starlore/releases/latest');
 });
 
 test('appUpdater: github payload picks the right asset and reads policy from body', () => {
   const payload = {
     tag_name: 'v0.6.0',
-    html_url: 'https://github.com/whitegivecraig/textai/releases/tag/v0.6.0',
+    html_url: 'https://github.com/whitegivecraig/Starlore/releases/tag/v0.6.0',
     body: '紧急修复\n<!-- starlore:policy=force -->',
     assets: [
       { name: 'Starlore-Portable-x64.exe', browser_download_url: 'https://gh/portable.exe' },
@@ -411,7 +411,7 @@ test('appUpdater: github payload survives malformed assets and missing fields', 
     'android',
     'github'
   );
-  assert.equal(shadowed?.downloadUrl, 'https://github.com/whitegivecraig/textai/releases/latest');
+  assert.equal(shadowed?.downloadUrl, 'https://github.com/whitegivecraig/Starlore/releases/latest');
   assert.equal(shadowed?.policy, 'notice', '没有 body 标记时按 notice');
   assert.equal(shadowed?.notes, '');
 
@@ -432,8 +432,8 @@ test('appUpdater: github payload survives malformed assets and missing fields', 
   assert.equal(nonStringBody?.notes, '');
 
   const noUrl = parseUpdatePayload({ tag_name: 'v0.6.0', assets: 'oops' }, '0.5.7', 'windows', 'github');
-  assert.equal(noUrl?.releaseUrl, 'https://github.com/whitegivecraig/textai/releases/latest');
-  assert.equal(noUrl?.downloadUrl, 'https://github.com/whitegivecraig/textai/releases/latest');
+  assert.equal(noUrl?.releaseUrl, 'https://github.com/whitegivecraig/Starlore/releases/latest');
+  assert.equal(noUrl?.downloadUrl, 'https://github.com/whitegivecraig/Starlore/releases/latest');
 });
 
 test('appUpdater: payloads that are not update manifests return null instead of throwing', () => {

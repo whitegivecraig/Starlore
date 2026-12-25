@@ -6,7 +6,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        只是想问用法、晒角色卡或参与许愿池，建议去 [Discussions](https://github.com/whitegivecraig/textai/discussions)；
+        只是想问用法、晒角色卡或参与许愿池，建议去 [Discussions](https://github.com/whitegivecraig/Starlore/discussions)；
         Issue 更适合「可落地、可验收」的功能改动。
   - type: dropdown
     id: platform

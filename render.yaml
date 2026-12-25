@@ -1,5 +1,5 @@
 # Render 一键部署蓝图：星语剧场多端加密同步 + 联机房间 + 可选 CORS 代理（三合一）
-# 使用方式：点击 https://render.com/deploy?repo=https://github.com/whitegivecraig/textai
+# 使用方式：点击 https://render.com/deploy?repo=https://github.com/whitegivecraig/Starlore
 services:
   - type: web
     name: starlore-sync-relay

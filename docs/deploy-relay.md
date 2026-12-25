@@ -26,7 +26,7 @@
 ### 方式 A：官方一键部署（免命令行、自动建 KV）
 
 1. 点击一键部署链接：  
-   `https://deploy.workers.cloudflare.com/?url=https://github.com/whitegivecraig/textai/tree/main/workers`
+   `https://deploy.workers.cloudflare.com/?url=https://github.com/whitegivecraig/Starlore/tree/main/workers`
 2. 登录 Cloudflare 账号，按页面提示确认创建 KV `SYNC_KV` 并点击 **Deploy**。
 3. （可选）如需同时为 Web 端提供 **CORS 跨域模型代理**，进入该 Worker 的 **Settings → Variables and Secrets**，新增一个 Secret：`PROXY_AUTH_TOKEN`（自定义长随机口令）。
 4. 访问你的 Worker 地址（如 `https://starlore-sync-relay.<你的子域>.workers.dev`），看到 `{"ok":true,"service":"starlore-sync-relay",...}` 即部署成功。
@@ -54,7 +54,7 @@ npx wrangler deploy
 
 仓库蓝图：[render.yaml](../render.yaml)
 
-1. 访问：`https://render.com/deploy?repo=https://github.com/whitegivecraig/textai`
+1. 访问：`https://render.com/deploy?repo=https://github.com/whitegivecraig/Starlore`
 2. 按提示确认创建 Web Service（可选填写 `PROXY_AUTH_TOKEN` 开启 `/llm-proxy`）。
 3. 等待构建完成后，复制分配的 `https://*.onrender.com` 地址填进应用即可。
 
@@ -75,7 +75,7 @@ docker run -d --name starlore-relay --restart unless-stopped \
 如果你更习惯从源码目录用 Compose 管理（见 [server/Dockerfile](../server/Dockerfile)、[server/docker-compose.yml](../server/docker-compose.yml)）：
 
 ```bash
-git clone https://github.com/whitegivecraig/textai.git
+git clone https://github.com/whitegivecraig/Starlore.git
 cd textai/server
 
 # 按需修改 docker-compose.yml 中的环境变量（如 SYNC_ALLOWED_ORIGIN）

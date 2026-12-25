@@ -10,7 +10,7 @@ AIGC:
 ---
 # 项目路线图（Roadmap）
 
-本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/textai/issues) 中补充建议或认领感兴趣的方向。
+本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/Starlore/issues) 中补充建议或认领感兴趣的方向。
 
 > **当前版本：v0.7.1**（2026-12-25）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 > **v0.6.5 细化任务书**：[`docs/archive/v0.6.5-plan.md`](docs/archive/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。

@@ -4,7 +4,7 @@ version = "0.7.1"
 description = "Starlore (星语剧场) - Local-first multi-character AI roleplay app"
 authors = ["whitegivecraig"]
 license = "MIT"
-repository = "https://github.com/whitegivecraig/textai"
+repository = "https://github.com/whitegivecraig/Starlore"
 edition = "2024"
 rust-version = "1.92"
 

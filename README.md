@@ -1,8 +1,8 @@
 # 星语剧场（Starlore / textai）
 
-[![CI](https://github.com/whitegivecraig/textai/actions/workflows/ci.yml/badge.svg)](https://github.com/whitegivecraig/textai/actions/workflows/ci.yml)
+[![CI](https://github.com/whitegivecraig/Starlore/actions/workflows/ci.yml/badge.svg)](https://github.com/whitegivecraig/Starlore/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Release](https://img.shields.io/github/v/release/whitegivecraig/textai?label=Download)](https://github.com/whitegivecraig/textai/releases/latest)
+[![Release](https://img.shields.io/github/v/release/whitegivecraig/Starlore?label=Download)](https://github.com/whitegivecraig/Starlore/releases/latest)
 
 > **一个本地优先、隐私安全的多角色 AI 互动剧场与角色扮演应用（Web / Windows / Android）。**
 > 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；原生兼容本地推理（LM Studio / Ollama）与 OpenAI / Claude / Gemini 协议，提供 **Web 静态包 / Windows 安装包与绿色单文件版 / Android APK** 全端交付。
@@ -37,7 +37,7 @@
 
 ### 方式一：直接下载安装包（开箱即用）
 
-前往 [GitHub Releases](https://github.com/whitegivecraig/textai/releases/latest) 下载：
+前往 [GitHub Releases](https://github.com/whitegivecraig/Starlore/releases/latest) 下载：
 - **Windows 绿色单文件版**：`Starlore-Portable-x64.exe`（免安装，双击即用）
 - **Windows 安装版**：`Starlore-Setup-x64.exe` / `Starlore-x64.msi`
 - **Android 手机端**：`Starlore-Android-arm64.apk`
@@ -48,7 +48,7 @@
 前置要求：**Node.js >= 22.18**（单元测试直接运行 `.ts`，依赖 Node 原生 TypeScript 类型剥离，22.18 起默认开启）
 
 ```bash
-git clone https://github.com/whitegivecraig/textai.git
+git clone https://github.com/whitegivecraig/Starlore.git
 cd textai
 npm install
 npm run dev        # 默认 http://localhost:5173（仅本机；内置跨域代理与同步中转）
@@ -80,6 +80,6 @@ VITE_BASE=rp npm run build   # 部署到 /rp/ 子路径
 
 ## 🤝 参与贡献 & 开源协议
 
-欢迎通过 [Issues](https://github.com/whitegivecraig/textai/issues) 反馈问题或认领 [`good first issue`](https://github.com/whitegivecraig/textai/labels/good%20first%20issue) 提交 PR，详情请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
+欢迎通过 [Issues](https://github.com/whitegivecraig/Starlore/issues) 反馈问题或认领 [`good first issue`](https://github.com/whitegivecraig/Starlore/labels/good%20first%20issue) 提交 PR，详情请阅读 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
 本项目基于 [MIT License](LICENSE) 开源。

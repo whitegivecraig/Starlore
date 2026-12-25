@@ -9,7 +9,7 @@
 前置要求：**Node.js >= 22.18**（项目直接使用 Node 原生 TypeScript 类型剥离运行 `.ts` 测试，无需额外测试框架；22.18 起该能力默认开启）
 
 ```bash
-git clone https://github.com/whitegivecraig/textai.git
+git clone https://github.com/whitegivecraig/Starlore.git
 cd textai
 npm install
 npm run dev        # 启动本地开发服务，默认 http://localhost:5173
@@ -95,7 +95,7 @@ src-tauri/                    # Windows 桌面端 / Android 端 Tauri 工程
 ## 六、如何反馈 Bug 或提需求
 
 - 提交 Bug 时请尽量附上：**运行形态（Web / Windows EXE / Android APK）**、**所用模型与接口类型**、**复现步骤**及控制台/页面报错截图。
-- 欢迎优先认领标有 [`good first issue`](https://github.com/whitegivecraig/textai/labels/good%20first%20issue) 的任务，在 Issue 下留言即可开干。
+- 欢迎优先认领标有 [`good first issue`](https://github.com/whitegivecraig/Starlore/labels/good%20first%20issue) 的任务，在 Issue 下留言即可开干。
 
 ---
 

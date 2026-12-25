@@ -117,7 +117,7 @@ test('update policy: github payload reads policy from a body comment', () => {
     {
       tag_name: 'v0.4.0',
       body: '紧急修复\n<!-- starlore:policy=force -->',
-      html_url: 'https://github.com/whitegivecraig/textai/releases/tag/v0.4.0',
+      html_url: 'https://github.com/whitegivecraig/Starlore/releases/tag/v0.4.0',
       assets: [{ name: 'Starlore-Android-arm64.apk', browser_download_url: 'https://gh/app.apk' }],
     },
     '0.3.0',
@@ -198,17 +198,17 @@ test('update policy: CDN fallback builds a silent update with platform asset url
   assert.equal(android.source, 'cdn');
   assert.equal(
     android.downloadUrl,
-    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/Starlore-Android-arm64.apk'
+    'https://github.com/whitegivecraig/Starlore/releases/download/v0.4.1/Starlore-Android-arm64.apk'
   );
 
   const windows = parseCdnPackage({ version: 'v0.4.1' }, '0.4.0', 'windows');
   assert.equal(
     windows?.downloadUrl,
-    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/Starlore-Setup-x64.exe'
+    'https://github.com/whitegivecraig/Starlore/releases/download/v0.4.1/Starlore-Setup-x64.exe'
   );
   assert.equal(
     buildReleaseAssetUrl('0.4.1', 'web'),
-    'https://github.com/whitegivecraig/textai/releases/download/v0.4.1/starlore-v0.4.1-web.zip'
+    'https://github.com/whitegivecraig/Starlore/releases/download/v0.4.1/starlore-v0.4.1-web.zip'
   );
 });
 

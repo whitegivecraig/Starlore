@@ -8,7 +8,7 @@ import { detectClientPlatform, getAppVersion } from './appUpdater.ts';
  * 严格剔除 API Key、Base URL（含代理地址）以及任何聊天内容。
  */
 
-export const GITHUB_REPO_URL = 'https://github.com/whitegivecraig/textai';
+export const GITHUB_REPO_URL = 'https://github.com/whitegivecraig/Starlore';
 export const GITHUB_ISSUES_URL = `${GITHUB_REPO_URL}/issues/new`;
 
 export type FeedbackKind = 'bug' | 'feature';

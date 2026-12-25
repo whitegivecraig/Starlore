@@ -215,7 +215,7 @@ test('appUpdater: compares semver and parses mirror/github payloads', () => {
     {
       tag_name: 'v0.2.0',
       body: '当前版本',
-      html_url: 'https://github.com/whitegivecraig/textai/releases/tag/v0.2.0',
+      html_url: 'https://github.com/whitegivecraig/Starlore/releases/tag/v0.2.0',
       assets: [{ name: 'Starlore-Setup-x64.exe', browser_download_url: 'https://gh/setup.exe' }],
     },
     '0.2.0',
