@@ -14,6 +14,7 @@
 import { spawn } from 'node:child_process';
 import http from 'node:http';
 import net from 'node:net';
+import os from 'node:os';
 import path from 'node:path';
 import { existsSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -101,7 +102,7 @@ const pageServer = http.createServer((req, res) => {
 await new Promise((r) => pageServer.listen(pagePort, '127.0.0.1', r));
 
 const cdpPort = await freePort();
-const profileDir = path.join(process.cwd(), `.tmp-csp-profile-${Date.now()}`);
+const profileDir = path.join(os.tmpdir(), `starlore-csp-profile-${Date.now()}-${process.pid}`);
 const child = spawn(chrome, [
   '--headless=new',
   '--disable-gpu',
@@ -111,6 +112,21 @@ const child = spawn(chrome, [
   `--user-data-dir=${profileDir}`,
   `http://127.0.0.1:${pagePort}/`,
 ], { stdio: 'ignore' });
+
+async function cleanup() {
+  probe.close();
+  pageServer.close();
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await Promise.race([exited, sleep(3000)]);
+  }
+  try {
+    rmSync(profileDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+  } catch {
+    /* windows 偶发句柄释放延迟，已置于系统临时目录，不污染仓库 */
+  }
+}
 
 async function waitJson(url, ms = 15000) {
   const start = Date.now();
@@ -126,37 +142,33 @@ async function waitJson(url, ms = 15000) {
   throw new Error('CDP 未就绪');
 }
 
-const version = await waitJson(`http://127.0.0.1:${cdpPort}/json/version`);
-await sleep(4000);
-
-const ctl = hits.filter((h) => h.startsWith('/ctl-')).sort();
-const cmp = hits.filter((h) => h.startsWith('/cmp-')).sort();
-
-const imgLoaded = cmp.includes('/cmp-img.png') && cmp.includes('/cmp-js.png') && cmp.includes('/cmp-css.png');
-const fetchBlocked = !cmp.includes('/cmp-fetch');
-const verdict =
-  ctl.length === 0
-    ? 'INCONCLUSIVE: 对照组都没发请求，说明探针没生效'
-    : mode === 'strict'
-      ? (cmp.length === 0 ? `PASS(strict): 对照组 ${ctl.length} 个请求全部命中，带 CSP 的 0 个` : `FAIL(strict): 带 CSP 仍有 ${cmp.length} 个请求漏出`)
-      : (imgLoaded && fetchBlocked
-          ? 'PASS(relaxed): 图片/样式按预期放行，fetch 仍被拦（没有批量外发通道）'
-          : `FAIL(relaxed): img=${imgLoaded} fetchBlocked=${fetchBlocked}`);
-
-console.log(JSON.stringify({
-  mode,
-  browser: path.basename(version.Browser || ''),
-  controlHits: ctl,
-  cspHits: cmp,
-  verdict,
-}, null, 2));
-
-child.kill();
-probe.close();
-pageServer.close();
+let verdict = '';
 try {
-  rmSync(profileDir, { recursive: true, force: true });
-} catch {
-  /* windows 可能占用，忽略 */
+  const version = await waitJson(`http://127.0.0.1:${cdpPort}/json/version`);
+  await sleep(4000);
+
+  const ctl = hits.filter((h) => h.startsWith('/ctl-')).sort();
+  const cmp = hits.filter((h) => h.startsWith('/cmp-')).sort();
+
+  const imgLoaded = cmp.includes('/cmp-img.png') && cmp.includes('/cmp-js.png') && cmp.includes('/cmp-css.png');
+  const fetchBlocked = !cmp.includes('/cmp-fetch');
+  verdict =
+    ctl.length === 0
+      ? 'INCONCLUSIVE: 对照组都没发请求，说明探针没生效'
+      : mode === 'strict'
+        ? (cmp.length === 0 ? `PASS(strict): 对照组 ${ctl.length} 个请求全部命中，带 CSP 的 0 个` : `FAIL(strict): 带 CSP 仍有 ${cmp.length} 个请求漏出`)
+        : (imgLoaded && fetchBlocked
+            ? 'PASS(relaxed): 图片/样式按预期放行，fetch 仍被拦（没有批量外发通道）'
+            : `FAIL(relaxed): img=${imgLoaded} fetchBlocked=${fetchBlocked}`);
+
+  console.log(JSON.stringify({
+    mode,
+    browser: path.basename(version.Browser || ''),
+    controlHits: ctl,
+    cspHits: cmp,
+    verdict,
+  }, null, 2));
+} finally {
+  await cleanup();
 }
 process.exit(verdict.startsWith('PASS') ? 0 : 1);

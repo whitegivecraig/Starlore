@@ -13,11 +13,11 @@ AIGC:
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/textai/issues) 中补充建议或认领感兴趣的方向。
 
 > **当前版本：v0.7.1**（2026-12-25）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
-> **v0.6.5 细化任务书**：[`docs/v0.6.5-plan.md`](docs/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。
-> **v0.6.6 细化任务书**：[`docs/v0.6.6-plan.md`](docs/v0.6.6-plan.md)（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0）。
-> **v0.7.0 细化任务书**：[`docs/v0.7.0-plan.md`](docs/v0.7.0-plan.md)（记忆引擎 3.0 / 持久化减层 / 生态兼容，核心切片已落地）。
-> **v0.6.0 细化任务书**：[`docs/v0.6.0-plan.md`](docs/v0.6.0-plan.md)（记忆引擎 2.0 / 探针升级 / 工程收口）。
-> **v0.5.0 细化任务书**：[`docs/v0.5.0-plan.md`](docs/v0.5.0-plan.md)（里程碑 / 交付物 / 验收标准）。
+> **v0.6.5 细化任务书**：[`docs/archive/v0.6.5-plan.md`](docs/archive/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。
+> **v0.6.6 细化任务书**：[`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0）。
+> **v0.7.0 细化任务书**：[`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)（记忆引擎 3.0 / 持久化减层 / 生态兼容，核心切片已落地）。
+> **v0.6.0 细化任务书**：[`docs/archive/v0.6.0-plan.md`](docs/archive/v0.6.0-plan.md)（记忆引擎 2.0 / 探针升级 / 工程收口）。
+> **v0.5.0 细化任务书**：[`docs/archive/v0.5.0-plan.md`](docs/archive/v0.5.0-plan.md)（里程碑 / 交付物 / 验收标准）。
 
 ---
 
@@ -149,7 +149,7 @@ AIGC:
 ## 近期重点（质量打磨窗口）
 
 > v0.5.0 计划书中的 M1（关系图谱）、M2（媒体外置 GC / 同步去重 / 模块瘦身）、M3（联机同房）与工程护栏均已全面收口。v0.5.5 至 v0.5.8 完成「记得住人」「零门槛上手」「免 CORS 直连」三轮交付后，进入**功能冻结的打磨窗口**（Tier 2 暂停扩容，见 [`CONTRIBUTING.md`](CONTRIBUTING.md)）。
-> 本窗口已随 v0.6.0 收口（M1 / M3 完成，M2 / M4 顺延），归档与验收口径见 [`docs/v0.6.0-plan.md`](docs/v0.6.0-plan.md)。
+> 本窗口已随 v0.6.0 收口（M1 / M3 完成，M2 / M4 顺延），归档与验收口径见 [`docs/archive/v0.6.0-plan.md`](docs/archive/v0.6.0-plan.md)。
 
 ### v0.5.9 —— 装得下、跑得顺、摸得着（M1 / M3 已收口，M2 / M4 顺延）
 
@@ -160,8 +160,8 @@ AIGC:
 
 ### 待办（后续版本评估）
 
-- [ ] **v0.6.6（M3 操作效率 + M4 无障碍与感知性能，待推进）**：消息操作条「主操作 + 更多」分层与长按 / 右键菜单、全局快捷键与速查弹窗、设置搜索全量化与锚点补齐、弹窗焦点圈闭 / 归还、`aria-live` 播报、全局减少动效、触控目标放大、懒加载骨架与悬停预取；详见 [`docs/v0.6.6-plan.md`](docs/v0.6.6-plan.md)。
-- [ ] **v0.7.0（记忆引擎 3.0 + 持久化减层 + 生态兼容，规划中）**：增量检索索引（千轮 `buildPromptMessages` P95 ≤ 60 ms）、剧情弧分层归档、语义/别名深层召回接棒、分项硬预算、53 处 `localStorage` 收敛、`data/tideBelow` 异步 hydrate（目标主包 ≤ 100 KB）、ST V3 扩展字段往返、RisuAI `.charx` 迁移评估与联机断线重连；详见 [`docs/v0.7.0-plan.md`](docs/v0.7.0-plan.md)。
+- [ ] **v0.6.6（M3 操作效率 + M4 无障碍与感知性能，待推进）**：消息操作条「主操作 + 更多」分层与长按 / 右键菜单、全局快捷键与速查弹窗、设置搜索全量化与锚点补齐、弹窗焦点圈闭 / 归还、`aria-live` 播报、全局减少动效、触控目标放大、懒加载骨架与悬停预取；详见 [`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)。
+- [ ] **v0.7.0（记忆引擎 3.0 + 持久化减层 + 生态兼容，规划中）**：增量检索索引（千轮 `buildPromptMessages` P95 ≤ 60 ms）、剧情弧分层归档、语义/别名深层召回接棒、分项硬预算、53 处 `localStorage` 收敛、`data/tideBelow` 异步 hydrate（目标主包 ≤ 100 KB）、ST V3 扩展字段往返、RisuAI `.charx` 迁移评估与联机断线重连；详见 [`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)。
 - [ ] **新手演示包剥离首屏与三端体积基线**：并入 v0.7.0 M2，将 `data/tideBelow` 改为异步 hydrate（目标主包 ≤ 100 KB），并在 CI 发版链路记录 Windows 安装包与 Android APK 体积降幅。
 
 ### 打磨窗口的长期议题（已归入 v0.7.0 评估）

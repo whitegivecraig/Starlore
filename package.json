@@ -15,13 +15,13 @@
     "trpg"
   ],
   "license": "MIT",
-  "homepage": "https://github.com/whitegivecraig/textai#readme",
+  "homepage": "https://github.com/whitegivecraig/Starlore#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/whitegivecraig/textai.git"
+    "url": "git+https://github.com/whitegivecraig/Starlore.git"
   },
   "bugs": {
-    "url": "https://github.com/whitegivecraig/textai/issues"
+    "url": "https://github.com/whitegivecraig/Starlore/issues"
   },
   "type": "module",
   "engines": {
