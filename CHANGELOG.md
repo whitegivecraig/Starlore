@@ -6,6 +6,25 @@
 
 ---
 
+## [0.7.1] - 2026-12-25
+
+> **版本焦点：修复 Windows 下 WebView2 GPU 进程崩溃（如 RX 7900 XT + 虚拟显示器）导致的启动白屏，新增三级兼容渲染模式与自动降级兜底**
+
+### 修复与加固
+
+- **Windows WebView2 GPU 崩溃三级降级兜底（`src-tauri/src/gpu_fallback.rs`）**：针对部分显卡驱动与虚拟显示器（如 GameViewer 虚拟显示器）冲突引发的 `0x80000003` / `GPU process isn't usable. Goodbye.` 白屏问题，新增 `Hardware` → `DisableGpu`（`--disable-gpu --disable-gpu-sandbox`）→ `SwiftShader`（`--use-angle=swiftshader --enable-unsafe-swiftshader`）三级渲染模式。
+- **启动参数显式合并与手动开关**：改为在 `setup()` 中通过 `WebviewWindowBuilder::from_config` 创建主窗口并显式合并 `wry` 默认参数（`--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection`、`--autoplay-policy=no-user-gesture-required`）与 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`（引号感知切分、去重合并）；支持 CLI 参数 `--safe-gpu` / `--disable-gpu`、`--software-render` / `--swiftshader`、`--reset-gpu-mode` / `--hardware-gpu` 及环境变量 `STARLORE_SAFE_GPU=1` / `STARLORE_DISABLE_GPU=1` / `STARLORE_RENDER_MODE`。
+- **Crashpad 崩溃检测与一键重启**：启动时写入 `startup-probe.txt`，React 挂载后由 `src/main.tsx` 调用 `app_ready` 清除；若启动前 30 秒内或上次启动期间 `EBWebView\Crashpad\reports` 新增 `.dmp` 崩溃转储，自动升级 `render-mode.txt` 并弹出原生提示框引导一键重启（`--gpu-restart-wait` 避免单实例锁竞态）。
+- **深色窗口底色与首帧前兜底**：`tauri.conf.json` 增加 `backgroundColor: "#07080d"` 消除未出帧时的白底闪烁；`index.html` 新增 React 挂载前 `error` / `unhandledrejection` 兜底错误卡片，并将 WebView `< 111` 版本提示扩展至 Windows Edge WebView2。
+- **E2E 与 CI 稳定性**：`scripts/e2e-browser.mjs` 第 16 步改为等待 `Page.reload` 后的全新文档再读取阅读偏好，消除 Linux CI 竞态；补齐跨平台 `clippy` 零警告约束（`#![cfg_attr(not(target_os = "windows"), allow(dead_code))]`）。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**｜`check:arch`：通过｜`tsc -b && vite build`：0 错误｜`check:budget`：入口 JS **114.8 / 116.0 KB**｜`npm test`：**1,160 / 1,160**｜`test:csp`：**PASS(strict)**｜`test:e2e`：**18 / 18 通过、0 page errors**｜Rust `clippy --lib -- -D warnings`：0 警告｜`cargo test --lib`：**37 / 37**。
+- 本机 Release `app.exe` 8 场景实测（默认硬件 / 环境变量合并 / `--safe-gpu` / `STARLORE_SAFE_GPU=1` / `--software-render` / 两级 Crashpad 自动升级 / `--reset-gpu-mode`）全部通过。
+
+---
+
 ## [0.7.0] - 2026-12-25
 
 > **版本焦点：记忆引擎 3.0（索引 / 剧情弧 / 四段预算）、真实 500 轮压测与 13.3× 召回提速、联机退避重连与离线队列、UI 偏好统一收口与操作效率/无障碍升级**

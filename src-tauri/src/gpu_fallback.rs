@@ -13,6 +13,8 @@
 //!    `app_ready` 后清除；若启动期 `EBWebView\Crashpad\reports` 新增 `.dmp` 文件，
 //!    自动将 `render-mode.txt` 升级到下一兼容档位，并弹窗引导一键重启。
 
+#![cfg_attr(not(target_os = "windows"), allow(dead_code))]
+
 #[cfg(target_os = "windows")]
 use std::fs;
 use std::path::Path;

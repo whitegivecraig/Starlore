@@ -338,14 +338,14 @@ pub fn run() {
         )?;
       }
       if let Some(win_cfg) = app.config().app.windows.first().cloned() {
-        let mut win_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
+        let win_builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &win_cfg)?;
         #[cfg(target_os = "windows")]
         {
           let local_dir = app.path().app_local_data_dir()?;
           let ready_flag = Arc::new(AtomicBool::new(false));
           app.manage(AppReadyFlag(Arc::clone(&ready_flag)));
           let plan = gpu_fallback::prepare_startup(&local_dir);
-          win_builder = win_builder.additional_browser_args(&plan.additional_browser_args);
+          let win_builder = win_builder.additional_browser_args(&plan.additional_browser_args);
           win_builder.build()?;
           gpu_fallback::spawn_crash_watcher(plan, ready_flag);
         }
