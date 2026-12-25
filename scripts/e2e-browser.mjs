@@ -1787,16 +1787,19 @@ try {
     readingApplied && readingApplied.previewFontSize === '16px' && readingApplied.storedFontSize === 16 && readingApplied.sizeLabel.trim() === '16px',
     `reading prefs apply check failed: ${JSON.stringify(readingApplied)}`
   );
+  await cdp.eval(`window.__e2eBeforeReload = true;`);
   await cdp.call('Page.reload');
   await waitForExpr(
     cdp,
-    `return document.querySelector('#root')?.children.length > 0 && document.documentElement.style.getPropertyValue('--reading-font-size').trim() === '16px';`,
+    `return !window.__e2eBeforeReload && !!document.documentElement && document.querySelector('#root')?.children.length > 0 && document.documentElement.style.getPropertyValue('--reading-font-size').trim() === '16px';`,
     'reading font size persisted after reload'
   );
   await cdp.eval(`(() => {
     localStorage.removeItem('starlore-reading-prefs-v1');
-    const style = document.documentElement.style;
-    ['--reading-font-size', '--reading-line-height', '--reading-bubble-max', '--reading-column-max', '--reading-font-family'].forEach((name) => style.removeProperty(name));
+    const style = document.documentElement?.style;
+    if (style) {
+      ['--reading-font-size', '--reading-line-height', '--reading-bubble-max', '--reading-column-max', '--reading-font-family'].forEach((name) => style.removeProperty(name));
+    }
   })()`);
   console.log('[e2e] 16 正文阅读偏好：搜索定位、A+ 生效、刷新保持通过');
 
