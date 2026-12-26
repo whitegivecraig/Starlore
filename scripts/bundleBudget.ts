@@ -33,13 +33,14 @@ export interface BudgetLimits {
 
 /**
  * 棘轮预算：只降不升。
- * v0.5.9 把主包从 122 KB gzip 压到 115.3 KB（房间协议 / 沙盒 / 音频三处改按需加载），
- * 这里钉在 116 KB 防回涨；105 KB 的目标要等新手演示包挪出首屏同步路径后再收紧。
+ * v0.5.9 把主包从 122 KB gzip 压到 115.3 KB（房间协议 / 沙盒 / 音频三处改按需加载），钉在 116 KB；
+ * v0.7.4 把存档列表 / 顶栏 / 舞台层 / 底部浮层改按需加载后实测 91.6 KB（首屏同步 169.7 KB），
+ * 这里收紧到 94 KB / 174 KB，只留约 2～4 KB 安全余量。
  */
 export const DEFAULT_BUDGETS: BudgetLimits = {
-  entryGzip: 116 * 1024,
+  entryGzip: 94 * 1024,
   cssGzip: 14 * 1024,
-  firstScreenGzip: 200 * 1024,
+  firstScreenGzip: 174 * 1024,
 };
 
 export interface BudgetInput {

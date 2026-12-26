@@ -1,4 +1,4 @@
-import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../store/useAppStore.ts';
 import { matchWorldbookEntries, replacePlaceholders } from '../utils/promptBuilder.ts';
 import { isLocalBaseUrl } from '../utils/llmClient.ts';
@@ -14,7 +14,6 @@ import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
 import { buildPeakOffPeakChip } from '../utils/pricingClock.ts';
-import { TopBar } from './chat/TopBar.tsx';
 import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
 import { DemoBanner } from './chat/Banners.tsx';
 import type { BubbleVariant } from './chat/MessageItem.tsx';
@@ -41,7 +40,15 @@ import { composeVisibleTo } from '../utils/worldState.ts';
 import { resolveBackdropUrl } from '../utils/backdropPrefs.ts';
 import { useChatWorkbenchEvents } from './chat/useChatWorkbenchEvents.ts';
 import { useDrafts } from './chat/useDrafts.ts';
-import { ChatOverlays, ChatStageLayer } from './chat/ChatOverlays.tsx';
+import { lazyWithRetry } from './ui/lazyRetry.ts';
+const ChatStageLayer = lazyWithRetry(() =>
+  import('./chat/ChatOverlays.tsx').then((m) => ({ default: m.ChatStageLayer }))
+);
+const ChatOverlays = lazyWithRetry(() =>
+  import('./chat/ChatOverlays.tsx').then((m) => ({ default: m.ChatOverlays }))
+);
+// 顶栏 / 舞台层 / 底部浮层都属于「首屏之后马上要、但晚几百毫秒也无所谓」的大块，按需加载
+const TopBar = lazyWithRetry(() => import('./chat/TopBar.tsx').then((m) => ({ default: m.TopBar })));
 
 interface ChatViewProps {
   onOpenSessions: () => void;
@@ -593,6 +600,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           />
         </div>
       )}
+      <Suspense fallback={<div className="h-12 shrink-0 border-b border-line bg-surface" />}>
       <TopBar
         character={activeCharacter}
         avatarOverride={resolveEmotionAvatar(activeCharacter, lastAssistantText, mainAffection.mood)}
@@ -631,6 +639,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         showMenuButton={showMenuButton}
         leadingExtra={leadingExtra}
       />
+      </Suspense>
 
       {findOpen && (
         <ChatFindBar
@@ -679,6 +688,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenInspector={() => setInspectorOpen(true)}
       />
 
+      <Suspense fallback={null}>
       <ChatStageLayer
         stageOpen={stageOpen}
         onCloseStage={() => setStageOpen(false)}
@@ -688,6 +698,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         speakingId={speakingId}
         onOpenSettings={onOpenSettings}
       />
+      </Suspense>
 
       {gen.demoMode && (
         <DemoBanner baseUrl={apiConfig.baseUrl} onOpenSettings={onOpenSettings} />
@@ -754,6 +765,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         />
       </div>
 
+      <Suspense fallback={null}>
       <ChatOverlays
         gen={gen}
         theater={theater}
@@ -786,6 +798,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenSettings={onOpenSettings}
         contentFullWidth={contentFullWidth}
       />
+      </Suspense>
     </div>
   );
 };

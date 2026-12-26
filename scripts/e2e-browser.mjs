@@ -1133,7 +1133,8 @@ try {
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
-    `return document.querySelectorAll('[data-msg-id]').length > 0 && document.body.innerText.includes('显示更早消息');`,
+    // 输入区（ChatOverlays 懒加载分块）挂载后布局才稳定：否则锚点位移会被分块落地打断
+    `return document.querySelectorAll('[data-msg-id]').length > 0 && document.body.innerText.includes('显示更早消息') && !!document.querySelector('textarea[aria-label="输入你的发言"]');`,
     'long conversation paged view'
   );
   await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
@@ -1243,7 +1244,8 @@ try {
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
-    `return window.__e2eRelationSeeded === true && document.readyState === 'complete' && document.querySelectorAll('button').length > 5;`,
+    // 顶栏是懒加载分块：等它出现再去找剧情树按钮
+    `return window.__e2eRelationSeeded === true && document.readyState === 'complete' && document.querySelectorAll('button').length > 5 && !!document.querySelector('button[aria-label="剧情树与时间线（Story Graph）"]');`,
     'relation seed hydrated'
   );
   await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
@@ -1525,6 +1527,7 @@ try {
   })();`;
   const relayHydratedProbe = `return window.__e2eRelayPatched === ${JSON.stringify(relayUrl)}
     && document.readyState === 'complete'
+    && !!document.querySelector('button[aria-label^="联机同房跑团"]')
     && document.querySelectorAll('button').length > 5;`;
 
   const hostPatch = await cdp.call('Page.addScriptToEvaluateOnNewDocument', {
@@ -1856,6 +1859,26 @@ try {
   await cdp.eval(`document.querySelector('button[aria-label="关闭设置"]')?.click()`);
   await sleep(200);
   console.log('[e2e] 18 教程直达接口连接并自动展开快速接入向导通过');
+
+  // 19. 输入框草稿保护（v0.7.4 M3）：打一半的字刷新后还能接着写
+  const draftTyped = await cdp.eval(`(() => {
+    const el = document.querySelector('textarea[aria-label="输入你的发言"]');
+    if (!el) return false;
+    const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
+    setter.call(el, '草稿保护回归：这句话刷新后应该还在');
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return true;
+  })()`);
+  assert(draftTyped, '找不到输入框，无法验证草稿保护');
+  await sleep(700);
+  await cdp.call('Page.reload');
+  await waitForExpr(
+    cdp,
+    `const el = document.querySelector('textarea[aria-label="输入你的发言"]');
+     return !!el && el.value.includes('草稿保护回归');`,
+    'draft restored after reload'
+  );
+  console.log('[e2e] 19 输入框草稿刷新后仍能恢复通过');
 
   assert(
     cdp.pageErrors.length === 0,

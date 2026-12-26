@@ -3,13 +3,14 @@ import { AlertTriangle, GripVertical, Undo2, X } from 'lucide-react';
 import { useAppActions, useAppSessions } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
 import { ChatView } from './components/ChatView.tsx';
-import { SessionsDrawer } from './components/SessionsDrawer.tsx';
-import { SessionsPanel } from './components/SessionsDrawer.tsx';
 import { Button, IconButton, LiveRegion, cn } from './components/ui/index.ts';
 import { AppErrorBoundary } from './components/ErrorBoundary.tsx';
 import { BalancePoller } from './components/BalancePoller.tsx';
 import { lazyWithRetry } from './components/ui/lazyRetry.ts';
 const OnboardingTour = lazyWithRetry(() => import('./components/OnboardingTour.tsx').then((m) => ({ default: m.OnboardingTour })));
+// 存档列表（含导入预览 / 批量导出等只在用得着时才碰的逻辑）不进首屏主包，进页面后空闲预取
+const SessionsDrawer = lazyWithRetry(() => import('./components/SessionsDrawer.tsx').then((m) => ({ default: m.SessionsDrawer })));
+const SessionsPanel = lazyWithRetry(() => import('./components/SessionsDrawer.tsx').then((m) => ({ default: m.SessionsPanel })));
 import {
   hasSeenOnboarding,
   ONBOARDING_REPLAY_EVENT,
@@ -257,6 +258,16 @@ export function App() {
   useEffect(() => {
     writeUiPref(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
   }, [columnOrder]);
+
+  // 存档列表分块：窄屏首屏用不到它，首帧之后趁空闲先拉下来，点开抽屉时不用等
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void import('./components/SessionsDrawer.tsx').catch(() => {
+        /* 离线时留到真正打开抽屉再加载 */
+      });
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const moveColumn = useCallback((from: ColumnId, to: ColumnId) => {
     if (from === to) return;
@@ -515,9 +526,17 @@ export function App() {
                       )}
                       style={{ width: sessionsWidth }}
                     >
-                      <SessionsPanel
-                        headerLeading={columnDragHandle('sessions', '剧情存档与分支')}
-                      />
+                      <Suspense
+                        fallback={
+                          <div className="flex h-full min-h-24 items-center justify-center p-3 text-xs text-fg-subtle">
+                            正在展开存档列表…
+                          </div>
+                        }
+                      >
+                        <SessionsPanel
+                          headerLeading={columnDragHandle('sessions', '剧情存档与分支')}
+                        />
+                      </Suspense>
                     </aside>
 
                     <div
@@ -591,8 +610,12 @@ export function App() {
               );
             })}
 
-            {/* 窄屏：存档列表走抽屉 */}
-            <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+            {/* 窄屏：存档列表走抽屉（打开时才按需加载这个分块） */}
+            {sessionsOpen && (
+              <Suspense fallback={null}>
+                <SessionsDrawer open={sessionsOpen} onClose={() => setSessionsOpen(false)} />
+              </Suspense>
+            )}
 
             {onboardingOpen && (
               <Suspense fallback={null}>
