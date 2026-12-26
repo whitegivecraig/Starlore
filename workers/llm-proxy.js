@@ -27,26 +27,58 @@ function getCorsHeaders(env) {
   };
 }
 
+const MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024;
+
+/** 常量时间令牌比对：长度与内容任一不一致时差异极小，不泄露前缀 */
+function tokensEqual(a, b) {
+  const left = String(a || '');
+  const right = String(b || '');
+  let diff = left.length ^ right.length;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+/** 只接受单斜杠开头的干净子路径；解码后含 `..` / 反斜杠 / 协议相对地址一律拒绝 */
+function isSafeProxySubPath(subPath) {
+  if (!subPath.startsWith('/') || subPath.startsWith('//')) return false;
+  if (subPath.includes('\\')) return false;
+  let decoded = subPath;
+  try {
+    decoded = decodeURIComponent(subPath);
+  } catch {
+    return false;
+  }
+  if (decoded.includes('\\') || decoded.startsWith('//')) return false;
+  return !decoded.split('/').some((segment) => segment === '..');
+}
+
 function isAllowedUpstream(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (parsed.username || parsed.password) return false;
+    if (parsed.search || parsed.hash) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
     if (
       !host ||
       host === 'localhost' ||
-      host === '127.0.0.1' ||
       host === '::1' ||
+      host === '::' ||
       host === '0.0.0.0' ||
+      host.startsWith('::ffff:') ||
       host.endsWith('.local') ||
       host.endsWith('.internal') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('169.254.') ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe80:') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      /^0\./.test(host) ||
+      /^10\./.test(host) ||
+      /^127\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^(fc|fd|fe80:)/.test(host)
     ) {
       return false;
     }
@@ -71,7 +103,7 @@ export default {
       });
     }
     const providedToken = String(request.headers.get('x-proxy-token') || '').trim();
-    if (providedToken !== requiredToken) {
+    if (!tokensEqual(providedToken, requiredToken)) {
       return new Response('未授权的代理请求（缺少或无效的 X-Proxy-Token）', {
         status: 401,
         headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },
@@ -99,7 +131,21 @@ export default {
     const incoming = new URL(request.url);
     // 兼容 /v1/chat/completions 与 /proxy/v1/chat/completions
     const path = incoming.pathname.replace(/^\/(proxy|llm-proxy)/, '');
+    if (path && !isSafeProxySubPath(path)) {
+      return new Response('Invalid proxy path', {
+        status: 400,
+        headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
     const target = `${upstream}${path}${incoming.search}`;
+
+    const declaredLength = Number(request.headers.get('content-length') || 0);
+    if (Number.isFinite(declaredLength) && declaredLength > MAX_PROXY_BODY_BYTES) {
+      return new Response('Proxy request body too large', {
+        status: 413,
+        headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' },
+      });
+    }
 
     const headers = new Headers(request.headers);
     headers.delete('host');
@@ -129,6 +175,8 @@ export default {
     }
 
     const outHeaders = new Headers(upstreamResponse.headers);
+    outHeaders.delete('set-cookie');
+    outHeaders.set('X-Content-Type-Options', 'nosniff');
     for (const [key, value] of Object.entries(CORS)) outHeaders.set(key, value);
     // 流式响应必须是 identity，否则部分网关会整段缓冲
     if ((outHeaders.get('content-type') || '').includes('text/event-stream')) {

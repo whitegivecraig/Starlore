@@ -20,6 +20,8 @@ const ROOM_TTL_SECONDS = 12 * 60 * 60; // 联机房间通道 12 小时
 const MAX_PAYLOAD_CHARS = 12 * 1024 * 1024; // 单包最大约 12MB
 const ID_RE = /^[A-Za-z0-9]{4,32}$/;
 const ROOM_KEY_RE = /^R[A-Za-z0-9_#./@-]{1,80}$/;
+const MAX_PROXY_BODY_BYTES = 32 * 1024 * 1024;
+const MAX_SYNC_BODY_BYTES = MAX_PAYLOAD_CHARS * 2
 
 function getCorsHeaders(env) {
   const origin = String((env && (env.ALLOWED_ORIGIN || env.SYNC_ALLOWED_ORIGIN)) || '*').trim() || '*';
@@ -36,9 +38,46 @@ function jsonResponse(body, status, env) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      // 密文中转与代理响应一律不缓存，避免中间缓存 / 浏览器落盘
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       ...getCorsHeaders(env),
     },
   });
+}
+
+/** 常量时间令牌比对：长度与内容任一不一致都差异极小，不泄露前缀 */
+function tokensEqual(a, b) {
+  const left = String(a || '');
+  const right = String(b || '');
+  let diff = left.length ^ right.length;
+  const len = Math.max(left.length, right.length);
+  for (let i = 0; i < len; i += 1) {
+    diff |= (left.charCodeAt(i) || 0) ^ (right.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+/** Content-Length 申明超限时提前 413，不把超大请求体读进内存 */
+function declaredBodyTooLarge(request, maxBytes) {
+  const raw = request.headers.get('content-length');
+  if (raw === null) return false;
+  const length = Number(raw);
+  return Number.isFinite(length) && length > maxBytes;
+}
+
+/** 只接受单斜杠开头的干净子路径；解码后含 `..` / 反斜杠 / 协议相对地址一律拒绝 */
+function isSafeProxySubPath(subPath) {
+  if (!subPath.startsWith('/') || subPath.startsWith('//')) return false;
+  if (subPath.includes('\\')) return false;
+  let decoded = subPath;
+  try {
+    decoded = decodeURIComponent(subPath);
+  } catch {
+    return false;
+  }
+  if (decoded.includes('\\') || decoded.startsWith('//')) return false;
+  return !decoded.split('/').some((segment) => segment === '..');
 }
 
 function randomId(length = 8) {
@@ -55,22 +94,26 @@ function isAllowedUpstream(rawUrl) {
   try {
     const parsed = new URL(rawUrl);
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return false;
-    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (parsed.username || parsed.password) return false;
+    if (parsed.search || parsed.hash) return false;
+    const host = parsed.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '');
     if (
       !host ||
       host === 'localhost' ||
-      host === '127.0.0.1' ||
       host === '::1' ||
+      host === '::' ||
       host === '0.0.0.0' ||
+      host.startsWith('::ffff:') ||
       host.endsWith('.local') ||
       host.endsWith('.internal') ||
-      host.startsWith('10.') ||
-      host.startsWith('192.168.') ||
-      host.startsWith('169.254.') ||
-      host.startsWith('fc') ||
-      host.startsWith('fd') ||
-      host.startsWith('fe80:') ||
-      /^172\.(1[6-9]|2\d|3[01])\./.test(host)
+      /^0\./.test(host) ||
+      /^10\./.test(host) ||
+      /^127\./.test(host) ||
+      /^169\.254\./.test(host) ||
+      /^192\.168\./.test(host) ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      /^(fc|fd|fe80:)/.test(host)
     ) {
       return false;
     }
@@ -90,7 +133,7 @@ async function handleLlmProxy(request, env, incomingUrl) {
     });
   }
   const providedToken = String(request.headers.get('x-proxy-token') || '').trim();
-  if (providedToken !== requiredToken) {
+  if (!tokensEqual(providedToken, requiredToken)) {
     return new Response('未授权的代理请求（缺少或无效的 X-Proxy-Token）', {
       status: 401,
       headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
@@ -114,7 +157,20 @@ async function handleLlmProxy(request, env, incomingUrl) {
   }
 
   const strippedPath = incomingUrl.pathname.replace(/^\/(sync-relay\/)?(llm-proxy|proxy)/, '');
+  if (strippedPath && !isSafeProxySubPath(strippedPath)) {
+    return new Response('Invalid proxy path', {
+      status: 400,
+      headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
   const target = `${upstream}${strippedPath}${incomingUrl.search}`;
+
+  if (declaredBodyTooLarge(request, MAX_PROXY_BODY_BYTES)) {
+    return new Response('Proxy request body too large', {
+      status: 413,
+      headers: { ...cors, 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
 
   const headers = new Headers(request.headers);
   headers.delete('host');
@@ -143,6 +199,8 @@ async function handleLlmProxy(request, env, incomingUrl) {
   }
 
   const outHeaders = new Headers(upstreamResponse.headers);
+  outHeaders.delete('set-cookie');
+  outHeaders.set('X-Content-Type-Options', 'nosniff');
   for (const [k, v] of Object.entries(cors)) outHeaders.set(k, v);
   if ((outHeaders.get('content-type') || '').includes('text/event-stream')) {
     outHeaders.delete('content-length');
@@ -182,6 +240,9 @@ export default {
     if (request.method === 'POST' && normalized === '/sync') {
       if (!kv) {
         return jsonResponse({ error: '未绑定 KV 命名空间 SYNC_KV，请在 Worker 设置中添加绑定' }, 503, env);
+      }
+      if (declaredBodyTooLarge(request, MAX_SYNC_BODY_BYTES)) {
+        return jsonResponse({ error: 'Payload too large' }, 413, env);
       }
       let data;
       try {
@@ -227,6 +288,9 @@ export default {
         return jsonResponse({ error: 'Invalid room key' }, 400, env);
       }
       if (!ROOM_KEY_RE.test(id)) return jsonResponse({ error: 'Invalid room key' }, 400, env);
+      if (declaredBodyTooLarge(request, MAX_SYNC_BODY_BYTES)) {
+        return jsonResponse({ error: 'Payload too large' }, 413, env);
+      }
       let data;
       try {
         data = await request.json();

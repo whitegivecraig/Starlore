@@ -14,6 +14,7 @@ import {
   postChatWithParamCompat,
 } from './apiParamCompat.ts';
 import { nativeFetch } from './nativeHttp.ts';
+import { assertSafeApiBaseUrl, assertSafeProxyUrl, clipApiErrorDetail, guardSseLineBuffer, sanitizeHeaderValue, sanitizeRequestHeaders } from './apiRequestGuard.ts';
 import { fetchAvailableModelsDetailed, normalizeRelayBaseUrl } from './llmModels.ts';
 import type { FetchAvailableModelsOptions } from './llmModels.ts';
 
@@ -100,22 +101,23 @@ export function resolveProxiedRequest(
   proxyUrl?: string,
   proxyToken?: string
 ): { url: string; headers: Record<string, string> } {
-  const cleanBase = normalizeRelayBaseUrl(baseUrl || 'https://api.openai.com/v1');
+  const cleanBase = assertSafeApiBaseUrl(normalizeRelayBaseUrl(baseUrl || 'https://api.openai.com/v1'));
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
-  const cleanProxy = (proxyUrl || '').trim().replace(/\/+$/, '');
-  const cleanProxyToken = (proxyToken || '').trim();
+  const cleanProxy = assertSafeProxyUrl(proxyUrl || '');
+  const cleanProxyToken = sanitizeHeaderValue(proxyToken || '');
+  const safeHeaders = sanitizeRequestHeaders(headers);
   const direct = !cleanProxy || isLocalBaseUrl(cleanBase);
-  const directHeaders =
-    direct && !isLocalBaseUrl(cleanBase) && cleanProxyToken
-      ? { ...headers, 'X-Proxy-Token': cleanProxyToken }
-      : headers;
   if (direct) {
+    const directHeaders =
+      !isLocalBaseUrl(cleanBase) && cleanProxyToken
+        ? { ...safeHeaders, 'X-Proxy-Token': cleanProxyToken }
+        : safeHeaders;
     return { url: `${cleanBase}${cleanPath}`, headers: directHeaders };
   }
   return {
     url: `${cleanProxy}${cleanPath}`,
     headers: {
-      ...headers,
+      ...safeHeaders,
       'X-Target-Base': cleanBase,
       ...(cleanProxyToken ? { 'X-Proxy-Token': cleanProxyToken } : {}),
     },
@@ -246,7 +248,7 @@ export async function streamChatCompletion({
 
       buffer += decoder.decode(value, { stream: true });
       const lines = buffer.split('\n');
-      buffer = lines.pop() ?? '';
+      buffer = guardSseLineBuffer(lines.pop() ?? '');
 
       for (const rawLine of lines) {
         const line = rawLine.trim();
@@ -517,5 +519,5 @@ export function formatApiError(
       hint: '接口侧的问题，稍后重试；如果用的是中转站，去控制台看下服务状态。',
     };
   }
-  return { title: '生成失败', hint: raw || '未知错误' };
+  return { title: '生成失败', hint: clipApiErrorDetail(raw) || '未知错误' };
 }

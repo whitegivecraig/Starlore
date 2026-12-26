@@ -17,6 +17,7 @@ const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const TTL_SECONDS = 7 * 24 * 60 * 60; // 普通同步码 7 天有效期
 const ROOM_TTL_SECONDS = 12 * 60 * 60; // 联机房间通道 12 小时自动过期
 const MAX_PAYLOAD_CHARS = 12 * 1024 * 1024; // 单包最大约 12MB
+const MAX_SYNC_BODY_BYTES = MAX_PAYLOAD_CHARS * 2;
 // 普通同步码：大写字母数字，4~32 位
 const ID_RE = /^[A-Za-z0-9]{4,32}$/;
 // 房间命名空间：以 R 开头的通道键（房间快照 / 成员上行槽位），与普通同步码隔离
@@ -37,9 +38,19 @@ function jsonResponse(body, status = 200) {
     status,
     headers: {
       'Content-Type': 'application/json; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
       ...CORS_HEADERS,
     },
   });
+}
+
+/** Content-Length 申明超限时提前 413，不把超大请求体读进内存 */
+function declaredBodyTooLarge(request) {
+  const raw = request.headers.get('content-length');
+  if (raw === null) return false;
+  const length = Number(raw);
+  return Number.isFinite(length) && length > MAX_SYNC_BODY_BYTES;
 }
 
 export default {
@@ -57,6 +68,9 @@ export default {
     const path = rawPath.replace(/\/+$/, '');
 
     if (request.method === 'POST' && path === '/sync') {
+      if (declaredBodyTooLarge(request)) {
+        return jsonResponse({ error: 'Payload too large' }, 413);
+      }
       let data;
       try {
         data = await request.json();
@@ -106,6 +120,9 @@ export default {
       }
       if (!ROOM_KEY_RE.test(id)) {
         return jsonResponse({ error: 'Invalid room key' }, 400);
+      }
+      if (declaredBodyTooLarge(request)) {
+        return jsonResponse({ error: 'Payload too large' }, 413);
       }
       let data;
       try {

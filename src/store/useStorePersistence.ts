@@ -17,6 +17,7 @@ import {
   saveLocalSnapshot,
   saveShardedState,
 } from '../utils/persistStore.ts';
+import { createSerialBaselineWriter, type SerialBaselineWriter } from '../utils/persistGuards.ts';
 import {
   getNativeVaultInfo,
   getLinkedBackupDirectoryName,
@@ -131,6 +132,12 @@ export function useStorePersistence(
   const lastVaultState = useRef<PersistedState | null>(null);
   const lastBackupDirectoryState = useRef<PersistedState | null>(null);
   const vaultWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  /** IndexedDB 分片写入串行 + 仅成功才推进基线（见 persistGuards.createSerialBaselineWriter） */
+  const idbWriter = useRef<SerialBaselineWriter<PersistedState> | null>(null);
+  const ensureIdbWriter = useCallback(() => {
+    idbWriter.current ??= createSerialBaselineWriter<PersistedState>(prevPersistedState, saveShardedState);
+    return idbWriter.current;
+  }, []);
   /** 已确认落在 OPFS media 分片里的哈希：只有这些引用才能安全剥离 */
   const confirmedMedia = useRef<Set<string>>(new Set());
   /** 水合是否完成（GC 的硬前置条件，用 ref 供回调读取最新值） */
@@ -141,9 +148,7 @@ export function useStorePersistence(
   const gcInFlight = useRef(false);
   const lastGcAt = useRef(0);
 
-  const writeState = useCallback((next: PersistedState) => {
-    latestState.current = next;
-  }, []);
+  const writeState = useCallback((next: PersistedState) => { latestState.current = next; }, []);
 
   const getState = useCallback(() => latestState.current, []);
 
@@ -235,10 +240,8 @@ export function useStorePersistence(
       const ts = Date.now();
       storedTs.current = ts;
       const persistState = sinkForPersist(snapshot);
-      const prevSnapshot = prevPersistedState.current;
-      prevPersistedState.current = persistState;
 
-      const shardedPromise = saveShardedState(prevSnapshot, persistState, ts);
+      const shardedPromise = ensureIdbWriter().diff(persistState, ts);
 
       if (!localOverflowed.current) {
         try {
@@ -329,15 +332,15 @@ export function useStorePersistence(
         }
       });
     },
-    [sinkForPersist, scheduleMediaGc]
+    [ensureIdbWriter, sinkForPersist, scheduleMediaGc]
   );
 
   /** 从保险库恢复后把状态写回 IndexedDB 时也要先沉降，否则大存档又整包塞回去 */
   const reseedSharded = useCallback(
     (next: PersistedState, ts: number) => {
-      void saveShardedState(null, sinkForPersist(next), ts);
+      void ensureIdbWriter().overwrite(sinkForPersist(next), ts);
     },
-    [sinkForPersist]
+    [ensureIdbWriter, sinkForPersist]
   );
 
   // 启动水合：localStorage 已经用于首屏，这里从 IndexedDB v2 分片（或原生保险库 / 旧版 v1）补齐最新状态

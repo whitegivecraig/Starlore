@@ -1,4 +1,5 @@
 import type { ApiConfig, LlmProtocol } from '../types/index.ts';
+import { clipApiErrorDetail } from './apiRequestGuard.ts';
 
 /**
  * 跨模型 API 请求参数兼容层。
@@ -309,19 +310,25 @@ export function describeApiParamRule(rule: ApiParamCompatRule): string {
 }
 
 export async function readApiErrorDetail(response: Response): Promise<string> {
+  // 先取文本再解析：既保住非 JSON 报错（网关纯文本 / HTML），也能统一截断超大响应
+  const rawText = await response.text().catch(() => '');
   try {
-    const errJson = (await response.json()) as Record<string, unknown>;
+    const errJson = JSON.parse(rawText) as Record<string, unknown>;
     const errObj = errJson?.error;
     if (errObj && typeof errObj === 'object' && typeof (errObj as Record<string, unknown>).message === 'string') {
-      return (errObj as Record<string, unknown>).message as string;
+      return clipApiErrorDetail((errObj as Record<string, unknown>).message as string);
     }
-    if (typeof errObj === 'string' && errObj.trim()) return errObj;
-    if (typeof errJson?.message === 'string' && errJson.message.trim()) return errJson.message;
-    if (typeof errJson?.msg === 'string' && errJson.msg.trim()) return errJson.msg;
-    if (typeof errJson?.detail === 'string' && errJson.detail.trim()) return errJson.detail;
-    return JSON.stringify(errJson);
+    if (typeof errObj === 'string' && errObj.trim()) return clipApiErrorDetail(errObj);
+    if (typeof errJson?.message === 'string' && errJson.message.trim()) {
+      return clipApiErrorDetail(errJson.message);
+    }
+    if (typeof errJson?.msg === 'string' && errJson.msg.trim()) return clipApiErrorDetail(errJson.msg);
+    if (typeof errJson?.detail === 'string' && errJson.detail.trim()) {
+      return clipApiErrorDetail(errJson.detail);
+    }
+    return clipApiErrorDetail(JSON.stringify(errJson));
   } catch {
-    return response.text().catch(() => '');
+    return clipApiErrorDetail(rawText);
   }
 }
 

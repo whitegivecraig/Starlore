@@ -1,5 +1,14 @@
 import type { PersistedState } from '../store/useAppStore.ts';
-import type { ChatMessage, ChatSession } from '../types/index.ts';
+import type { ChatSession } from '../types/index.ts';
+import {
+  isExternalizableMediaUrl,
+  isStorableSession,
+  mediaKeyFor,
+  restoreSessionMedia,
+  sanitizeStoredEntities,
+  sanitizeStoredSessions,
+  stripSessionMedia,
+} from './persistGuards.ts';
 
 /**
  * 存档存储层：IndexedDB 分片增量存储为主 + localStorage 轻量同步兜底。
@@ -37,8 +46,6 @@ const SHARD_STORES = [
   STORE_MEDIA,
 ] as const;
 
-const IDB_MEDIA_PREFIX = '__idb_media__:';
-
 /** 与旧版本保持同一个键，迁移与首屏同步渲染时兼容 */
 const LS_KEY = 'starlore_rp_state_v1';
 const LS_TS_KEY = 'starlore_rp_state_ts_v1';
@@ -70,7 +77,7 @@ interface MetaRecord {
 export function loadLocalSnapshot(): Snapshot | null {
   try {
     const json = localStorage.getItem(LS_KEY);
-    if (!json) return null;
+    if (typeof json !== 'string' || !json) return null;
     const ts = Number(localStorage.getItem(LS_TS_KEY) || 0) || 0;
     return { json, ts };
   } catch {
@@ -100,13 +107,29 @@ export function markLocalOverflowed(overflowed: boolean): void {
   }
 }
 
-/** 返回 false 表示配额已满或存储被禁用；调用方据此决定是否降级到纯分片模式 */
+/**
+ * 返回 false 表示配额已满或存储被禁用；调用方据此决定是否降级到纯分片模式。
+ * 正文与时间戳必须成对生效：写一半失败时回滚到写入前的状态，
+ * 避免出现「新正文 + 旧时间戳」或「旧正文 + 新时间戳」造成启动读盘误判新旧。
+ */
 export function saveLocalSnapshot(snapshot: Snapshot): boolean {
+  let prevJson: string | null = null;
+  let prevTs: string | null = null;
   try {
+    prevJson = localStorage.getItem(LS_KEY);
+    prevTs = localStorage.getItem(LS_TS_KEY);
     localStorage.setItem(LS_KEY, snapshot.json);
     localStorage.setItem(LS_TS_KEY, String(snapshot.ts));
     return true;
   } catch {
+    try {
+      if (prevJson !== null) localStorage.setItem(LS_KEY, prevJson);
+      else localStorage.removeItem(LS_KEY);
+      if (prevTs !== null) localStorage.setItem(LS_TS_KEY, prevTs);
+      else localStorage.removeItem(LS_TS_KEY);
+    } catch {
+      /* 回滚也失败时保持原样，调用方会降级到纯分片模式 */
+    }
     return false;
   }
 }
@@ -171,60 +194,8 @@ function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T
   ]);
 }
 
-function isExternalizableMediaUrl(url: string): boolean {
-  return url.startsWith('data:') && url.length > 1024;
-}
-
-function mediaKeyFor(sessionId: string, msgId: string): string {
-  return `${sessionId}:${msgId}`;
-}
-
-function stripSessionMedia(session: ChatSession): {
-  stripped: ChatSession;
-  mediaEntries: Array<{ key: string; url: string }>;
-} {
-  let changed = false;
-  const mediaEntries: Array<{ key: string; url: string }> = [];
-  const nextMessages: ChatMessage[] = session.messages.map((msg) => {
-    const url = msg.image?.url;
-    if (url && isExternalizableMediaUrl(url)) {
-      changed = true;
-      const key = mediaKeyFor(session.id, msg.id);
-      mediaEntries.push({ key, url });
-      return {
-        ...msg,
-        image: { ...msg.image!, url: `${IDB_MEDIA_PREFIX}${key}` },
-      };
-    }
-    return msg;
-  });
-  if (!changed) {
-    return { stripped: session, mediaEntries };
-  }
-  return {
-    stripped: { ...session, messages: nextMessages },
-    mediaEntries,
-  };
-}
-
-function restoreSessionMedia(session: ChatSession, mediaMap: Map<string, string>): ChatSession {
-  let changed = false;
-  const nextMessages = session.messages.map((msg) => {
-    const url = msg.image?.url;
-    if (url && url.startsWith(IDB_MEDIA_PREFIX)) {
-      const key = url.slice(IDB_MEDIA_PREFIX.length);
-      const resolved = mediaMap.get(key);
-      if (resolved) {
-        changed = true;
-        return {
-          ...msg,
-          image: { ...msg.image!, url: resolved },
-        };
-      }
-    }
-    return msg;
-  });
-  return changed ? { ...session, messages: nextMessages } : session;
+function sessionMessagesOf(session: ChatSession) {
+  return Array.isArray(session?.messages) ? session.messages : null;
 }
 
 function diffWriteStore<T extends { id: string }>(
@@ -232,22 +203,24 @@ function diffWriteStore<T extends { id: string }>(
   prevList: T[] | undefined,
   nextList: T[]
 ): void {
+  if (prevList === nextList) return;
+  // 缺失 / 非法 id 的脏记录直接跳过：一条坏数据不能把整次事务（以及整库保存）拖垮
+  const safeNext = sanitizeStoredEntities<T>(nextList);
   if (!prevList) {
     store.clear();
-    for (const item of nextList) {
+    for (const item of safeNext) {
       store.put(item, item.id);
     }
     return;
   }
-  if (prevList === nextList) return;
   const prevMap = new Map(prevList.map((item) => [item.id, item]));
-  const nextIds = new Set(nextList.map((item) => item.id));
+  const nextIds = new Set(safeNext.map((item) => item.id));
   for (const id of prevMap.keys()) {
     if (!nextIds.has(id)) {
       store.delete(id);
     }
   }
-  for (const item of nextList) {
+  for (const item of safeNext) {
     if (prevMap.get(item.id) !== item) {
       store.put(item, item.id);
     }
@@ -260,10 +233,12 @@ function diffWriteSessions(
   prevList: ChatSession[] | undefined,
   nextList: ChatSession[]
 ): void {
+  if (prevList === nextList) return;
+  const safeNext = sanitizeStoredSessions(nextList);
   if (!prevList) {
     sessionStore.clear();
     mediaStore.clear();
-    for (const session of nextList) {
+    for (const session of safeNext) {
       const { stripped, mediaEntries } = stripSessionMedia(session);
       sessionStore.put(stripped, session.id);
       for (const entry of mediaEntries) {
@@ -272,33 +247,29 @@ function diffWriteSessions(
     }
     return;
   }
-  if (prevList === nextList) return;
 
-  const prevMap = new Map(prevList.map((s) => [s.id, s]));
-  const nextIds = new Set(nextList.map((s) => s.id));
+  const prevMap = new Map(prevList.filter(isStorableSession).map((s) => [s.id, s]));
+  const nextIds = new Set(safeNext.map((s) => s.id));
 
   for (const [id, prevSess] of prevMap.entries()) {
-    if (!nextIds.has(id)) {
-      sessionStore.delete(id);
-      for (const msg of prevSess.messages) {
-        if (msg.image?.url) {
-          mediaStore.delete(mediaKeyFor(id, msg.id));
-        }
+    if (nextIds.has(id)) continue;
+    sessionStore.delete(id);
+    for (const msg of sessionMessagesOf(prevSess) ?? []) {
+      if (msg?.image?.url) {
+        mediaStore.delete(mediaKeyFor(id, msg.id));
       }
     }
   }
 
-  for (const session of nextList) {
+  for (const session of safeNext) {
     const prevSess = prevMap.get(session.id);
     if (prevSess === session) continue;
-
-    const prevMsgMap = prevSess
-      ? new Map(prevSess.messages.map((m) => [m.id, m]))
-      : new Map<string, ChatMessage>();
+    const prevMessages = prevSess ? sessionMessagesOf(prevSess) ?? [] : [];
+    const prevMsgMap = new Map(prevMessages.map((m) => [m.id, m]));
     const nextMsgIds = new Set(session.messages.map((m) => m.id));
 
     for (const [msgId, prevMsg] of prevMsgMap.entries()) {
-      if (!nextMsgIds.has(msgId) && prevMsg.image?.url) {
+      if (!nextMsgIds.has(msgId) && prevMsg?.image?.url) {
         mediaStore.delete(mediaKeyFor(session.id, msgId));
       }
     }
@@ -307,6 +278,7 @@ function diffWriteSessions(
     const entryMap = new Map(mediaEntries.map((e) => [e.key, e.url]));
 
     for (const msg of session.messages) {
+      if (!msg || typeof msg.id !== 'string') continue;
       const key = mediaKeyFor(session.id, msg.id);
       const prevMsg = prevMsgMap.get(msg.id);
       const newUrl = entryMap.get(key);
@@ -388,40 +360,48 @@ export async function loadShardedState(): Promise<ShardedLoadResult | null> {
         const mediaValsReq = tx.objectStore(STORE_MEDIA).getAll();
 
         tx.oncomplete = () => {
-          const meta = metaReq.result as MetaRecord | undefined;
-          if (!meta || typeof meta !== 'object') {
-            resolve(null);
-            return;
-          }
-          const mediaMap = new Map<string, string>();
-          const keys = (mediaKeysReq.result as IDBValidKey[]) || [];
-          const vals = (mediaValsReq.result as unknown[]) || [];
-          for (let i = 0; i < keys.length; i += 1) {
-            if (typeof vals[i] === 'string') {
-              mediaMap.set(String(keys[i]), vals[i] as string);
+          try {
+            const meta = metaReq.result as MetaRecord | undefined;
+            if (!meta || typeof meta !== 'object') {
+              resolve(null);
+              return;
             }
-          }
-          const rawSessions = (sessionsReq.result as ChatSession[]) || [];
-          const sessions = rawSessions.map((s) => restoreSessionMedia(s, mediaMap));
+            const mediaMap = new Map<string, string>();
+            const keys = Array.isArray(mediaKeysReq.result) ? (mediaKeysReq.result as IDBValidKey[]) : [];
+            const vals = Array.isArray(mediaValsReq.result) ? (mediaValsReq.result as unknown[]) : [];
+            for (let i = 0; i < keys.length; i += 1) {
+              if (typeof vals[i] === 'string') {
+                mediaMap.set(String(keys[i]), vals[i] as string);
+              }
+            }
+            // 脏分片只跳过自己：旧库、手改、写盘中断都可能留下非法记录，
+            // 不能因为单条坏数据把整库恢复拖成 null（直接超时失败）。
+            const sessions = sanitizeStoredSessions(sessionsReq.result).map((s) =>
+              restoreSessionMedia(s, mediaMap)
+            );
 
-          resolve({
-            ts: Number(meta.ts) || 0,
-            state: {
-              characters: (charsReq.result as PersistedState['characters']) || [],
-              worldbooks: (wbsReq.result as PersistedState['worldbooks']) || [],
-              personas: (personasReq.result as PersistedState['personas']) || [],
-              sessions,
-              summaries: (summariesReq.result as PersistedState['summaries']) || [],
-              activeSessionId: meta.activeSessionId,
-              apiConfig: meta.apiConfig,
-              mediaConfig: meta.mediaConfig,
-              balance: meta.balance,
-              textRules: meta.textRules,
-              actionBarPrefs: meta.actionBarPrefs,
-              extensions: meta.extensions,
-              seededPresetIds: meta.seededPresetIds,
-            },
-          });
+            resolve({
+              ts: Number(meta.ts) || 0,
+              state: {
+                characters: sanitizeStoredEntities<PersistedState['characters'][number]>(charsReq.result),
+                worldbooks: sanitizeStoredEntities<PersistedState['worldbooks'][number]>(wbsReq.result),
+                personas: sanitizeStoredEntities<PersistedState['personas'][number]>(personasReq.result),
+                sessions,
+                summaries: sanitizeStoredEntities<PersistedState['summaries'][number]>(summariesReq.result),
+                activeSessionId: meta.activeSessionId,
+                apiConfig: meta.apiConfig,
+                mediaConfig: meta.mediaConfig,
+                balance: meta.balance,
+                textRules: meta.textRules,
+                actionBarPrefs: meta.actionBarPrefs,
+                extensions: meta.extensions,
+                seededPresetIds: meta.seededPresetIds,
+              },
+            });
+          } catch {
+            // 组装异常不能挂死在 oncomplete 里，否则只能靠超时白白等待
+            resolve(null);
+          }
         };
         tx.onerror = () => resolve(null);
         tx.onabort = () => resolve(null);

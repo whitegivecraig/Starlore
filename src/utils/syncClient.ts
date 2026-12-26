@@ -11,6 +11,7 @@ import type { PersistedState } from '../store/useAppStore.ts';
 import type { SyncManifest } from './syncDelta.ts';
 import { extractSyncCodeFromUrl, extractSyncInviteFromUrl } from './syncUrl.ts';
 import { readRelayJson } from './relayJson.ts';
+import { createTimeoutSignal } from './apiRequestGuard.ts';
 
 export interface CloudSyncUploadResult {
   code: string;
@@ -275,6 +276,7 @@ export async function uploadSyncPayload(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: bodyStr,
+      signal: createTimeoutSignal(60_000),
     });
     res = attempt;
     if (attempt.ok) break;
@@ -354,7 +356,9 @@ export async function resolveSyncInput(
   let res: Response | null = null;
   for (let i = 0; i < candidates.length; i += 1) {
     const base = candidates[i];
-    const attempt = await fetch(`${base}/sync/${encodeURIComponent(cloud.id)}`);
+    const attempt = await fetch(`${base}/sync/${encodeURIComponent(cloud.id)}`, {
+      signal: createTimeoutSignal(30_000),
+    });
     res = attempt;
     if (attempt.ok) break;
     if (!explicitBase && attempt.status === 404 && i < candidates.length - 1) continue;

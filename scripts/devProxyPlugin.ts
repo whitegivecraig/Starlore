@@ -9,6 +9,7 @@
 
 import { networkInterfaces } from 'node:os'
 import { isIP } from 'node:net'
+import { createHash, timingSafeEqual } from 'node:crypto'
 import { Readable } from 'node:stream'
 import type { Connect, Plugin } from 'vite'
 import type { ServerResponse } from 'node:http'
@@ -27,8 +28,29 @@ function isLoopbackRequest(req: Connect.IncomingMessage): boolean {
 }
 
 function isLoopbackHostname(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
   return host === 'localhost' || host === '::1' || host.startsWith('127.')
+}
+
+/** 令牌比对走 SHA-256 摘要 + timingSafeEqual，避免逐字符比较泄露长度 / 前缀信息 */
+function tokensEqual(provided: string, expected: string): boolean {
+  const a = createHash('sha256').update(provided, 'utf8').digest()
+  const b = createHash('sha256').update(expected, 'utf8').digest()
+  return timingSafeEqual(a, b)
+}
+
+/** 只接受单斜杠开头的干净子路径；解码后含 `..` / 反斜杠 / 协议相对地址一律拒绝 */
+export function isSafeProxySubPath(subPath: string): boolean {
+  if (!subPath.startsWith('/') || subPath.startsWith('//')) return false
+  if (subPath.includes('\\')) return false
+  let decoded = subPath
+  try {
+    decoded = decodeURIComponent(subPath)
+  } catch {
+    return false
+  }
+  if (decoded.includes('\\') || decoded.startsWith('//')) return false
+  return !decoded.split('/').some((segment) => segment === '..')
 }
 
 export function isAllowedProxyTarget(rawUrl: string): boolean {
@@ -37,9 +59,13 @@ export function isAllowedProxyTarget(rawUrl: string): boolean {
     if (!['http:', 'https:'].includes(target.protocol) || target.username || target.password) {
       return false
     }
-    const host = target.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+    // 上游 Base URL 带查询参数 / 锚点时拼接路径会错位，也可能被用来夹带额外参数
+    if (target.search || target.hash) return false
+    const host = target.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '')
     if (!host) return false
     if (isLoopbackHostname(host)) return true
+    // IPv4 映射的 IPv6 地址（如 [::ffff:127.0.0.1]）能绕过下面的前缀黑名单，一律禁止
+    if (host.startsWith('::ffff:')) return false
 
     // 仅允许公网地址或本机推理服务；其他内网/链路本地地址应直连，禁止借代理访问。
     if (isIP(host) === 4) {
@@ -153,7 +179,7 @@ export function createLocalProxyMiddleware(): Connect.NextHandleFunction {
     }
 
     const providedToken = String(req.headers['x-proxy-token'] || '').trim()
-    if ((!loopback && !devProxyToken) || (devProxyToken && providedToken !== devProxyToken)) {
+    if ((!loopback && !devProxyToken) || (devProxyToken && !tokensEqual(providedToken, devProxyToken))) {
       sendProxyError(
         res,
         !loopback && !devProxyToken ? 503 : 401,
@@ -175,7 +201,7 @@ export function createLocalProxyMiddleware(): Connect.NextHandleFunction {
     }
 
     const subPath = reqUrl.slice(idx + proxyPrefix.length) || '/'
-    if (!subPath.startsWith('/') || subPath.startsWith('//')) {
+    if (!isSafeProxySubPath(subPath)) {
       sendProxyError(res, 400, 'Invalid proxy path', cors)
       return
     }

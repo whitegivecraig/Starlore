@@ -56,6 +56,7 @@ CORS = {
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Target-Base, X-Proxy-Token, x-api-key, anthropic-version, x-goog-api-key',
     'Access-Control-Max-Age': '86400',
+    'X-Content-Type-Options': 'nosniff',
 }
 
 
@@ -74,6 +75,9 @@ def is_allowed_upstream(raw_url):
         return False
     if parsed.scheme not in ('http', 'https'):
         return False
+    # 禁止内嵌凭据（会跟进 URL / 日志）、查询参数与锚点（拼接子路径时会错位）
+    if parsed.username or parsed.password or parsed.query or parsed.fragment:
+        return False
     host = (parsed.hostname or '').lower()
     if not host or host in ('localhost', '0.0.0.0') or host.endswith('.local') or host.endswith('.internal'):
         return False
@@ -87,6 +91,19 @@ def is_allowed_upstream(raw_url):
         return bool(infos) and all(_is_public_ip(info[4][0]) for info in infos)
     except OSError:
         return False
+
+
+def is_safe_sub_path(sub_path):
+    """只接受单斜杠开头的干净子路径；解码后含 .. / 反斜杠 / 协议相对地址一律拒绝。"""
+    if not sub_path.startswith('/') or sub_path.startswith('//'):
+        return False
+    try:
+        decoded = urllib.parse.unquote(sub_path)
+    except Exception:
+        return False
+    if decoded.startswith('//') or '\\' in decoded:
+        return False
+    return '..' not in decoded.split('/')
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -222,6 +239,10 @@ class SyncHandler(BaseHTTPRequestHandler):
         sub_path = raw_path[idx + len('/llm-proxy'):] if idx >= 0 else '/'
         if not sub_path.startswith('/'):
             sub_path = '/' + sub_path
+        if not is_safe_sub_path(sub_path):
+            self.drain_body()
+            self.send_json({'error': 'Invalid proxy path'}, 400)
+            return
         target_url = target_base + sub_path
 
         body = None

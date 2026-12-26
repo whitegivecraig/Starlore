@@ -6,6 +6,29 @@
 
 ---
 
+## [0.7.3] - 2026-12-26
+
+> **版本焦点：存档持久化加固（写入串行化、失败不推进基线、脏存档读写防护）与 API / 代理链路加固（出站请求护栏、SSRF 边界补齐、路径穿越与令牌比较、大小限制与 no-store）**
+
+### 存档机制加固
+
+- **持久化写入串行化与基线推进修复（`src/store/useStorePersistence.ts` / `src/utils/persistGuards.ts`）**：新增 `createSerialWriteQueue` 与 `createSerialBaselineWriter`，IndexedDB 分片写入改为串行执行，且只有事务成功才推进「已确认基线」；写入失败保留旧基线，下一次保存自动重写差异；保险库恢复回写（reseed）失败清空基线迫使下次全量写入——修复此前失败后仍按已推进基线做增量 diff 导致丢分片的隐患。
+- **脏存档读写防护（`src/utils/persistStore.ts` / `src/utils/persistGuards.ts`）**：分片写入前跳过缺 id / `messages` 非数组的坏记录并按 id 去重，单条坏数据不再拖垮整次事务；`loadShardedState` 读取时同样收敛并加 `try/catch` 兜底，避免事务回调异常卡到超时；配图剥离/还原移入 `persistGuards.ts` 并对坏会话不抛错。
+- **localStorage 快照原子回滚（`src/utils/persistStore.ts`）**：`saveLocalSnapshot` 正文与时间戳成对生效，写一半失败回滚到旧值；`loadLocalSnapshot` 拒绝非字符串脏值。
+
+### API 接口与代理加固
+
+- **客户端出站请求护栏（`src/utils/apiRequestGuard.ts` / `src/utils/llmClient.ts` / `src/utils/apiParamCompat.ts`）**：请求头值清洗 CR/LF/控制字符防注入；Base URL 仅放行 `http/https` 并拒绝内嵌凭据 / 控制字符 / 非 http 协议，代理地址拒绝 `//` 协议相对地址；错误详情截断 4,000 字符（非 JSON 报错改为保留不再被吞），SSE 未换行缓冲超 1 MB 丢弃；`formatApiError` 兜底文案同样截断。
+- **同步请求超时（`src/utils/syncClient.ts`）**：上传同步包 60s、拉取同步码 30s 超时信号，避免弱网下无限挂起。
+- **代理 / 中转三端加固（`workers/all-in-one-worker.js`、`workers/llm-proxy.js`、`workers/sync-worker.js`、`scripts/devProxyPlugin.ts`、`server/sync-relay.py`）**：SSRF 边界补齐拦截 `::ffff:` IPv4 映射地址、`127.x`、`0.x`、`100.64/10`、尾点伪装、凭据与查询参数；子路径拒绝 `..` / 编码穿越 / 反斜杠 / `//`；令牌比较改为常量时间；声明超长 `Content-Length` 提前 413；同步响应加 `Cache-Control: no-store` 与 `nosniff`，代理响应剥离 `set-cookie`。
+- **新增回归测试**：`tests/persistenceHardening.test.ts`、`tests/apiHardening.test.ts`、`tests/proxyHardening.test.ts` 共 23 项（含 fake IndexedDB 读写 / 坏数据、Worker / dev 代理 / Python 中转同口径校验）。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**｜`check:arch`：通过｜`tsc -b && vite build`：0 错误｜`check:budget`：入口 JS **115.1 / 116.0 KB**、入口 CSS **13.1 / 14.0 KB**、首屏同步 JS **193.0 / 200.0 KB**｜`npm test`：**1,204 / 1,204**（新增持久化 / API / 代理加固 23 项全绿，含 Python 中转契约组）。
+
+---
+
 ## [0.7.2] - 2026-12-26
 
 > **版本焦点：新增跨模型 HTTP 400/422 参数自适应兼容层，修复 Kimi K3（`k3`）等推理模型与中转站因 `temperature` / `max_tokens` / `reasoning_effort` / `top_p` 限制导致的连接与对话失败**
