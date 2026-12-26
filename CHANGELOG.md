@@ -6,6 +6,34 @@
 
 ---
 
+## [0.7.4] - 2026-12-27
+
+> **版本焦点：把 v0.7.3 的持久化加固外化成用户看得见的安心（上一版回滚 / 恢复诊断 / 跨标签页只读 / 存档体检），首屏主包再瘦 23 KB，并补上草稿保护、复读轻提醒与存档置顶**
+
+### 存档安心（M1）
+
+- **分片「上一版」回滚**：新增 `shardRotation.ts`（`.prev` 命名 / 5 分钟窗口节流 / 回滚计划）与 `shardPrevVault.ts`（OPFS 私有镜像与绑定备份文件夹通用的 `.prev.json` 轮转读写）。覆盖前保留一代 `.prev`；「同步与关于 → 整包数据备份」新增「上一版存档」卡片，二次确认后回滚并重载。回滚会先把结果直写 IndexedDB / OPFS 分片（`opfsPrevRollback.ts`），避免重载后被更新的旧层盖回去。原生保险库（Rust）轮转不在本版范围（本机无 cargo，需另验），`restoreFromBackupDirectory({ fromPrev: true })` 已留好回滚读取能力。
+- **启动恢复诊断**：`recoveryDiag.ts` + `chat/RecoveryBanner.tsx`。水合时记录「来自哪一层 / 比另一层新多久 / 跳过几个坏分片」；只在跳过分片或从次级层（OPFS / 原生保险库 / 旧版）恢复时出现首屏横幅，可「知道了」或导出诊断 JSON，正常冷启动保持静默。`loadShardedState` / `loadOpfsVaultState` 现在会带回被跳过的分片清单。
+- **跨标签页只读 / 接管**：`writerLease.ts` + `chat/WriterLeaseBanner.tsx`。优先 `navigator.locks`（`steal` 接管 + `BroadcastChannel` 通知被抢窗口），退回 localStorage 心跳，再退回「不支持 = 保持可写」。非 leader 窗口不写任何一层，并在顶部提示「另一个窗口正在使用这份存档」，二次确认即可接管。
+- **存档体检卡片**：`storageHealth.ts` + `settings/StorageHealthCard.tsx`。列出本地快照 / IndexedDB / OPFS / 原生保险库 / 备份文件夹各层最后写入时间、占用与存档数，上次备份距今天数；good / warn / risk 三档结论 + 建议，可重新体检、导出报告 JSON。
+- 顺手把独立保险库镜像泵抽成 `store/vaultMirror.ts`（行为不变），给 `useStorePersistence.ts` 腾出行数；`persistGuards.ts` 新增 `collectSkippedShardIds` / `withTimeout`、`persistStore.ts` 新增 `getShardedVaultInfo`。
+
+### 首屏减重（M2）
+
+- `SessionsDrawer` / `SessionsPanel`（`App.tsx`）、`TopBar`、`ChatStageLayer`、`ChatOverlays`（`ChatView.tsx`）改 `lazyWithRetry` 按需加载；窄屏首屏后空闲预取存档列表分块；`SessionImportPreview` 从 `SessionsDrawer` 抽出独立成组件。
+- 实测：入口 JS gzip **115.1 → 91.6 KB**、首屏同步 JS **193.0 → 169.7 KB**；`scripts/bundleBudget.ts` 棘轮收紧 **116 → 94 KB**（首屏 200 → 174 KB）。
+- E2E 补上懒加载分块的等待（输入区 / 顶栏 / 联机入口），并新增第 19 步「输入框草稿刷新后仍能恢复」。
+
+### 日常手感（M3）
+
+- **输入框草稿保护**：`draftStore.ts` + `chat/useDrafts.ts`。草稿按会话存本机 `uiPrefs`（不进存档 / 不进同步包）：400 ms 节流写、20k 字符上限、14 天过期自动丢弃，刷新 / 崩溃 / 切窗口后再切回来还能接着写。
+- **长线复读轻提醒**：`repetitionHint.ts` + `chat/RepetitionHintBar.tsx`。生成结束后对最新一条 assistant 回复做一次重复度检测（自身重复 ∪ 与上一条重复），命中给非阻塞提示：「开启强防复读」（把已有 `antiRepeat` 切到 strong）/「重新生成」/「忽略」。
+- **存档置顶 / 只看置顶**：`sessionPrefs.ts` + `SessionPins.tsx` + `sessionPinsStore.ts`。置顶只存本机偏好（200 条上限），同组内置顶优先，提供「只看置顶」筛选，已删除的存档自动剔出。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**｜`check:arch`：通过｜`tsc -b && vite build`：0 错误｜`check:budget`：入口 JS **91.6 / 94.0 KB**、入口 CSS **13.1 / 14.0 KB**、首屏同步 JS **169.7 / 174.0 KB**｜`bench:perf`：四项全 PASS｜`npm test`：**1,228 / 1,228**（新增 `tests/dailyUX.test.ts` 9 项、`tests/storageHardeningUX.test.ts` 15 项）｜`npm run test:e2e`：**19 步全过，0 page errors**。
+
 ## [0.7.3] - 2026-12-26
 
 > **版本焦点：存档持久化加固（写入串行化、失败不推进基线、脏存档读写防护）与 API / 代理链路加固（出站请求护栏、SSRF 边界补齐、路径穿越与令牌比较、大小限制与 no-store）**

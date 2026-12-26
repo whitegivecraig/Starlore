@@ -12,9 +12,9 @@ AIGC:
 
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/Starlore/issues) 中补充建议或认领感兴趣的方向。
 
-> **当前版本：v0.7.3**（2026-12-26）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
+> **当前版本：v0.7.4**（2026-12-27）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 > **v0.6.5 细化任务书**：[`docs/archive/v0.6.5-plan.md`](docs/archive/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。
-> **v0.7.4 细化任务书**：[`docs/v0.7.4-plan.md`](docs/v0.7.4-plan.md)（存档安心 / 首屏减重 / 日常手感，规划中）。
+> **v0.7.4 细化任务书**：[`docs/v0.7.4-plan.md`](docs/v0.7.4-plan.md)（存档安心 / 首屏减重 / 日常手感，已落地）。
 > **v0.6.6 细化任务书**：[`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0）。
 > **v0.7.0 细化任务书**：[`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)（记忆引擎 3.0 / 持久化减层 / 生态兼容，核心切片已落地）。
 > **v0.6.0 细化任务书**：[`docs/archive/v0.6.0-plan.md`](docs/archive/v0.6.0-plan.md)（记忆引擎 2.0 / 探针升级 / 工程收口）。
@@ -159,14 +159,14 @@ AIGC:
 - [x] **移动端 / 桌面体验收口（M2，v0.6.1 收口）**：全局安全区变量（`--safe-top` / `--safe-bottom`）、顶栏与抽屉刘海适配、375px 移动端无溢出 E2E 校验、超长同步码「存为文件」主按钮引导。
 - [x] **包体基线与发版门禁（M4，v0.6.1 部分收口）**：`Cargo.toml` 补齐 `[profile.release]`，E2E 扩至 15 步（Windows/APK 实测体积基线与演示包剥离留给后续版本）。
 
-### v0.7.4 —— 看得见的安心、开得快、手感顺（计划中）
+### v0.7.4 —— 看得见的安心、开得快、手感顺
 
 > 任务书：[`docs/v0.7.4-plan.md`](docs/v0.7.4-plan.md)。基线为 v0.7.3（1,204 单测 / E2E 18 步 / 入口 gzip 115.1 KB），不新增 Schema 字段、不扩设置面板、不引入依赖。
 
-- [ ] **M1 存档安心**：Web 侧三层分片「上一版」回滚（`shardRotation.ts` + OPFS / 绑定文件夹轮转）、启动恢复诊断横幅（`recoveryDiag.ts`，说明来源 / 时间差 / 跳过几个坏分片，可导出）、跨标签页只读 / 接管（`writerLease.ts`）、存档体检卡片（`storageHealth.ts` + 挂进现有备份区的 `StorageHealthCard.tsx`）；Rust 原生层轮转不排（本机无 cargo，需另验）。
-- [ ] **M2 首屏减重**：`SessionsDrawer`（`App.tsx:6-7`）、`TopBar` / `ChatOverlays`（`ChatView.tsx:17/19/43`）改 `lazyWithRetry` 按需加载 + `lazyPrefetch` 意图预取；`entryGzip` 棘轮 116 → 目标 ≤ 110 KB。
-- [ ] **M3 日常手感**：输入框草稿保护（`draftStore.ts`，仅 `uiPrefs`）、长线复读轻提醒（`repetitionHint.ts`，命中给「开启强防复读 / 重新生成」非阻塞选项，不改 Schema）、存档置顶 / 收藏筛选（`sessionPrefs.ts`）。
-- [ ] **M4 验收收口**：单测 / E2E 补步、四检 + `check:arch` / `check:budget` / `bench:perf` 复核。
+- [x] **M1 存档安心**：Web 侧分片「上一版」回滚（`shardRotation.ts` + `shardPrevVault.ts` + `opfsPrevRollback.ts`，OPFS / 绑定文件夹轮转 + 「上一版存档」卡片）、启动恢复诊断横幅（`recoveryDiag.ts` + `RecoveryBanner.tsx`，来源 / 时间差 / 跳过几个坏分片，可导出）、跨标签页只读 / 接管（`writerLease.ts` + `WriterLeaseBanner.tsx`，Web Locks → 心跳 → 不支持）、存档体检卡片（`storageHealth.ts` + `StorageHealthCard.tsx`）；Rust 原生层轮转不排（本机无 cargo，需另验）。
+- [x] **M2 首屏减重**：`SessionsDrawer` / `SessionsPanel`、`TopBar` / `ChatStageLayer` / `ChatOverlays` 改 `lazyWithRetry` 按需加载 + 空闲预取；`entryGzip` 实测 **115.1 → 91.6 KB**，棘轮 116 → **94 KB**（首屏同步 193.0 → **169.7 / 174 KB**）。
+- [x] **M3 日常手感**：输入框草稿保护（`draftStore.ts` + `chat/useDrafts.ts`，仅 `uiPrefs`）、长线复读轻提醒（`repetitionHint.ts` + `RepetitionHintBar.tsx`，命中给「开启强防复读 / 重新生成」非阻塞选项，不改 Schema）、存档置顶 / 只看置顶（`sessionPrefs.ts` + `SessionPins.tsx`）。
+- [x] **M4 验收收口**：单测 1,204 → **1,228**；E2E 18 → **19 步**（新增草稿恢复一步，并补懒加载分块等待）；四检 + `check:arch` / `check:budget` / `bench:perf` 全绿。
 
 ### 待办（后续版本评估）
 
