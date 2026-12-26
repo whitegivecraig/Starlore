@@ -14,6 +14,7 @@ AIGC:
 
 > **当前版本：v0.7.3**（2026-12-26）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 > **v0.6.5 细化任务书**：[`docs/archive/v0.6.5-plan.md`](docs/archive/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。
+> **v0.7.4 细化任务书**：[`docs/v0.7.4-plan.md`](docs/v0.7.4-plan.md)（存档安心 / 首屏减重 / 日常手感，规划中）。
 > **v0.6.6 细化任务书**：[`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0）。
 > **v0.7.0 细化任务书**：[`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)（记忆引擎 3.0 / 持久化减层 / 生态兼容，核心切片已落地）。
 > **v0.6.0 细化任务书**：[`docs/archive/v0.6.0-plan.md`](docs/archive/v0.6.0-plan.md)（记忆引擎 2.0 / 探针升级 / 工程收口）。
@@ -157,6 +158,15 @@ AIGC:
 - [x] **真实痛点狗食清单（M3，v0.6.0 收口）**：裸 `RM-` 邀请码解析等真实痛点修复，长剧情可测性由升级后的记忆探针（60 / 200 双模式）兜底，实测记录见 [`docs/qa/dogfood-v060-memory.md`](docs/qa/dogfood-v060-memory.md)。
 - [x] **移动端 / 桌面体验收口（M2，v0.6.1 收口）**：全局安全区变量（`--safe-top` / `--safe-bottom`）、顶栏与抽屉刘海适配、375px 移动端无溢出 E2E 校验、超长同步码「存为文件」主按钮引导。
 - [x] **包体基线与发版门禁（M4，v0.6.1 部分收口）**：`Cargo.toml` 补齐 `[profile.release]`，E2E 扩至 15 步（Windows/APK 实测体积基线与演示包剥离留给后续版本）。
+
+### v0.7.4 —— 看得见的安心、开得快、手感顺（计划中）
+
+> 任务书：[`docs/v0.7.4-plan.md`](docs/v0.7.4-plan.md)。基线为 v0.7.3（1,204 单测 / E2E 18 步 / 入口 gzip 115.1 KB），不新增 Schema 字段、不扩设置面板、不引入依赖。
+
+- [ ] **M1 存档安心**：Web 侧三层分片「上一版」回滚（`shardRotation.ts` + OPFS / 绑定文件夹轮转）、启动恢复诊断横幅（`recoveryDiag.ts`，说明来源 / 时间差 / 跳过几个坏分片，可导出）、跨标签页只读 / 接管（`writerLease.ts`）、存档体检卡片（`storageHealth.ts` + 挂进现有备份区的 `StorageHealthCard.tsx`）；Rust 原生层轮转不排（本机无 cargo，需另验）。
+- [ ] **M2 首屏减重**：`SessionsDrawer`（`App.tsx:6-7`）、`TopBar` / `ChatOverlays`（`ChatView.tsx:17/19/43`）改 `lazyWithRetry` 按需加载 + `lazyPrefetch` 意图预取；`entryGzip` 棘轮 116 → 目标 ≤ 110 KB。
+- [ ] **M3 日常手感**：输入框草稿保护（`draftStore.ts`，仅 `uiPrefs`）、长线复读轻提醒（`repetitionHint.ts`，命中给「开启强防复读 / 重新生成」非阻塞选项，不改 Schema）、存档置顶 / 收藏筛选（`sessionPrefs.ts`）。
+- [ ] **M4 验收收口**：单测 / E2E 补步、四检 + `check:arch` / `check:budget` / `bench:perf` 复核。
 
 ### 待办（后续版本评估）
 

@@ -31,6 +31,9 @@ import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { ImageLightbox } from '../MessageImage.tsx';
 import { ImageJobDock } from '../ImageJobDock.tsx';
 import { NoticeStack, LiveWorldbookStrip } from './Banners.tsx';
+import { RepetitionHintBar } from './RepetitionHintBar.tsx';
+import { RecoveryBanner } from './RecoveryBanner.tsx';
+import { WriterLeaseBanner } from './WriterLeaseBanner.tsx';
 import { Composer } from './Composer.tsx';
 import { ReplySuggestBar } from './ReplySuggestBar.tsx';
 import { useChatOverlayRuntime } from './useChatWorkbenchEvents.ts';
@@ -289,6 +292,13 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
         onCheckConnection={() => onOpenSettings('api', 'api-connection', { autoProbe: true })}
         isStreaming={gen.isStreaming}
       />
+
+      {/* 启动恢复诊断 / 跨标签页只读提示：平时不渲染，条件满足才出现 */}
+      <RecoveryBanner />
+      <WriterLeaseBanner />
+
+      {/* 长线复读轻提醒：只在生成结束后出现一次，不挡路 */}
+      <RepetitionHintBar isStreaming={gen.isStreaming} onRegenerate={(id) => void gen.regenerate(id)} />
 
       {(liveEntries.length > 0 || gen.omittedCount > 0) && (
         <LiveWorldbookStrip titles={liveEntries} omittedCount={gen.omittedCount}

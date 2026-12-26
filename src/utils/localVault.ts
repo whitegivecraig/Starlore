@@ -12,6 +12,7 @@
 
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { ChatSession } from '../types/index.ts';
+import { readShardPreferPrev, writeShardWithPrev } from './shardPrevVault.ts';
 
 export interface NativeVaultSnapshot {
   ts: number;
@@ -61,9 +62,7 @@ function getTauriInvoke(): TauriInternals['invoke'] | null {
   return typeof internals?.invoke === 'function' ? internals.invoke : null;
 }
 
-export function isTauriVaultAvailable(): boolean {
-  return getTauriInvoke() !== null;
-}
+export const isTauriVaultAvailable = (): boolean => getTauriInvoke() !== null;
 
 export async function getNativeVaultInfo(): Promise<NativeVaultInfo | null> {
   const invoke = getTauriInvoke();
@@ -347,19 +346,25 @@ export async function getLinkedBackupDirectoryName(): Promise<string | null> {
   return handle?.name || null;
 }
 
-export async function unlinkBackupDirectory(): Promise<void> {
-  await saveDirHandle(null);
+/** 读已绑定备份文件夹的名称与最近一次镜像时间（存档体检 / 回滚提示用） */
+export async function getBackupDirectoryInfo(): Promise<{ name: string; ts: number | null } | null> {
+  if (!supportsDirectoryBackup()) return null;
+  const handle = await loadSavedDirHandle();
+  if (!handle) return null;
+  try {
+    const perm = handle.queryPermission ? await handle.queryPermission({ mode: 'read' }) : 'granted';
+    if (perm !== 'granted') return { name: handle.name, ts: null };
+    const metaRaw = await readTextIfExists(handle, 'meta.json');
+    if (!metaRaw) return { name: handle.name, ts: null };
+    const ts = Number((JSON.parse(metaRaw) as Partial<VaultMetaPayload>).ts);
+    return { name: handle.name, ts: Number.isFinite(ts) && ts > 0 ? ts : null };
+  } catch {
+    return { name: handle.name, ts: null };
+  }
 }
 
-async function writeFileInDir(
-  dir: FileSystemDirectoryHandle,
-  fileName: string,
-  content: string
-): Promise<void> {
-  const fh = await dir.getFileHandle(fileName, { create: true });
-  const writable = await fh.createWritable();
-  await writable.write(content);
-  await writable.close();
+export async function unlinkBackupDirectory(): Promise<void> {
+  await saveDirHandle(null);
 }
 
 export async function mirrorShardedToBackupDirectory(
@@ -378,16 +383,16 @@ export async function mirrorShardedToBackupDirectory(
 
     const tasks: Array<Promise<void>> = [];
     if (!prev || prev.characters !== next.characters) {
-      tasks.push(writeFileInDir(handle, 'characters.json', JSON.stringify(next.characters)));
+      tasks.push(writeShardWithPrev(handle, 'characters.json', JSON.stringify(next.characters)));
     }
     if (!prev || prev.worldbooks !== next.worldbooks) {
-      tasks.push(writeFileInDir(handle, 'worldbooks.json', JSON.stringify(next.worldbooks)));
+      tasks.push(writeShardWithPrev(handle, 'worldbooks.json', JSON.stringify(next.worldbooks)));
     }
     if (!prev || prev.personas !== next.personas) {
-      tasks.push(writeFileInDir(handle, 'personas.json', JSON.stringify(next.personas)));
+      tasks.push(writeShardWithPrev(handle, 'personas.json', JSON.stringify(next.personas)));
     }
     if (!prev || prev.summaries !== next.summaries) {
-      tasks.push(writeFileInDir(handle, 'summaries.json', JSON.stringify(next.summaries)));
+      tasks.push(writeShardWithPrev(handle, 'summaries.json', JSON.stringify(next.summaries)));
     }
 
     const sessionsDir = await handle.getDirectoryHandle('sessions', { create: true });
@@ -397,13 +402,13 @@ export async function mirrorShardedToBackupDirectory(
     }
     for (const s of next.sessions) {
       if (prevMap.get(s.id) !== s) {
-        tasks.push(writeFileInDir(sessionsDir, `${s.id}.json`, JSON.stringify(s)));
+        tasks.push(writeShardWithPrev(sessionsDir, `${s.id}.json`, JSON.stringify(s)));
       }
     }
 
     await Promise.all(tasks);
     // 只有数据分片全部成功才提交 meta，防止恢复时把不完整镜像误判为最新版本。
-    await writeFileInDir(handle, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
+    await writeShardWithPrev(handle, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
     markBackupDone(ts);
     return true;
   } catch {
@@ -463,7 +468,7 @@ async function readTextIfExists(
   }
 }
 
-export async function restoreFromBackupDirectory(): Promise<{
+export async function restoreFromBackupDirectory(opts?: { fromPrev?: boolean }): Promise<{
   ok: boolean;
   json?: string;
   folderName?: string;
@@ -480,19 +485,23 @@ export async function restoreFromBackupDirectory(): Promise<{
     ).showDirectoryPicker;
     const handle = await picker({ mode: 'readwrite' });
 
-    const metaRaw = await readTextIfExists(handle, 'meta.json');
+    const readFrom = (name: string) =>
+      opts?.fromPrev ? readShardPreferPrev(handle, name) : readTextIfExists(handle, name);
+    const metaRaw = await readFrom('meta.json');
     if (metaRaw) {
       const meta = JSON.parse(metaRaw) as VaultMetaPayload;
       const [charsRaw, wbsRaw, personasRaw, summariesRaw] = await Promise.all([
-        readTextIfExists(handle, 'characters.json'),
-        readTextIfExists(handle, 'worldbooks.json'),
-        readTextIfExists(handle, 'personas.json'),
-        readTextIfExists(handle, 'summaries.json'),
+        readFrom('characters.json'),
+        readFrom('worldbooks.json'),
+        readFrom('personas.json'),
+        readFrom('summaries.json'),
       ]);
       const sessionsDir = await handle.getDirectoryHandle('sessions');
       const sessions: ChatSession[] = [];
       for (const sid of meta.sessionIds ?? []) {
-        const sRaw = await readTextIfExists(sessionsDir, `${sid}.json`);
+        const sRaw = opts?.fromPrev
+          ? await readShardPreferPrev(sessionsDir, `${sid}.json`)
+          : await readTextIfExists(sessionsDir, `${sid}.json`);
         if (sRaw) {
           sessions.push(JSON.parse(sRaw) as ChatSession);
         }

@@ -8,6 +8,7 @@
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { ChatSession } from '../types/index.ts';
 import { buildVaultMeta, type VaultMetaPayload } from './localVault.ts';
+import { writeShardWithPrev } from './shardPrevVault.ts';
 
 const OPFS_ROOT_DIR = 'starlore-vault';
 const OPFS_SESSIONS_DIR = 'sessions';
@@ -66,7 +67,7 @@ export interface OpfsFileLike {
 
 let writeQueue: Promise<void> = Promise.resolve();
 
-function sanitizeShardId(id: string): string {
+export function sanitizeShardId(id: string): string {
   const clean = id.replace(/[^a-zA-Z0-9_-]/g, '');
   return clean || 'default';
 }
@@ -78,7 +79,7 @@ export function isOpfsAvailable(): boolean {
   );
 }
 
-async function getOpfsRootDir(
+export async function getOpfsRootDir(
   customRoot?: OpfsDirectoryLike,
   create = false
 ): Promise<{ vaultDir: OpfsDirectoryLike; sessionsDir: OpfsDirectoryLike } | null> {
@@ -97,7 +98,7 @@ async function getOpfsRootDir(
   }
 }
 
-async function readTextFile(dir: OpfsDirectoryLike, name: string): Promise<string | null> {
+export async function readTextFile(dir: OpfsDirectoryLike, name: string): Promise<string | null> {
   try {
     const fh = await dir.getFileHandle(name, { create: false });
     const file = await fh.getFile();
@@ -173,16 +174,16 @@ export async function saveShardedOpfsVault(
     const jobs: Array<Promise<void>> = [];
 
     if (!prev || prev.characters !== next.characters) {
-      jobs.push(writeTextFile(vaultDir, 'characters.json', JSON.stringify(next.characters)));
+      jobs.push(writeShardWithPrev(vaultDir, 'characters.json', JSON.stringify(next.characters)));
     }
     if (!prev || prev.worldbooks !== next.worldbooks) {
-      jobs.push(writeTextFile(vaultDir, 'worldbooks.json', JSON.stringify(next.worldbooks)));
+      jobs.push(writeShardWithPrev(vaultDir, 'worldbooks.json', JSON.stringify(next.worldbooks)));
     }
     if (!prev || prev.personas !== next.personas) {
-      jobs.push(writeTextFile(vaultDir, 'personas.json', JSON.stringify(next.personas)));
+      jobs.push(writeShardWithPrev(vaultDir, 'personas.json', JSON.stringify(next.personas)));
     }
     if (!prev || prev.summaries !== next.summaries) {
-      jobs.push(writeTextFile(vaultDir, 'summaries.json', JSON.stringify(next.summaries)));
+      jobs.push(writeShardWithPrev(vaultDir, 'summaries.json', JSON.stringify(next.summaries)));
     }
 
     const prevMap = new Map<string, ChatSession>((prev?.sessions ?? []).map((s) => [s.id, s]));
@@ -191,7 +192,7 @@ export async function saveShardedOpfsVault(
       nextIds.add(s.id);
       if (prevMap.get(s.id) !== s) {
         jobs.push(
-          writeTextFile(sessionsDir, `${sanitizeShardId(s.id)}.json`, JSON.stringify(s))
+          writeShardWithPrev(sessionsDir, `${sanitizeShardId(s.id)}.json`, JSON.stringify(s))
         );
       }
     }
@@ -209,7 +210,7 @@ export async function saveShardedOpfsVault(
 
     await Promise.all(jobs);
     if (metaChanged || jobs.length > 0) {
-      await writeTextFile(vaultDir, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
+      await writeShardWithPrev(vaultDir, 'meta.json', JSON.stringify(buildVaultMeta(next, ts)));
     }
     return true;
   });
@@ -223,7 +224,7 @@ export async function saveShardedOpfsVault(
 
 export async function loadOpfsVaultState(
   customRoot?: OpfsDirectoryLike
-): Promise<{ state: Partial<PersistedState>; ts: number } | null> {
+): Promise<{ state: Partial<PersistedState>; ts: number; skipped: string[] } | null> {
   if (!customRoot && !isOpfsAvailable()) return null;
   const dirs = await getOpfsRootDir(customRoot, false);
   if (!dirs) return null;
@@ -243,13 +244,14 @@ export async function loadOpfsVaultState(
 
     const sessionIds = Array.isArray(meta.sessionIds) ? meta.sessionIds : [];
     const sessions: ChatSession[] = [];
+    const skipped: string[] = [];
     for (const sid of sessionIds) {
       const raw = await readTextFile(sessionsDir, `${sanitizeShardId(sid)}.json`);
       if (!raw) continue;
       try {
         sessions.push(JSON.parse(raw) as ChatSession);
       } catch {
-        /* skip corrupted shard */
+        skipped.push(`session:${sid}`);
       }
     }
 
@@ -272,6 +274,7 @@ export async function loadOpfsVaultState(
     return {
       state,
       ts: typeof meta.ts === 'number' ? meta.ts : Date.now(),
+      skipped,
     };
   } catch {
     return null;

@@ -62,6 +62,8 @@ import { getOpfsVaultInfo, type OpfsVaultInfo } from '../../utils/opfsVault.ts';
 import { readImportFile } from '../../utils/importAssets.ts';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { Alert, Badge, Button, SectionCard } from '../ui/index.ts';
+import { StorageHealthCard } from './StorageHealthCard.tsx';
+import { PrevVersionCard } from './PrevVersionCard.tsx';
 
 const SyncModal = lazyWithRetry(() =>
   import('../SyncModal.tsx').then((m) => ({ default: m.SyncModal }))
@@ -483,6 +485,10 @@ export const SyncAndAboutPanel: React.FC = () => {
             </>
           )}
         </div>
+
+        {/* 存档体检 + 上一版回滚：两块独立的懒加载小卡片，不把主面板继续堆长 */}
+        <StorageHealthCard />
+        <PrevVersionCard />
 
         <div className="flex flex-wrap gap-2">
           <Button size="sm" icon={<Download className="h-3.5 w-3.5" />} onClick={handleExport}>

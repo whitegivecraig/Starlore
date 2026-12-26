@@ -40,6 +40,7 @@ import type { ChatMessage, Character, MessageImage } from '../types/index.ts';
 import { composeVisibleTo } from '../utils/worldState.ts';
 import { resolveBackdropUrl } from '../utils/backdropPrefs.ts';
 import { useChatWorkbenchEvents } from './chat/useChatWorkbenchEvents.ts';
+import { useDrafts } from './chat/useDrafts.ts';
 import { ChatOverlays, ChatStageLayer } from './chat/ChatOverlays.tsx';
 
 interface ChatViewProps {
@@ -164,8 +165,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     mood: mainAffection.mood,
   });
 
-  /** 每个存档独立的草稿：切存档回来还能接着写 */
-  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  /** 每个存档独立的草稿（内存 + 本机草稿保护，见 chat/useDrafts）：切存档回来还能接着写 */
+  const { setDrafts, input, setInput } = useDrafts(activeSession.id);
   const [editingMsgId, setEditingMsgId] = useState<string | null>(null);
   const [editingText, setEditingText] = useState('');
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -188,13 +189,6 @@ export const ChatView: React.FC<ChatViewProps> = ({
     imageConfig: mediaConfig.image,
     setMessageImage,
   });
-
-  const input = drafts[activeSession.id] ?? '';
-  const setInput = (value: string) => {
-    setDrafts((prev) =>
-      prev[activeSession.id] === value ? prev : { ...prev, [activeSession.id]: value }
-    );
-  };
 
   const {
     speak,

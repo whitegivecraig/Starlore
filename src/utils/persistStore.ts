@@ -1,6 +1,7 @@
 import type { PersistedState } from '../store/useAppStore.ts';
 import type { ChatSession } from '../types/index.ts';
 import {
+  collectSkippedShardIds,
   isExternalizableMediaUrl,
   isStorableSession,
   mediaKeyFor,
@@ -8,6 +9,7 @@ import {
   sanitizeStoredEntities,
   sanitizeStoredSessions,
   stripSessionMedia,
+  withTimeout,
 } from './persistGuards.ts';
 
 /**
@@ -60,6 +62,8 @@ export interface Snapshot {
 export interface ShardedLoadResult {
   state: Partial<PersistedState>;
   ts: number;
+  /** 读盘时被跳过的坏记录（形如 `session:<id>` / `characters:#2`），供恢复诊断展示 */
+  skipped?: string[];
 }
 
 interface MetaRecord {
@@ -184,14 +188,6 @@ function openDb(): Promise<IDBDatabase | null> {
     };
   });
   return dbPromise;
-}
-
-/** 事务也可能因为标签页被挂起而迟迟不回调，给一个兜底时间 */
-function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
-  ]);
 }
 
 function sessionMessagesOf(session: ChatSession) {
@@ -379,9 +375,17 @@ export async function loadShardedState(): Promise<ShardedLoadResult | null> {
             const sessions = sanitizeStoredSessions(sessionsReq.result).map((s) =>
               restoreSessionMedia(s, mediaMap)
             );
+            const skipped = [
+              ...collectSkippedShardIds(sessionsReq.result, 'session', true),
+              ...collectSkippedShardIds(charsReq.result, 'characters'),
+              ...collectSkippedShardIds(wbsReq.result, 'worldbooks'),
+              ...collectSkippedShardIds(personasReq.result, 'personas'),
+              ...collectSkippedShardIds(summariesReq.result, 'summaries'),
+            ];
 
             resolve({
               ts: Number(meta.ts) || 0,
+              skipped,
               state: {
                 characters: sanitizeStoredEntities<PersistedState['characters'][number]>(charsReq.result),
                 worldbooks: sanitizeStoredEntities<PersistedState['worldbooks'][number]>(wbsReq.result),
@@ -460,5 +464,35 @@ export async function clearAllSnapshots(): Promise<void> {
     }
   } catch {
     /* 删不掉也不影响下次启动 */
+  }
+}
+
+export interface ShardedVaultInfo {
+  exists: boolean;
+  ts: number | null;
+  sessionCount: number;
+}
+
+/** 轻量读 IndexedDB 分片 meta（只取时间戳 / 会话数，不读正文）：存档体检用 */
+export async function getShardedVaultInfo(): Promise<ShardedVaultInfo> {
+  const db = await openDb();
+  if (!db) return { exists: false, ts: null, sessionCount: 0 };
+  try {
+    const metaTx = db.transaction([STORE_META], 'readonly');
+    const metaReq = metaTx.objectStore(STORE_META).get(LEGACY_KEY);
+    const meta = await new Promise<MetaRecord | undefined>((resolve) => {
+      metaReq.onsuccess = () => resolve(metaReq.result as MetaRecord | undefined);
+      metaReq.onerror = () => resolve(undefined);
+    });
+    const countTx = db.transaction([STORE_SESSIONS], 'readonly');
+    const countReq = countTx.objectStore(STORE_SESSIONS).count();
+    const sessionCount = await new Promise<number>((resolve) => {
+      countReq.onsuccess = () => resolve(Number(countReq.result) || 0);
+      countReq.onerror = () => resolve(0);
+    });
+    if (!meta) return { exists: false, ts: null, sessionCount };
+    return { exists: true, ts: Number(meta.ts) || null, sessionCount };
+  } catch {
+    return { exists: false, ts: null, sessionCount: 0 };
   }
 }

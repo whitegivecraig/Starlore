@@ -28,6 +28,10 @@ import {
   type SessionGroupSortMode,
 } from '../utils/sessionSort.ts';
 import { CHAT_FIND_REQUEST_EVENT } from '../utils/workbenchEvents.ts';
+import { SessionImportPreview } from './SessionImportPreview.tsx';
+import { sortPinnedFirst } from '../utils/sessionPrefs.ts';
+import { PinnedOnlyToggle, SessionPinButton } from './SessionPins.tsx';
+import { prunePins, usePinnedSessions } from './sessionPinsStore.ts';
 import { AvatarInline } from './Avatar.tsx';
 import {
   Alert,
@@ -78,6 +82,8 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
   const [newChatWorldbookId, setNewChatWorldbookId] = useState('__inherit__');
   const [query, setQuery] = useState('');
   const [sortMode, setSortMode] = useState<SessionGroupSortMode>('recent');
+  const [onlyPinned, setOnlyPinned] = useState(false);
+  const { pinned, count: pinnedCount, toggle: togglePinned } = usePinnedSessions();
   const [parsedBundle, setParsedBundle] = useState<ParsedImport | null>(null);
   const [includeAttachedAssets, setIncludeAttachedAssets] = useState(true);
   const [storyDrafts, setStoryDrafts] = useState<StoryDraft[]>([]);
@@ -109,10 +115,16 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
     [sessions, characters, query]
   );
 
+  // 置顶项排在同组最前；列表上的「只看置顶」只影响展示，不改存档本身
+  useEffect(() => {
+    prunePins(sessions.map((s) => s.id));
+  }, [sessions]);
+
   // 按世界观分组：存档标题不必改，列表直接显示「世界观 → 存档」的归属
   const groupedSessions = useMemo(() => {
+    const scoped = onlyPinned ? filtered.filter((s) => pinned.has(s.id)) : filtered;
     const groups = new Map<string, { name: string; items: typeof sessions }>();
-    for (const s of filtered) {
+    for (const s of scoped) {
       const bookId = resolvedWorldbookId(s, characters);
       const key = bookId || '__none__';
       const name = worldbooks.find((w) => w.id === bookId)?.name || '未绑定世界观';
@@ -124,8 +136,11 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
       .sort((a, b) =>
         a.name === '未绑定世界观' ? 1 : b.name === '未绑定世界观' ? -1 : a.name.localeCompare(b.name)
       )
-      .map((group) => ({ ...group, items: sortSessionsInGroup(group.items, sortMode) }));
-  }, [filtered, characters, worldbooks, sortMode]);
+      .map((group) => ({
+        ...group,
+        items: sortPinnedFirst(sortSessionsInGroup(group.items, sortMode), pinned),
+      }));
+  }, [filtered, characters, worldbooks, sortMode, onlyPinned, pinned]);
 
   // 有任意存档设置了时间线锚点、或列表本身有多个存档时，才露出排序切换，避免旧档单一存档时被打扰
   const hasTimelineAnchor = useMemo(
@@ -316,131 +331,35 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
         </div>
       )}
 
-      {/* 导入存档/整包预览 */}
-      {showImportPreview && (
-        <div className="space-y-2 border-b border-line bg-inset p-3">
-          <div className="text-[11px] font-medium text-fg">
-            {draft
-              ? `导入存档预览 · ${draft.messages.length} 条消息`
-              : '导入资产并新建存档'}
-            {storyDrafts.length > 1 ? `（共 ${storyDrafts.length} 段）` : ''}
-          </div>
-          {hasBundleAssets && (
-            <div className="space-y-1.5 rounded-lg border border-line bg-raised px-2.5 py-2 text-[11px] text-fg-muted">
-              <div>
-                随附资产：
-                {[
-                  parsedBundle.worldbooks.length > 0
-                    ? `${parsedBundle.worldbooks.length} 本世界书`
-                    : '',
-                  parsedBundle.characters.length > 0
-                    ? `${parsedBundle.characters.length} 个角色`
-                    : '',
-                  parsedBundle.personas && parsedBundle.personas.length > 0
-                    ? `${parsedBundle.personas.length} 个面具`
-                    : '',
-                  draft?.summaries?.length
-                    ? `${draft.summaries.length} 条摘要`
-                    : '',
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </div>
-              {draft && (
-                <label className="flex items-center gap-1.5 text-fg cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={includeAttachedAssets}
-                    onChange={(e) => setIncludeAttachedAssets(e.target.checked)}
-                    className="accent-accent"
-                  />
-                  一并导入随附的世界书与角色卡并自动绑定
-                </label>
-              )}
-            </div>
-          )}
-          {storyDrafts.length > 1 && (
-            <Select
-              value={String(draftIndex)}
-              onChange={(e) => pickDraft(Number(e.target.value))}
-              aria-label="选择要导入的剧情"
-            >
-              {storyDrafts.map((d, i) => (
-                <option key={`${d.title}-${i}`} value={i}>
-                  {d.title}（{d.messages.length} 条）
-                </option>
-              ))}
-            </Select>
-          )}
-          <Input
-            value={storyTitle}
-            onChange={(e) => setStoryTitle(e.target.value)}
-            placeholder="存档名称"
-            aria-label="导入存档名称"
-          />
-          {(!includeAttachedAssets || !hasBundleAssets) && (
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="主角">
-              <Select
-                value={storyCharacterId}
-                onChange={(e) => setStoryCharacterId(e.target.value)}
-                aria-label="导入剧情主角"
-              >
-                {characters.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="我的身份">
-              <Select
-                value={storyPersonaId}
-                onChange={(e) => setStoryPersonaId(e.target.value)}
-                aria-label="导入剧情身份"
-              >
-                {personas.map((p) => (
-                  <option key={p.id} value={p.id}>
-                    {p.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-            <Field label="绑定世界书">
-              <Select
-                value={storyWorldbookId}
-                onChange={(e) => setStoryWorldbookId(e.target.value)}
-                aria-label="导入剧情世界书"
-              >
-                <option value="">无世界书</option>
-                {worldbooks.map((w) => (
-                  <option key={w.id} value={w.id}>
-                    {w.name}
-                  </option>
-                ))}
-              </Select>
-            </Field>
-          </div>
-          )}
-          {parsedBundle?.warnings && parsedBundle.warnings.length > 0 && (
-            <Alert tone="info">{parsedBundle.warnings.join('；')}</Alert>
-          )}
-          {importError && <Alert tone="danger">{importError}</Alert>}
-          <div className="flex justify-end gap-1.5">
-            <Button
-              size="xs"
-              onClick={() => {
-                setParsedBundle(null);
-                setStoryDrafts([]);
-              }}
-            >
-              取消
-            </Button>
-            <Button size="xs" variant="primary" onClick={confirmStoryImport}>
-              {includeAttachedAssets && hasBundleAssets ? '一步导入整个存档' : '导入并打开'}
-            </Button>
-          </div>
-        </div>
+      {/* 导入存档/整包预览：面板本体抽到 SessionImportPreview，状态仍由本组件持有 */}
+      {showImportPreview && parsedBundle && (
+        <SessionImportPreview
+          parsedBundle={parsedBundle}
+          draft={draft}
+          storyDrafts={storyDrafts}
+          draftIndex={draftIndex}
+          pickDraft={pickDraft}
+          includeAttachedAssets={includeAttachedAssets}
+          onIncludeAttachedAssetsChange={setIncludeAttachedAssets}
+          hasBundleAssets={hasBundleAssets}
+          storyTitle={storyTitle}
+          onStoryTitleChange={setStoryTitle}
+          storyCharacterId={storyCharacterId}
+          onStoryCharacterChange={setStoryCharacterId}
+          storyPersonaId={storyPersonaId}
+          onStoryPersonaChange={setStoryPersonaId}
+          storyWorldbookId={storyWorldbookId}
+          onStoryWorldbookChange={setStoryWorldbookId}
+          characters={characters}
+          personas={personas}
+          worldbooks={worldbooks}
+          importError={importError}
+          onCancel={() => {
+            setParsedBundle(null);
+            setStoryDrafts([]);
+          }}
+          onConfirm={confirmStoryImport}
+        />
       )}
 
       {/* 当前存档配置 */}
@@ -582,8 +501,15 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
       </div>
 
       {/* 排序切换：默认「最近」；存在时间线锚点或多个存档时提供「时间线」先后视图 */}
-      {(hasTimelineAnchor || sessions.length > 1) && (
-        <div className="flex items-center justify-end px-3 pt-1.5">
+      {(hasTimelineAnchor || sessions.length > 1 || pinnedCount > 0) && (
+        <div className="flex items-center justify-end gap-2 px-3 pt-1.5">
+          {pinnedCount > 0 && (
+            <PinnedOnlyToggle
+              onlyPinned={onlyPinned}
+              count={pinnedCount}
+              onToggle={() => setOnlyPinned((v) => !v)}
+            />
+          )}
           <div
             role="group"
             aria-label="存档排序方式"
@@ -616,9 +542,15 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
 
       {/* 存档列表 */}
       <div className="flex-1 space-y-1.5 overflow-y-auto px-3 pb-4 pt-2">
-        {filtered.length === 0 && (
+        {groupedSessions.length === 0 && (
           <EmptyState
-            title={query ? `没有匹配「${query}」的存档` : '还没有任何存档'}
+            title={
+              onlyPinned && filtered.length > 0
+                ? '还没有置顶的存档'
+                : query
+                  ? `没有匹配「${query}」的存档`
+                  : '还没有任何存档'
+            }
             hint={query ? '换个关键词试试，或者清空搜索看全部。' : '点上方「开启新剧情存档」挑一个角色开始。'}
           />
         )}
@@ -681,6 +613,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
                       {timelineBadge}
                     </Badge>
                   )}
+                  <SessionPinButton sessionId={s.id} pinned={pinned.has(s.id)} onToggle={togglePinned} />
                   <IconButton
                     size="icon-sm"
                     variant={confirmDeleteId === s.id ? 'danger' : 'ghost'}

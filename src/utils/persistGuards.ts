@@ -172,3 +172,23 @@ export function createSerialBaselineWriter<T>(
       }),
   };
 }
+/** 数出一条条坏记录是谁：坏记录只跳过自己，但要让用户知道跳过了什么 */
+export function collectSkippedShardIds(raw: unknown, kind: string, needsMessages = false): string[] {
+  if (!Array.isArray(raw)) return [];
+  const out: string[] = [];
+  raw.forEach((item, index) => {
+    const rec = item && typeof item === 'object' ? (item as { id?: unknown; messages?: unknown }) : null;
+    const hasId = typeof rec?.id === 'string' && rec.id.length > 0;
+    const valid = rec && hasId && (!needsMessages || Array.isArray(rec.messages));
+    if (!valid) out.push(`${kind}:${hasId ? (rec?.id as string) : `#${index}`}`);
+  });
+  return out;
+}
+
+/** 事务也可能因为标签页被挂起而迟迟不回调，给一个兜底时间（与 IndexedDB 无关，纯 Promise 竞速） */
+export function withTimeout<T>(promise: Promise<T>, ms: number, fallback: T): Promise<T> {
+  return Promise.race([
+    promise,
+    new Promise<T>((resolve) => setTimeout(() => resolve(fallback), ms)),
+  ]);
+}

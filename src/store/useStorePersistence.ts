@@ -20,14 +20,11 @@ import {
 import { createSerialBaselineWriter, type SerialBaselineWriter } from '../utils/persistGuards.ts';
 import {
   getNativeVaultInfo,
-  getLinkedBackupDirectoryName,
   isTauriVaultAvailable,
   listVaultSessions,
-  mirrorShardedToBackupDirectory,
   readLegacyNativeVault,
   readVaultShard,
   requestBrowserPersistence,
-  saveShardedNativeVault,
   type VaultMetaPayload,
 } from '../utils/localVault.ts';
 import {
@@ -38,8 +35,10 @@ import {
   loadOpfsMedia,
   loadOpfsVaultState,
   saveOpfsMedia,
-  saveShardedOpfsVault,
 } from '../utils/opfsVault.ts';
+import { createVaultMirror, type VaultMirror } from './vaultMirror.ts';
+import { publishRecoveryDiag, type RecoverySource } from '../utils/recoveryDiag.ts';
+import { browserWriterLease } from '../utils/writerLease.ts';
 import {
   collectMediaRefs,
   expandMediaInState,
@@ -128,10 +127,12 @@ export function useStorePersistence(
   const prevPersistedState = useRef<PersistedState | null>(null);
   const localOverflowed = useRef(hasLocalOverflowed());
   const persistTimer = useRef<number | null>(null);
-  const lastVaultMirrorTs = useRef(0);
-  const lastVaultState = useRef<PersistedState | null>(null);
-  const lastBackupDirectoryState = useRef<PersistedState | null>(null);
-  const vaultWriteQueue = useRef<Promise<void>>(Promise.resolve());
+  /** 独立保险库镜像泵：串行写、成功才推进基线，详见 store/vaultMirror.ts */
+  const vaultMirror = useRef<VaultMirror | null>(null);
+  const ensureMirror = useCallback(() => {
+    vaultMirror.current ??= createVaultMirror(setVaultError);
+    return vaultMirror.current;
+  }, []);
   /** IndexedDB 分片写入串行 + 仅成功才推进基线（见 persistGuards.createSerialBaselineWriter） */
   const idbWriter = useRef<SerialBaselineWriter<PersistedState> | null>(null);
   const ensureIdbWriter = useCallback(() => {
@@ -235,8 +236,27 @@ export function useStorePersistence(
     [runMediaGc]
   );
 
+  /**
+   * 启动水合时把「从哪一层恢复、比谁新多久、跳过几个坏分片」记录成诊断，
+   * 供恢复横幅展示（已读标记 / 导出 JSON 见 recoveryDiag.ts）。
+   */
+  const reportRecovery = useCallback(
+    (source: RecoverySource, ts: number, comparedTs?: number, skipped: readonly string[] = []) => {
+      publishRecoveryDiag({
+        source,
+        ts,
+        comparedTs,
+        skippedShards: [...skipped],
+        at: Date.now(),
+      });
+    },
+    []
+  );
+
   const persist = useCallback(
     (snapshot: PersistedState) => {
+      // 别的窗口拿着写租约时本窗口只读：不写任何一层，等用户点「接管」或去另一个窗口
+      if (browserWriterLease.role() === 'follower') return;
       const ts = Date.now();
       storedTs.current = ts;
       const persistState = sinkForPersist(snapshot);
@@ -259,66 +279,8 @@ export function useStorePersistence(
         }
       }
 
-      // 至少每 15 秒向独立保险库增量镜像一次。写入串行执行，只有成功后才推进各后端基准；
-      // 任一分片失败都会保留旧基准，后续落盘自动补写，并通过现有顶部横幅提示。
-      if (ts - lastVaultMirrorTs.current >= 15000) {
-        lastVaultMirrorTs.current = ts;
-        const run = async () => {
-          const jobs: Array<{
-            kind: 'native' | 'directory' | 'opfs';
-            start: () => Promise<boolean>;
-          }> = [];
-
-          if (isTauriVaultAvailable()) {
-            jobs.push({
-              kind: 'native',
-              start: () => saveShardedNativeVault(lastVaultState.current, persistState, ts),
-            });
-          } else {
-            const linkedDirectory = await getLinkedBackupDirectoryName();
-            if (linkedDirectory) {
-              jobs.push({
-                kind: 'directory',
-                start: () => mirrorShardedToBackupDirectory(
-                  lastBackupDirectoryState.current,
-                  persistState,
-                  ts
-                ),
-              });
-            }
-            if (isOpfsAvailable()) {
-              jobs.push({
-                kind: 'opfs',
-                start: () => saveShardedOpfsVault(lastVaultState.current, persistState, ts),
-              });
-            }
-          }
-
-          if (jobs.length === 0) return;
-          const results = await Promise.all(jobs.map((job) => job.start()));
-          let failed = false;
-          results.forEach((ok, index) => {
-            const { kind } = jobs[index];
-            if (!ok) {
-              failed = true;
-              return;
-            }
-            if (kind === 'directory') lastBackupDirectoryState.current = persistState;
-            else lastVaultState.current = persistState;
-          });
-
-          if (failed) {
-            lastVaultMirrorTs.current = 0;
-            setVaultError('独立保险库最近一次写入失败，当前更改将在下次保存时重试。请检查磁盘空间、文件夹权限，并尽快手动导出 JSON 备份。');
-          } else {
-            setVaultError(null);
-          }
-        };
-        vaultWriteQueue.current = vaultWriteQueue.current.then(run, run).catch(() => {
-          lastVaultMirrorTs.current = 0;
-          setVaultError('独立保险库写入异常，当前更改将在下次保存时重试。请尽快手动导出 JSON 备份。');
-        });
-      }
+      // 至少每 15 秒向独立保险库增量镜像一次（写入串行、成功才推进基线；失败保留旧基准并在顶部横幅提示）
+      ensureMirror().maybeMirror(persistState, ts);
 
       void shardedPromise.then((idbOk) => {
         // 全量分片稳定落盘成功后才有资格做后台 GC；失败则保留旧基准等下轮重试
@@ -332,7 +294,7 @@ export function useStorePersistence(
         }
       });
     },
-    [ensureIdbWriter, sinkForPersist, scheduleMediaGc]
+    [ensureIdbWriter, ensureMirror, sinkForPersist, scheduleMediaGc]
   );
 
   /** 从保险库恢复后把状态写回 IndexedDB 时也要先沉降，否则大存档又整包塞回去 */
@@ -349,6 +311,8 @@ export function useStorePersistence(
     if (!isTauriVaultAvailable()) {
       void requestBrowserPersistence();
     }
+    // 跨标签页写租约：拿到就是唯一写盘窗口，拿不到先只读（见 utils/writerLease.ts）
+    void browserWriterLease.acquire();
     void (async () => {
       try {
         // 先把首屏 localStorage 里的媒体引用回填，避免头像/配图短暂裂图
@@ -407,16 +371,18 @@ export function useStorePersistence(
             if (alive) {
               storedTs.current = meta.ts || Date.now();
               prevPersistedState.current = firstState;
-              lastVaultState.current = firstState;
+              ensureMirror().adopt(firstState);
               latestState.current = firstState;
               setState(firstState);
             }
+            reportRecovery('native-vault', meta.ts || Date.now(), knownTs);
 
             // 其余历史会话在后台分批恢复，避免 100MB～1GB 大存档阻塞首屏
             const restIds = allIds.filter((id) => id !== firstId);
             if (restIds.length > 0) {
               void (async () => {
                 const extra: ChatSession[] = [];
+                const skippedIds: string[] = [];
                 for (const sid of restIds) {
                   if (!alive) return;
                   const sRaw = await readVaultShard('session', sid);
@@ -424,10 +390,13 @@ export function useStorePersistence(
                     try {
                       extra.push(JSON.parse(sRaw) as ChatSession);
                     } catch {
-                      /* 单个坏分片不影响其余会话恢复 */
+                      skippedIds.push(`session:${sid}`);
                     }
                   }
                   await new Promise((r) => window.setTimeout(r, 0));
+                }
+                if (skippedIds.length > 0) {
+                  reportRecovery('native-vault', meta.ts || Date.now(), knownTs, skippedIds);
                 }
                 if (!alive || extra.length === 0) return;
                 const inflatedExtra = (await inflateState({ sessions: extra })).sessions ?? extra;
@@ -439,7 +408,7 @@ export function useStorePersistence(
                   }
                   const next = normalizePersistedState({ ...curr, sessions: merged });
                   prevPersistedState.current = next;
-                  lastVaultState.current = next;
+                  ensureMirror().adopt(next);
                   latestState.current = next;
                   reseedSharded(next, meta.ts || Date.now());
                   return next;
@@ -458,10 +427,11 @@ export function useStorePersistence(
             if (alive) {
               storedTs.current = legacyVault.ts;
               prevPersistedState.current = legacyParsed;
-              lastVaultState.current = legacyParsed;
+              ensureMirror().adopt(legacyParsed);
               latestState.current = legacyParsed;
               setState(legacyParsed);
             }
+            reportRecovery('legacy', legacyVault.ts, knownTs);
             reseedSharded(legacyParsed, legacyVault.ts);
             return;
           }
@@ -483,20 +453,23 @@ export function useStorePersistence(
                   storedTs.current = opfs.ts;
                   prevPersistedState.current = normalized;
                   latestState.current = normalized;
-                  lastVaultState.current = normalized;
+                  ensureMirror().adopt(normalized);
                   setState(normalized);
                 }
+                reportRecovery('opfs', opfs.ts, sharded.ts, opfs.skipped);
                 reseedSharded(normalized, opfs.ts);
                 return;
               }
             }
           }
           if (alive && (sharded.ts >= storedTs.current || !boot.hadLocal)) {
+            const priorTs = storedTs.current;
             const normalized = normalizePersistedState(await inflateState(sharded.state));
             storedTs.current = sharded.ts;
             prevPersistedState.current = normalized;
             latestState.current = normalized;
             setState(normalized);
+            reportRecovery('indexeddb', sharded.ts, priorTs, sharded.skipped);
           }
           return;
         }
@@ -506,13 +479,15 @@ export function useStorePersistence(
           const opfs = await loadOpfsVaultState();
           if (opfs && (opfs.state.sessions?.length || opfs.state.characters?.length)) {
             const normalized = normalizePersistedState(await inflateState(opfs.state));
+            const priorTs = storedTs.current;
             if (alive && (opfs.ts >= storedTs.current || !boot.hadLocal)) {
               storedTs.current = opfs.ts;
               prevPersistedState.current = normalized;
               latestState.current = normalized;
-              lastVaultState.current = normalized;
+              ensureMirror().adopt(normalized);
               setState(normalized);
             }
+            reportRecovery('opfs', opfs.ts, priorTs, opfs.skipped);
             reseedSharded(normalized, opfs.ts);
             return;
           }
@@ -522,12 +497,14 @@ export function useStorePersistence(
         if (idb) {
           const parsed = parsePersistedState(idb.json);
           if (parsed) {
+            const priorTs = storedTs.current;
             if (alive && idb.ts > storedTs.current) {
               storedTs.current = idb.ts;
               prevPersistedState.current = parsed;
               latestState.current = parsed;
               setState(parsed);
             }
+            reportRecovery('indexeddb', idb.ts, priorTs);
             reseedSharded(parsed, idb.ts);
             return;
           }
@@ -536,6 +513,7 @@ export function useStorePersistence(
         if (boot.hadLocal) {
           prevPersistedState.current = latestState.current;
           reseedSharded(latestState.current, storedTs.current || Date.now());
+          reportRecovery('local-snapshot', storedTs.current, knownTs);
         }
       } finally {
         if (alive) {
@@ -550,7 +528,18 @@ export function useStorePersistence(
     return () => {
       alive = false;
     };
-  }, [boot.hadLocal, inflateState, reseedSharded, scheduleMediaGc, setState]);
+  }, [boot.hadLocal, ensureMirror, inflateState, reportRecovery, reseedSharded, scheduleMediaGc, setState]);
+
+  // 另一个窗口让出租约 / 本窗口接管成功 → 立刻把当前最新状态补写一遍
+  useEffect(
+    () =>
+      browserWriterLease.subscribe(() => {
+        if (browserWriterLease.role() === 'leader' && persistEnabled.current) {
+          persist(latestState.current);
+        }
+      }),
+    [persist]
+  );
 
   // 卸载时撤掉未触发的 GC 定时器，避免组件已销毁还在后台扫盘
   useEffect(() => {
