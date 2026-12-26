@@ -50,7 +50,7 @@ export function isDeepSeekV4Model(model: string | undefined): boolean {
 function isForcedThinkingModel(model: string): boolean {
   const m = model.toLowerCase().replace(/[\s_]/g, '-');
   // Kimi K3 与 k2.7-code 官方标注「始终思考」，传 thinking.disabled 会 400
-  if (/k3(?:[-.]|$)|kimi-k3|k2\.7/.test(m)) return true;
+  if (/(?:^|[/[\]\s])k3(?:[-._\s]|$)|kimi-k3|k2\.7/.test(m)) return true;
   // 智谱 GLM-5.3/5.4（含 FLASH / FLASHX）官方明确 disabled 会报错
   if (/glm-?5\.(?:3|4)/.test(m)) return true;
   // Claude Opus/Sonnet/Fable/Mythos 5.x 部分型号拒绝 disabled
@@ -59,6 +59,10 @@ function isForcedThinkingModel(model: string): boolean {
   if (/minimax-?m2/.test(m)) return true;
   // DeepSeek R1 / reasoner 无法关闭思考
   if (/deepseek-(?:r1|reasoner)/.test(m)) return true;
+  // OpenAI o1 / o3 / o4 系列推理模型不接受 reasoning_effort: 'none'
+  if (/(?:^|[/[\]\s])o(?:1|3|4)(?:[-._\s]|$)/.test(m)) return true;
+  // 通义千问 QwQ 推理模型默认始终思考
+  if (/(?:^|[/[\]\s])qwq(?:[-._\s]|$)/.test(m)) return true;
   return false;
 }
 

@@ -8,6 +8,11 @@ import {
 } from './llmProtocols.ts';
 import { applyDisableThinkingParams } from './thinkingControl.ts';
 import { buildSamplingFields } from './samplingProfile.ts';
+import {
+  describeApiParamRule,
+  parseApiParamCompatError,
+  postChatWithParamCompat,
+} from './apiParamCompat.ts';
 import { nativeFetch } from './nativeHttp.ts';
 import { fetchAvailableModelsDetailed, normalizeRelayBaseUrl } from './llmModels.ts';
 import type { FetchAvailableModelsOptions } from './llmModels.ts';
@@ -179,24 +184,16 @@ export async function streamChatCompletion({
     apiConfig.proxyToken
   );
 
-  const response = await nativeFetch(url, {
-    method: 'POST',
+  const response = await postChatWithParamCompat({
+    url,
     headers,
+    payload,
+    protocol,
+    apiConfig,
     signal,
-    body: JSON.stringify(payload),
     stream: true,
+    fetcher: nativeFetch,
   });
-
-  if (!response.ok) {
-    let errDetail = '';
-    try {
-      const errJson = await response.json();
-      errDetail = errJson?.error?.message || JSON.stringify(errJson);
-    } catch {
-      errDetail = await response.text().catch(() => '');
-    }
-    throw new Error(`API 请求失败 (${response.status}): ${errDetail || response.statusText}`);
-  }
 
   const contentType = response.headers.get('content-type') || '';
   if (!response.body || (contentType.includes('application/json') && !contentType.includes('event-stream'))) {
@@ -346,23 +343,16 @@ export async function requestChatCompletion(params: {
     apiConfig.proxyUrl,
     apiConfig.proxyToken
   );
-  const res = await nativeFetch(url, {
-    method: 'POST',
+  const res = await postChatWithParamCompat({
+    url,
     headers,
+    payload,
+    protocol,
+    apiConfig,
     signal,
-    body: JSON.stringify(payload),
     timeoutMs: params.timeoutMs ?? DEFAULT_CHAT_TIMEOUT_MS,
+    fetcher: nativeFetch,
   });
-  if (!res.ok) {
-    let detail = '';
-    try {
-      const errJson = await res.json();
-      detail = errJson?.error?.message || JSON.stringify(errJson);
-    } catch {
-      detail = await res.text().catch(() => '');
-    }
-    throw new Error(`API 请求失败 (${res.status}): ${detail || res.statusText}`);
-  }
   const data = (await res.json()) as Record<string, unknown>;
   const { text, finishReason } = extractNonStreamText(protocol, data);
   if (finishReason) params.onFinishReason?.(finishReason);
@@ -487,9 +477,16 @@ export function formatApiError(
       hint: '请求太频繁或额度用尽，等一会儿再试，或换一个 Key。',
     };
   }
-  if (status === '400') {
+  if (status === '400' || status === '422') {
+    const paramRule = parseApiParamCompatError(Number(status), raw);
+    if (paramRule) {
+      return {
+        title: `请求参数不被该模型接受（${status}）`,
+        hint: `模型「${model}」${describeApiParamRule(paramRule)}。请调整对应设置或换用兼容模型后重试。`,
+      };
+    }
     return {
-      title: '请求被拒绝（400）',
+      title: `请求被拒绝（${status}）`,
       hint: `多半是模型名或参数不被支持（当前模型：${model}）。可以试试关掉「关闭思考」或调小 max_tokens。`,
     };
   }

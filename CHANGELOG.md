@@ -6,6 +6,27 @@
 
 ---
 
+## [0.7.2] - 2026-12-26
+
+> **版本焦点：新增跨模型 HTTP 400/422 参数自适应兼容层，修复 Kimi K3（`k3`）等推理模型与中转站因 `temperature` / `max_tokens` / `reasoning_effort` / `top_p` 限制导致的连接与对话失败**
+
+### 修复与增强
+
+- **跨模型 HTTP 400 / 422 参数自适应兼容层（`src/utils/apiParamCompat.ts`）**：因中转站常给模型起自定义别名（如 `k3`），改为「报错精确解析 + 多轮有限原地重试（最多 4 次）+ 会话级规则缓存（按 `protocol + baseUrl + model` 记忆）」：
+  - **固定 / 不支持 `temperature`**：修复 Kimi K2.5/K3（如 `invalid temperature: only 1 is allowed for this model`）、OpenAI o1/o3/o4/gpt-5（`Only the default (1) value is supported`）等模型在「测试对话连接」（`temperature: 0`）与主对话（默认 `0.75`）下的 400 失败；自动改写为允许值或移除字段并缓存。
+  - **`max_tokens` → `max_completion_tokens`**：适配 OpenAI o1/o3/o4/gpt-5 及严格中转站（含 `deprecated in favor of` 与中文报错）。
+  - **互斥与思考控制参数降级**：适配 Anthropic Claude 4.x/5.x 的 `temperature` 与 `top_p` 互斥（保留 `temperature` 移除 `top_p`）、Gemini `thinkingBudget: 0` 不可关闭（移除 `generationConfig.thinkingConfig`）、强制思考模型的 `reasoning_effort` / `thinking` / `enable_thinking` / `chat_template_kwargs` / `think` / `reasoning` 被拒，以及严格云端模型拒绝可选采样/惩罚字段（`top_p`、`top_k`、`min_p`、`presence_penalty`、`frequency_penalty`、`repeat_penalty`、`repetition_penalty`、`repeat_last_n`、`dry_*`）。
+  - **中转站报错兼容加固**：`readApiErrorDetail` 支持 `{ error: { message } }`、`{ error: "..." }`、`{ message }`、`{ msg }`、`{ detail }` 及嵌套转义 JSON 字符串（LiteLLM / New-API 套壳报错）；支持 HTTP `422`（FastAPI / vLLM / Pydantic）；补齐中文报错及 OpenAI `Unrecognized request argument supplied` 措辞，并修复 `valid value` 子串误匹配 `Invalid value` 的边界 Bug。
+- **统一接入流式与非流式链路（`src/utils/llmClient.ts`）**：`streamChatCompletion` 与 `requestChatCompletion` 共用 `postChatWithParamCompat`（主对话、测试对话连接、旁路模型测试与全部后台任务一并生效）；`formatApiError` 同步补充 `400` / `422` 参数限制中文指引。
+- **补充已知强制思考模型跳过（`src/utils/thinkingControl.ts`）**：将 OpenAI `o1` / `o3` / `o4` 与通义千问 `qwq` 纳入 `isForcedThinkingModel`，并兼容 `[官转]o3-mini`、`[特价]k3`、`openai/o3-pro` 等渠道前缀，首包避免注入 `reasoning_effort: 'none'`。
+- **仓库卫生与地址统一**：已将全仓（源码 / 配置 / 文档 / 模板 / 单测）旧仓库地址 `whitegivecraig/textai` 统一更新为 `whitegivecraig/Starlore`；归档 `v0.5.0`–`v0.7.0` 历史计划书至 `docs/archive/`；修复 `scripts/sandbox-csp-check.mjs` 将临时浏览器配置目录移至系统 `os.tmpdir()` 并在退出后带重试清理。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**｜`check:arch`：通过｜`tsc -b && vite build`：0 错误｜`check:budget`：入口 JS **114.8 / 116.0 KB**、入口 CSS **13.1 / 14.0 KB**、首屏同步 JS **192.6 / 200.0 KB**｜`npm test`：**1,181 / 1,181**（新增 `tests/apiParamCompat.test.ts` 11 项全绿）。
+
+---
+
 ## [0.7.1] - 2026-12-25
 
 > **版本焦点：修复 Windows 下 WebView2 GPU 进程崩溃（如 RX 7900 XT + 虚拟显示器）导致的启动白屏，新增三级兼容渲染模式与自动降级兜底**

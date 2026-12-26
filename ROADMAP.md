@@ -12,7 +12,7 @@ AIGC:
 
 本文档记录 **星语剧场（Starlore / textai）** 接下来的演进方向。欢迎在 [Issues](https://github.com/whitegivecraig/Starlore/issues) 中补充建议或认领感兴趣的方向。
 
-> **当前版本：v0.7.1**（2026-12-25）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
+> **当前版本：v0.7.2**（2026-12-26）。已发布能力见「已完成」，未完成项按版本归入「近期」与「中长期」。
 > **v0.6.5 细化任务书**：[`docs/archive/v0.6.5-plan.md`](docs/archive/v0.6.5-plan.md)（M1 + M2 已在 v0.6.5 落地）。
 > **v0.6.6 细化任务书**：[`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0）。
 > **v0.7.0 细化任务书**：[`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)（记忆引擎 3.0 / 持久化减层 / 生态兼容，核心切片已落地）。
