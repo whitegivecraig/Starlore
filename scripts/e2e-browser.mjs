@@ -1133,10 +1133,12 @@ try {
   await cdp.call('Page.reload', { ignoreCache: false });
   await waitForExpr(
     cdp,
-    // 输入区（ChatOverlays 懒加载分块）挂载后布局才稳定：否则锚点位移会被分块落地打断
-    `return document.querySelectorAll('[data-msg-id]').length > 0 && document.body.innerText.includes('显示更早消息') && !!document.querySelector('textarea[aria-label="输入你的发言"]');`,
+    // 顶栏（TopBar）与输入区（ChatOverlays）懒加载分块均挂载后布局才稳定：否则锚点位移会被分块落地打断
+    `return document.querySelectorAll('[data-msg-id]').length > 0 && document.body.innerText.includes('显示更早消息') && !!document.querySelector('header') && !!document.querySelector('textarea[aria-label="输入你的发言"]');`,
     'long conversation paged view'
   );
+  // 等待首屏气泡进场动画（.animate-msg-in 220ms translateY）落定后再采样视口顶部锚点
+  await sleep(320);
   await cdp.call('Page.removeScriptToEvaluateOnNewDocument', {
     identifier: longSeedScript.identifier,
   });

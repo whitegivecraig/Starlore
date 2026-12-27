@@ -6,6 +6,33 @@
 
 ---
 
+## [0.7.5] - 2026-12-27
+
+> **版本焦点：扩展平台 v2 与核心架构插件化收口（Manifest/Bridge v2 + 独立 IDB KV + 双槽位 + 纯函数注册表 + 静态 Feed v2），并大幅补齐与 SillyTavern / RisuAI 站外生态的数据兼容性**
+
+### 扩展运行时与安全加固
+
+- **存量 Bug 与权限漏洞修复**：修复《潮汐之下》内置状态栏同步调用 `Starlore.getVars()` 崩溃、示范扩展 `prompt()` 改内联输入；聊天气泡内联 HTML 卡片默认降权为 `['vars:read']`（需写变量时逐卡授权）；`sandboxBridge.ts` 统一 `sanitizeSingleVar` / `sanitizeVarPatch` 拦截原型污染与 `NaN`/`Infinity`；新增 `starlore-error` 沙箱错误捕获通道与外框折叠报错徽标；`StageDock` 接入专用 `STAGE_CSP`；补齐 `packLinter` 扩展静态体检并在 `ModulePackModal` 导入前自动预检。
+- **Extension Manifest v2 / Bridge v2 / 独立 KV / 双槽位**：新增 `extensionManifestV2.ts`（兼容 v1、`vars:write:<prefix>` 前缀写权限、升级权限 diff 二次确认）、独立 IndexedDB KV `extensionKv.ts`（`starlore-ext-kv`，单扩展上限 256 KB，不入 `PersistedState` 与 LLM 上下文）、`Bridge v2` 异步 RPC（`storage.*` / `ui.toast` / `ui.dialog` / `bus.*`、`directive:send` 1 次/3 秒限流）与轻量 `ExtensionSlot`（`composer-bar` 透传指令发送、`message-footer` 仅挂最新一条 AI 回复防并发 iframe）。
+
+### 核心架构插件化与包体瘦身
+
+- **五大超长文件毕业（≤500 行）**：`src/types/index.ts`（563 → 6 行，按域拆分全量兼容导出）、`SandboxFrame.tsx`（606 → 365→498 行）、`promptBuilder.ts`（859 → 484 行，抽出 `promptStages.ts`）、`llmClient.ts`（523 → 474 行，收口 `LLM_PROTOCOL_ADAPTERS`）、`DiscoverModal.tsx`（545 → 469 行）；基线由 42 降至 **37 条**。
+- **统一注册表与事件总线**：新增零 DOM 强类型 `eventBus.ts`（双向桥接 `workbenchEvents.ts`）、接通 `TurnPostHookRegistry`；新增单一数据源 `macroRegistry.ts`（`MacroDef` + `ReplyDirective`，`macroEngine.ts` 204 → 106 行）；合并 `modelDialects.ts`、收口 `VaultAdapter`（`vaultAdapter.ts`）与 `MediaProviderAdapter`（消除 `mediaSpeech`/`mediaImage` 厂商硬编码）；预留首屏 0 B `toolHooks.ts` / `createWebhookBridge`、联机游标 `getEventsAfterCursor` / `packHint`、环境音离线覆盖 `setAmbientSourceOverride`，并产出 [docs/extensibility.md](docs/extensibility.md)。
+- **首屏优化**：`usePricingPhase` 彻底改为动态按需加载 `pricingCatalog` 与 `pricingClock`（消除 Vite 动态导入告警，入口 JS gzip 维持 **93.4 / 94.0 KB**）。
+
+### 站外生态与资产包兼容
+
+- **SillyTavern 原生 World Info / Lorebook 无损兼容**：`cardImport.ts` 与 `worldbookMatch.ts` 补齐单数 `key`/`keysecondary`、`disable: true`、`selective: false`、`useProbability: false`、驼峰 `caseSensitive`/`matchWholeWords`/`scanDepth`/`preventRecursion`/`excludeRecursion` 与 `group` 互斥组；修复 `promptBuilder.ts` 提前将历史转小写导致 `case_sensitive` 失效的问题，并支持关键词内展开 `{{char}}`/`{{user}}`。
+- **`.jsonl` 聊天记录与 `.charx` 容器导入**：新增 `jsonlImport.ts` 支持 SillyTavern / TavernAI / AgnAI `.jsonl` 聊天记录导入（保留 `swipes`/`swipe_id`）及独立 `regex_scripts` JSON 解析；新增零依赖懒加载 `charxImport.ts`（原生 `DecompressionStream('deflate-raw')`、8 MB 单文件 / 32 MB 总解压防炸弹硬限、路径穿越拦截、音频自动映射 `bgmUrl`、头像压缩），已接通文件导入与三处选择器。
+- **宏、正则作用域、角色卡与预设增强**：修复 `{{Char}}`/`{{User}}` 大小写不敏感并保持无参宏先于 `{{setvar}}` 求值，补齐 `{{newline}}`/`{{trim}}`/`{{isotime}}`/`{{isodate}}`/`{{persona}}`/`{{scenario}}`/`{{original}}`/`{{getglobalvar}}` 等社区高频宏；`TextRule` 支持 `placement`/`markdownOnly`/`promptOnly`/`minDepth`/`maxDepth`/`trimStrings`/`substituteRegex`（状态栏 `maxDepth: 0` 仅作用于最新楼层）；运行期消费角色卡 `extensions.depth_prompt`；PNG `ccv3` 损坏时自动回退 `chara`；ST Preset 保留带正文占位符、按 `injection_order` 排序、提取 `samplingPatch` 并支持反向导出 `exportStPromptPresetJson`；`starlorePack` 升级 v2（纯世界书/主题/预设/扩展包、`bgmUrl` 去重、`customTheme` 禁外链、独立 `packLedger` 台账）与静态订阅源 `Feed v2`（HTTPS + SHA-256 + `minAppVersion` + `scripts/build-feed.mjs`）。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**（546 files）｜`check:arch`：**PASS（37/37 基线）**｜`tsc -b && vite build`：**0 错误 0 告警**｜`check:budget`：入口 JS **93.4 / 94.0 KB**、CSS **13.2 / 14.0 KB**、首屏同步 JS **171.5 / 174.0 KB**｜`npm test`：**1,313 / 1,313**｜`bench:perf`：全过（千楼 `buildPromptMessages` **31.0 ms**）｜`test:csp`：**PASS(strict)**｜`test:e2e`：**ALL PASSED（0 page errors）**。
+
+---
+
 ## [0.7.4] - 2026-12-27
 
 > **版本焦点：把 v0.7.3 的持久化加固外化成用户看得见的安心（上一版回滚 / 恢复诊断 / 跨标签页只读 / 存档体检），首屏主包再瘦 23 KB，并补上草稿保护、复读轻提醒与存档置顶**
