@@ -2,6 +2,8 @@ import type { ImportedCharacter } from './cardImport.ts';
 import { uid } from './id.ts';
 import { isLocalBaseUrl } from './llmClient.ts';
 import { normalizePlotPlan } from './plotPlan.ts';
+import { compareSemver, normalizeSha256, parsePackDependencies, parsePackSummary, parseSemver, type FeedPackSummary, type FeedSchemaVersion } from './feedRegistry.ts';
+export * from './feedRegistry.ts';
 import { readUiPrefJson, writeUiPref } from './uiPrefs.ts';
 import type {
   ApiConfig,
@@ -33,6 +35,8 @@ export interface DiscoverCardItem {
   firstMessage: string;
   exampleDialogue?: string;
   relationships?: string;
+  /** 多源合并时标记来源订阅 URL */
+  sourceUrl?: string;
   worldbook?: {
     name: string;
     description?: string;
@@ -42,8 +46,9 @@ export interface DiscoverCardItem {
 }
 
 export interface DiscoverFeed {
-  name: string;
-  license: string;
+  /** 订阅源 schema 版本：1（兼容旧清单）或 2（支持 sha256/依赖/摘要） */
+  schemaVersion?: FeedSchemaVersion;
+  name: string; license: string; description?: string; homepage?: string; generatedAt?: string;
   items: DiscoverCardItem[];
   /** 模组工坊索引：可直接安装的 .starlorepack 列表（可缺省） */
   packs: DiscoverPackItem[];
@@ -306,6 +311,10 @@ export interface DiscoverPackItem {
   sizeBytes?: number;
   /** 远程 .starlorepack 地址；与内联 pack 二选一 */
   downloadUrl?: string;
+  /** v2：包原始文本 SHA-256（安装前强校验）与依赖包 ID 列表 */
+  sha256?: string; dependencies?: string[]; summary?: FeedPackSummary; updatedAt?: string;
+  /** 多源合并时标记来源订阅 URL */
+  sourceUrl?: string;
   /** 订阅源内联的完整 .starlorepack（离线直装） */
   pack?: unknown;
   /** 该包推荐的硬件预设 */
@@ -355,6 +364,7 @@ export function parseDiscoverFeedJson(rawText: string): DiscoverFeed {
 
   const feedLicense = asStr(root?.license, '未声明（导入前请自行确认授权）');
   const feedName = asStr(root?.name, '自定义订阅源');
+  const schemaVersion: FeedSchemaVersion = root?.schemaVersion === 2 ? 2 : 1;
 
   const items: DiscoverCardItem[] = [];
   for (let i = 0; i < (rawItems?.length ?? 0); i += 1) {
@@ -433,6 +443,7 @@ export function parseDiscoverFeedJson(rawText: string): DiscoverFeed {
     const size = typeof obj.sizeBytes === 'number' && Number.isFinite(obj.sizeBytes)
       ? Math.max(0, Math.round(obj.sizeBytes))
       : undefined;
+    const deps = parsePackDependencies(obj.dependencies);
     packs.push({
       id: asStr(obj.id, `pack-${i}`),
       name,
@@ -444,37 +455,27 @@ export function parseDiscoverFeedJson(rawText: string): DiscoverFeed {
       minAppVersion: asStr(obj.minAppVersion) || undefined,
       sizeBytes: size,
       downloadUrl: downloadUrl || undefined,
+      sha256: normalizeSha256(obj.sha256),
+      ...(deps.length > 0 ? { dependencies: deps } : {}),
+      summary: parsePackSummary(obj.summary),
+      updatedAt: asStr(obj.updatedAt) || undefined,
       pack: inlinePack,
       hardwarePresets: asPresetIds(obj.hardwarePresets),
     });
   }
 
-  return { name: feedName, license: feedLicense, items, packs };
+  return {
+    schemaVersion, name: feedName, license: feedLicense,
+    description: asStr(root?.description) || undefined,
+    homepage: asStr(root?.homepage) || undefined,
+    generatedAt: asStr(root?.generatedAt) || undefined,
+    items, packs,
+  };
 }
 
 /* ───────────────── 版本检测（语义化版本，纯函数） ───────────────── */
 
 export type PackUpdateState = 'new' | 'update' | 'same' | 'downgrade' | 'unknown';
-
-/** 解析 1.2.3 / v1.2 / 0.4.0-beta 这类版本号；非法输入返回 null */
-export function parseSemver(value: unknown): [number, number, number] | null {
-  if (typeof value !== 'string') return null;
-  const match = value.trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?/i);
-  if (!match) return null;
-  return [Number(match[1]) || 0, Number(match[2]) || 0, Number(match[3]) || 0];
-}
-
-/** 语义化版本比较：a>b 返回 1，相等 0，a<b 返回 -1；无法解析时按相等处理 */
-export function compareSemver(a: unknown, b: unknown): number {
-  const left = parseSemver(a);
-  const right = parseSemver(b);
-  if (!left || !right) return 0;
-  for (let i = 0; i < 3; i += 1) {
-    if (left[i] > right[i]) return 1;
-    if (left[i] < right[i]) return -1;
-  }
-  return 0;
-}
 
 export function isNewerVersion(candidate: unknown, base: unknown): boolean {
   return compareSemver(candidate, base) > 0;
