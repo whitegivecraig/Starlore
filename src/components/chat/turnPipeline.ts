@@ -19,6 +19,7 @@ import {
 } from '../../utils/npcCast.ts';
 import { parsePlotProgress, stripPlotProgress } from '../../utils/plotPlan.ts';
 import { extractVariableUpdates, type VariableMap } from '../../utils/macroEngine.ts';
+import { VARIABLE_DIRECTIVE_IDS, defaultReplyDirectiveRegistry, type ReplyDirectiveRegistry } from '../../utils/macroRegistry.ts';
 import { dedupeContinuation } from '../../utils/continuation.ts';
 import { inferSpeakerFromBody, parseSpeakerMarker } from '../../utils/speakerMarker.ts';
 import { TURN_END_EVENT, type TurnEndDetail } from '../../utils/workbenchEvents.ts';
@@ -38,6 +39,8 @@ export interface TurnFinalizeInput {
   excludeNames?: string[];
   /** 把标记里的名字对回角色卡 / 面具 / 主角；不传则不做解析 */
   resolveSpeaker?: (name: string) => Responder | null;
+  /** 可选回复指令注册表（缺省使用应用级 defaultReplyDirectiveRegistry） */
+  directiveRegistry?: ReplyDirectiveRegistry;
 }
 
 /** 回合结算结果：落库 extra、登记、toast、事件广播都从这里取数 */
@@ -59,6 +62,8 @@ export interface TurnSettlement {
   variablesChanged: boolean;
   /** 正文是否相对原始输出发生了变化（决定是否要回写消息） */
   textChanged: boolean;
+  /** 自定义已注册回复指令的解析结果（仅命中时存在） */
+  directives?: Record<string, unknown[]>;
 }
 
 /**
@@ -86,6 +91,14 @@ export function finalizeTurnReply(input: TurnFinalizeInput): TurnSettlement {
   const plotDone = parsePlotProgress(body);
   body = stripPlotProgress(body);
 
+  // 4b) 已注册的其余内联回复指令（如 <MyTag>...</MyTag>）：单一数据源统一提取并剥离
+  const directiveRegistry = input.directiveRegistry ?? defaultReplyDirectiveRegistry;
+  const directiveParsed = directiveRegistry.extract(body, { excludeIds: VARIABLE_DIRECTIVE_IDS });
+  if (directiveParsed.changed) {
+    body = directiveParsed.cleanedText.replace(/\n{3,}/g, '\n\n').trimEnd();
+  }
+  const hasDirectives = Object.keys(directiveParsed.results).length > 0;
+
   // 5) 没有显式标记时，从清洗后的正文推断发言人（仅 auto 模式）
   let responder = speaker.name ? resolveSpeaker(speaker.name) : null;
   if (!responder && input.autoCandidates?.length) {
@@ -109,6 +122,7 @@ export function finalizeTurnReply(input: TurnFinalizeInput): TurnSettlement {
     variables: varParsed.changed ? varParsed.variables : null,
     variablesChanged: varParsed.changed,
     textChanged: cleanText !== input.raw,
+    ...(hasDirectives ? { directives: directiveParsed.results } : {}),
   };
 }
 
