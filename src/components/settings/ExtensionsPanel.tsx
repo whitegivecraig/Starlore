@@ -17,15 +17,22 @@ import type { ExtensionPermission, StarloreExtension } from '../../types/index.t
 import { generateExtensionFromContext } from '../../utils/extensionGenerator.ts';
 import { downloadTextFile } from '../../utils/fileDownload.ts';
 import {
+  describePermissionV2,
+  EXTENSION_MOUNT_SLOT_LABELS,
+  getExtensionSlots,
+} from '../../utils/extensionManifestV2.ts';
+import {
   ALL_EXTENSION_PERMISSIONS,
   BUILTIN_SAMPLE_EXTENSIONS,
+  diffExtensionPermissions,
   exportExtensionJson,
+  normalizeExtensionManifest,
   parseExtensionInput,
-  PERMISSION_LABELS,
   STARTER_EXTENSION_TEMPLATE,
+  type ExtensionPermissionDiff,
 } from '../../utils/extensionRegistry.ts';
 import { SandboxFrame } from '../SandboxFrame.tsx';
-import { Alert, Badge, Button, EmptyState, IconButton, Input, Switch, Textarea } from '../ui/index.ts';
+import { Alert, Badge, Button, EmptyState, IconButton, Input, Modal, Switch, Textarea } from '../ui/index.ts';
 
 const EXTENSION_PRESETS = [
   'TRPG 状态卡：显示 HP/SAN/金币 与常用 1d20/1d100 检定快捷按钮',
@@ -35,14 +42,8 @@ const EXTENSION_PRESETS = [
 
 export const ExtensionsPanel: React.FC = () => {
   const {
-    extensions = [],
-    apiConfig,
-    activeCharacter,
-    activeWorldbook,
-    activeSession,
-    upsertExtension,
-    toggleExtension,
-    deleteExtension,
+    extensions = [], apiConfig, activeCharacter, activeWorldbook, activeSession,
+    upsertExtension, toggleExtension, deleteExtension,
   } = useAppStore();
   const [rawJson, setRawJson] = useState('');
   const [notice, setNotice] = useState<string | null>(null);
@@ -52,7 +53,33 @@ export const ExtensionsPanel: React.FC = () => {
   const [aiDraft, setAiDraft] = useState<StarloreExtension | null>(null);
   const [refineNote, setRefineNote] = useState('');
   const [previewId, setPreviewId] = useState<string | null>(null);
+  const [upgradeQueue, setUpgradeQueue] = useState<
+    Array<{ ext: StarloreExtension; diff: ExtensionPermissionDiff }>
+  >([]);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const installWithDiffCheck = (ext: StarloreExtension): boolean => {
+    const existing = extensions.find((e) => e.id === ext.id);
+    if (existing) {
+      const prevNorm = normalizeExtensionManifest(existing as unknown as Record<string, unknown>);
+      const nextNorm = normalizeExtensionManifest(ext as unknown as Record<string, unknown>);
+      const diff = diffExtensionPermissions(prevNorm.permissions, nextNorm.permissions);
+      if (diff.escalated) {
+        setUpgradeQueue((q) => [...q, { ext, diff }]);
+        return false;
+      }
+    }
+    upsertExtension(ext);
+    return true;
+  };
+
+  const pendingUpgrade = upgradeQueue[0] ?? null;
+  const confirmUpgrade = () => {
+    if (!pendingUpgrade) return;
+    upsertExtension(pendingUpgrade.ext);
+    setNotice(`已确认授权并升级扩展「${pendingUpgrade.ext.name}」`);
+    setUpgradeQueue((q) => q.slice(1));
+  };
 
   const handleImportFiles = async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -64,18 +91,13 @@ export const ExtensionsPanel: React.FC = () => {
     for (const file of files) {
       try {
         const ext = parseExtensionInput(await file.text(), file.name);
-        upsertExtension(ext);
-        installedNames.push(ext.name);
+        if (installWithDiffCheck(ext)) installedNames.push(ext.name);
       } catch (err) {
         failed.push(`${file.name}: ${err instanceof Error ? err.message : '导入失败'}`);
       }
     }
-    if (installedNames.length > 0) {
-      setNotice(`已安装 ${installedNames.length} 个扩展：${installedNames.join('、')}`);
-    }
-    if (failed.length > 0) {
-      setError(failed.join('；'));
-    }
+    if (installedNames.length > 0) setNotice(`已安装 ${installedNames.length} 个扩展：${installedNames.join('、')}`);
+    if (failed.length > 0) setError(failed.join('；'));
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -91,24 +113,18 @@ export const ExtensionsPanel: React.FC = () => {
     setNotice(null);
     try {
       const ext = parseExtensionInput(text);
-      upsertExtension(ext);
+      if (installWithDiffCheck(ext)) setNotice(`已安装扩展「${ext.name}」`);
       setRawJson('');
-      setNotice(`已安装扩展「${ext.name}」`);
     } catch (err) {
       setError(err instanceof Error ? err.message : '解析扩展内容失败');
     }
   };
 
   const togglePermission = (ext: StarloreExtension, perm: ExtensionPermission) => {
-    const has = ext.permissions.includes(perm);
-    const next = has
+    const next = ext.permissions.includes(perm)
       ? ext.permissions.filter((p) => p !== perm)
       : [...ext.permissions, perm];
-    upsertExtension({
-      ...ext,
-      permissions: next,
-      updatedAt: Date.now(),
-    });
+    upsertExtension({ ...ext, permissions: next, updatedAt: Date.now() });
   };
 
   const handleCopyStarter = async () => {
@@ -173,28 +189,15 @@ export const ExtensionsPanel: React.FC = () => {
         </p>
         <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
           <input
-            ref={fileInputRef}
-            type="file"
-            multiple
+            ref={fileInputRef} type="file" multiple
             accept=".json,.html,.htm,application/json,text/html"
             aria-label="导入扩展 JSON 或 HTML"
-            onChange={(e) => void handleImportFile(e)}
-            className="hidden"
+            onChange={(e) => void handleImportFile(e)} className="hidden"
           />
-          <Button
-            size="sm"
-            icon={<Sparkles className="h-3.5 w-3.5" />}
-            onClick={handleInstallSample}
-            title="安装内置 MIT 原创示范扩展（随身行囊）"
-          >
+          <Button size="sm" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={handleInstallSample} title="安装内置 MIT 原创示范扩展（随身行囊）">
             安装示范扩展
           </Button>
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Upload className="h-3.5 w-3.5" />}
-            onClick={() => fileInputRef.current?.click()}
-          >
+          <Button size="sm" variant="primary" icon={<Upload className="h-3.5 w-3.5" />} onClick={() => fileInputRef.current?.click()}>
             导入 JSON / HTML
           </Button>
         </div>
@@ -271,14 +274,14 @@ export const ExtensionsPanel: React.FC = () => {
                 )}
               </div>
               <div className="flex flex-wrap gap-1">
-                {aiDraft.permissions.map((perm) => (
-                  <Badge
-                    key={perm}
-                    tone={perm === 'vars:write' || perm === 'directive:send' ? 'warn' : 'info'}
-                  >
-                    {PERMISSION_LABELS[perm].label}
-                  </Badge>
-                ))}
+                {aiDraft.permissions.map((perm) => {
+                  const meta = describePermissionV2(perm);
+                  return (
+                    <Badge key={perm} tone={meta.sensitive ? 'warn' : 'info'}>
+                      {meta.label}
+                    </Badge>
+                  );
+                })}
               </div>
             </div>
 
@@ -292,25 +295,10 @@ export const ExtensionsPanel: React.FC = () => {
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <Input
-                value={refineNote}
-                onChange={(e) => setRefineNote(e.target.value)}
-                placeholder="一句话微调（如：把血条改成红色进度条，加一个休息回血按钮）"
-                className="flex-1 min-w-[180px]"
-              />
-              <Button
-                size="xs"
-                disabled={aiGenerating || !refineNote.trim()}
-                onClick={() => void handleGenerateAi(true)}
-              >
-                微调重生成
-              </Button>
-              <Button size="xs" variant="primary" onClick={handleInstallDraft}>
-                安装并启用
-              </Button>
-              <Button size="xs" variant="ghost" onClick={() => setAiDraft(null)}>
-                丢弃
-              </Button>
+              <Input value={refineNote} onChange={(e) => setRefineNote(e.target.value)} placeholder="一句话微调（如：把血条改成红色进度条，加一个休息回血按钮）" className="flex-1 min-w-[180px]" />
+              <Button size="xs" disabled={aiGenerating || !refineNote.trim()} onClick={() => void handleGenerateAi(true)}>微调重生成</Button>
+              <Button size="xs" variant="primary" onClick={handleInstallDraft}>安装并启用</Button>
+              <Button size="xs" variant="ghost" onClick={() => setAiDraft(null)}>丢弃</Button>
             </div>
           </div>
         )}
@@ -337,6 +325,9 @@ export const ExtensionsPanel: React.FC = () => {
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="text-sm font-medium text-fg">{ext.name}</span>
                     <Badge tone="neutral">v{ext.version}</Badge>
+                    {getExtensionSlots(ext).map((s) => (
+                      <Badge key={s} tone="info">{EXTENSION_MOUNT_SLOT_LABELS[s]}</Badge>
+                    ))}
                     {ext.author && <span className="text-[11px] text-fg-subtle">{ext.author}</span>}
                   </div>
                   {ext.description && (
@@ -345,27 +336,12 @@ export const ExtensionsPanel: React.FC = () => {
                 </div>
 
                 <div className="flex shrink-0 items-center gap-1.5">
-                  <Switch
-                    checked={ext.enabled}
-                    onChange={(checked) => toggleExtension(ext.id, checked)}
-                    label=""
-                  />
-                  <IconButton
-                    label={previewId === ext.id ? '收起实时预览' : '在当前页实时预览'}
-                    onClick={() => setPreviewId((cur) => (cur === ext.id ? null : ext.id))}
-                  >
-                    {previewId === ext.id ? (
-                      <EyeOff className="h-4 w-4 text-accent" />
-                    ) : (
-                      <Eye className="h-4 w-4" />
-                    )}
+                  <Switch checked={ext.enabled} onChange={(checked) => toggleExtension(ext.id, checked)} label="" />
+                  <IconButton label={previewId === ext.id ? '收起实时预览' : '在当前页实时预览'} onClick={() => setPreviewId((cur) => (cur === ext.id ? null : ext.id))}>
+                    {previewId === ext.id ? <EyeOff className="h-4 w-4 text-accent" /> : <Eye className="h-4 w-4" />}
                   </IconButton>
-                  <IconButton label="导出扩展 JSON" onClick={() => handleExport(ext)}>
-                    <Download className="h-4 w-4" />
-                  </IconButton>
-                  <IconButton label="删除扩展" onClick={() => deleteExtension(ext.id)}>
-                    <Trash2 className="h-4 w-4" />
-                  </IconButton>
+                  <IconButton label="导出扩展 JSON" onClick={() => handleExport(ext)}><Download className="h-4 w-4" /></IconButton>
+                  <IconButton label="删除扩展" onClick={() => deleteExtension(ext.id)}><Trash2 className="h-4 w-4" /></IconButton>
                 </div>
               </div>
 
@@ -373,18 +349,14 @@ export const ExtensionsPanel: React.FC = () => {
                 <span className="text-[11px] text-fg-subtle">权限（点击切换）：</span>
                 {ALL_EXTENSION_PERMISSIONS.map((perm) => {
                   const granted = ext.permissions.includes(perm);
-                  const meta = PERMISSION_LABELS[perm];
+                  const meta = describePermissionV2(perm);
                   return (
                     <button
-                      key={perm}
-                      type="button"
-                      onClick={() => togglePermission(ext, perm)}
+                      key={perm} type="button" onClick={() => togglePermission(ext, perm)}
                       title={`${meta.label}：${meta.desc}（点击${granted ? '收回' : '授予'}）`}
                       className={`rounded-full border px-2 py-0.5 text-[11px] transition-colors cursor-pointer ${
                         granted
-                          ? perm === 'directive:send' || perm === 'vars:write'
-                            ? 'border-warn-line bg-warn-soft text-warn-fg font-medium'
-                            : 'border-info-line bg-info-soft text-info-fg font-medium'
+                          ? meta.sensitive ? 'border-warn-line bg-warn-soft text-warn-fg font-medium' : 'border-info-line bg-info-soft text-info-fg font-medium'
                           : 'border-line bg-inset/50 text-fg-subtle line-through opacity-75 hover:opacity-100'
                       }`}
                     >
@@ -400,6 +372,7 @@ export const ExtensionsPanel: React.FC = () => {
                     沙盒实时预览（旁白指令在「本场档案」中可触发真实发送）
                   </div>
                   <SandboxFrame
+                    extId={ext.id}
                     html={ext.html}
                     title={ext.name}
                     permissions={ext.permissions}
@@ -464,6 +437,29 @@ export const ExtensionsPanel: React.FC = () => {
           </div>
         </div>
       </details>
+
+      {pendingUpgrade && (
+        <Modal
+          open z={70} onClose={() => setUpgradeQueue((q) => q.slice(1))}
+          title={`权限升级确认：${pendingUpgrade.ext.name}`} maxWidthClass="max-w-md"
+          footer={
+            <div className="flex justify-end gap-2">
+              <Button size="sm" variant="ghost" onClick={() => setUpgradeQueue((q) => q.slice(1))}>取消升级</Button>
+              <Button size="sm" variant="primary" onClick={confirmUpgrade}>确认升级并授权</Button>
+            </div>
+          }
+        >
+          <div className="space-y-2 text-xs text-fg-muted">
+            <p className="text-fg">新版本（v{pendingUpgrade.ext.version}）请求以下新增敏感权限，请确认是否信任：</p>
+            <ul className="space-y-1">
+              {pendingUpgrade.diff.addedSensitive.map((p) => {
+                const m = describePermissionV2(p);
+                return <li key={p} className="rounded border border-warn-line bg-warn-soft px-2 py-1 text-warn-fg"><strong>{m.label}</strong>（{p}）— {m.desc}</li>;
+              })}
+            </ul>
+          </div>
+        </Modal>
+      )}
     </div>
   );
 };

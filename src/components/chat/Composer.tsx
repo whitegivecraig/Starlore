@@ -16,6 +16,7 @@ import {
 import type { Character, UserPersona } from '../../types/index.ts';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
 import { AvatarInline } from '../Avatar.tsx';
+import { ExtensionSlot } from '../ExtensionSlot.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
 import { AUTO_REPLY } from './types.ts';
@@ -216,6 +217,7 @@ export const Composer: React.FC<ComposerProps> = ({
   return (
     <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 pt-2.5 pb-[max(0.625rem,var(--safe-bottom))] sm:px-3">
       <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
+      <ExtensionSlot slot="composer-bar" />
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），

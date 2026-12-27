@@ -1,5 +1,26 @@
 import type { ExtensionPermission, StarloreExtension } from '../types/index.ts';
+import {
+  diffExtensionPermissions,
+  isVarWriteAllowed,
+  normalizeExtensionManifest,
+  normalizeMountSlots,
+  normalizePermissionsV2,
+  type ExtensionManifestV2,
+  type ExtensionMountSlot,
+  type ExtensionPermissionDiff,
+  type ExtensionPermissionV2,
+} from './extensionManifestV2.ts';
 import { uid } from './id.ts';
+
+export {
+  diffExtensionPermissions,
+  isVarWriteAllowed,
+  normalizeExtensionManifest,
+  type ExtensionManifestV2,
+  type ExtensionMountSlot,
+  type ExtensionPermissionDiff,
+  type ExtensionPermissionV2,
+};
 
 export const ALL_EXTENSION_PERMISSIONS: ExtensionPermission[] = [
   'vars:read',
@@ -23,8 +44,8 @@ export const PERMISSION_LABELS: Record<ExtensionPermission, { label: string; des
 const PERMISSION_SET = new Set<string>(ALL_EXTENSION_PERMISSIONS);
 
 export function hasExtensionPermission(
-  permissions: ExtensionPermission[] | undefined,
-  perm: ExtensionPermission
+  permissions: readonly string[] | undefined,
+  perm: ExtensionPermission | ExtensionPermissionV2
 ): boolean {
   return Array.isArray(permissions) && permissions.includes(perm);
 }
@@ -66,6 +87,13 @@ export function parseExtensionInput(rawText: string, fileName?: string): Starlor
     if (/(?:getRoomInfo|onRoomChange)\s*\(/.test(trimmed)) {
       detectedPerms.push('room:read');
     }
+    const extraPerms: ExtensionPermissionV2[] = [];
+    if (/(?:storageGet|storage\.get)\s*\(/.test(trimmed)) extraPerms.push('storage:read');
+    if (/(?:storageSet|storageDelete|storage\.(?:set|delete))\s*\(/.test(trimmed)) extraPerms.push('storage:write');
+    if (/(?:\btoast|ui\.toast)\s*\(/.test(trimmed)) extraPerms.push('ui:toast');
+    if (/(?:\bdialog|ui\.dialog)\s*\(/.test(trimmed)) extraPerms.push('ui:dialog');
+    if (/(?:busPublish|bus\.pub)\s*\(/.test(trimmed)) extraPerms.push('bus:pub');
+    if (/(?:busSubscribe|bus\.sub)\s*\(/.test(trimmed)) extraPerms.push('bus:sub');
     return {
       id: uid('ext'),
       name,
@@ -73,7 +101,7 @@ export function parseExtensionInput(rawText: string, fileName?: string): Starlor
       description: fileName ? `从 ${fileName} 导入的 HTML 沙盒扩展` : '单文件 HTML 沙盒扩展',
       mount: 'side-panel',
       enabled: true,
-      permissions: detectedPerms,
+      permissions: [...detectedPerms, ...extraPerms] as ExtensionPermission[],
       html: trimmed,
       updatedAt: Date.now(),
     };
@@ -115,29 +143,41 @@ export function parseExtensionInput(rawText: string, fileName?: string): Starlor
   if (!name) throw new Error('扩展包缺少 name（或 display_name / title）字段');
   if (!html) throw new Error('扩展包缺少 html（或 template / script）字段');
 
-  return {
+  const isV2 = obj.manifestVersion === 2;
+  const slots = isV2 || Array.isArray(obj.slots) || typeof obj.mount === 'string'
+    ? normalizeMountSlots(obj.slots, obj.mount)
+    : (['side-panel'] as ExtensionMountSlot[]);
+  const permissions = normalizePermissionsV2(obj.permissions) as ExtensionPermission[];
+
+  const result = {
+    ...(isV2 ? { manifestVersion: 2 as const } : {}),
     id: pickStr('id') || uid('ext'),
     name,
     version: pickStr('version') || '1.0.0',
     description: pickStr('description', 'desc'),
     author: pickStr('author') || undefined,
-    mount: 'side-panel',
+    mount: slots[0] ?? 'side-panel',
+    ...(Array.isArray(obj.slots) ? { slots } : {}),
     enabled: typeof obj.enabled === 'boolean' ? obj.enabled : true,
-    permissions: normalizePermissions(obj.permissions),
+    permissions,
     html,
     updatedAt: Date.now(),
   };
+  return result as StarloreExtension;
 }
 
 export function exportExtensionJson(ext: StarloreExtension): string {
+  const extV2 = ext as StarloreExtension & { manifestVersion?: number; slots?: ExtensionMountSlot[] };
   return JSON.stringify(
     {
+      ...(extV2.manifestVersion === 2 ? { manifestVersion: 2 } : {}),
       id: ext.id,
       name: ext.name,
       version: ext.version,
       description: ext.description,
       author: ext.author,
       mount: ext.mount,
+      ...(Array.isArray(extV2.slots) && extV2.slots.length > 0 ? { slots: extV2.slots } : {}),
       permissions: ext.permissions,
       html: ext.html,
     },
