@@ -17,9 +17,12 @@ import {
   type StarlorePackSummary,
 } from '../../utils/starlorePack.ts';
 import { normalizePlotPlan } from '../../utils/plotPlan.ts';
+import { adaptForeignPackText } from '../../utils/packAdapters.ts';
+import { precheckStarlorePack, type PackPrecheckResult } from '../../utils/packPrecheck.ts';
+import { ModulePackPrecheck } from './ModulePackPrecheck.tsx';
 import { downloadTextFile } from '../../utils/fileDownload.ts';
 import { applyUiSkin, readStoredUiSkin, type UiSkinId } from '../../utils/uiSkins.ts';
-import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from '../ui/index.ts';
+import { Alert, Button, Field, Input, Modal, Switch, Textarea } from '../ui/index.ts';
 
 export type ModulePackMode = 'export' | 'import';
 
@@ -104,6 +107,8 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
   const [preview, setPreview] = useState<{
     parsed: ParsedStarlorePack;
     summary: StarlorePackSummary;
+    precheck: PackPrecheckResult;
+    notes: string[];
   } | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
 
@@ -163,25 +168,39 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
     try {
       const text = await file.text();
       setImportText(text);
-      inspect(text);
+      inspect(text, file.name.replace(/\.[^.]+$/, ''));
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '读取文件失败');
     }
   };
 
-  const inspect = (raw: string) => {
+  const inspect = (raw: string, fallbackName = '导入的外部模组包') => {
     resetFeedback();
     setPreview(null);
     if (!raw.trim()) {
       setErrorMsg('请先选择 .starlorepack 文件或粘贴内容');
       return;
     }
-    const parsed = parseStarlorePack(raw);
+    let parsed = parseStarlorePack(raw);
+    const notes: string[] = [];
     if (!parsed) {
-      setErrorMsg('不是有效的 .starlorepack 模组包（缺少 starlorepack 格式标识或角色数据）');
+      // 不是本应用的模组包：尝试按酒馆角色卡 / Lorebook 等外部格式适配
+      const adapted = adaptForeignPackText(raw, fallbackName);
+      if (adapted) {
+        parsed = { pack: adapted.pack, deduplicatedMediaCount: 0, mediaRefsCount: 0 };
+        notes.push(adapted.pack.description ?? '已按外部格式适配', ...adapted.warnings);
+      }
+    }
+    if (!parsed) {
+      setErrorMsg('不是有效的 .starlorepack 模组包（缺少 starlorepack 格式标识或角色数据），也无法识别为酒馆角色卡 / Lorebook');
       return;
     }
-    setPreview({ parsed, summary: summarizeStarlorePack(parsed) });
+    setPreview({
+      parsed,
+      summary: summarizeStarlorePack(parsed),
+      precheck: precheckStarlorePack(parsed.pack),
+      notes,
+    });
   };
 
   const handleApplyImport = () => {
@@ -438,55 +457,13 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
             </Button>
 
             {preview && (
-              <div className="space-y-3 rounded-xl border border-line-strong bg-surface p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-medium text-fg">「{preview.summary.name}」将导入</span>
-                  <Badge tone="neutral">角色 {preview.summary.characters}</Badge>
-                </div>
-
-                <div className="grid grid-cols-4 gap-2 text-center text-[11px]">
-                  <div className="rounded-lg bg-hover px-2 py-1.5">
-                    <div className="font-semibold text-fg">{preview.summary.worldbooks}</div>
-                    <div className="text-fg-muted">世界书</div>
-                  </div>
-                  <div className="rounded-lg bg-hover px-2 py-1.5">
-                    <div className="font-semibold text-fg">{preview.summary.textRules}</div>
-                    <div className="text-fg-muted">规则</div>
-                  </div>
-                  <div className="rounded-lg bg-hover px-2 py-1.5">
-                    <div className="font-semibold text-fg">{preview.summary.extensions}</div>
-                    <div className="text-fg-muted">扩展</div>
-                  </div>
-                  <div className="rounded-lg bg-hover px-2 py-1.5">
-                    <div className="font-semibold text-fg">{preview.summary.mediaRefs}</div>
-                    <div className="text-fg-muted">媒体引用</div>
-                  </div>
-                </div>
-
-                <p className="text-[11px] leading-relaxed text-fg-muted">
-                  {preview.summary.deduplicatedMedia > 0
-                    ? `媒体按内容哈希去重，已省下 ${preview.summary.deduplicatedMedia} 次重复存储；`
-                    : ''}
-                  {preview.summary.uiSkinId
-                    ? `附带 UI 皮肤（${preview.summary.uiSkinId}）；`
-                    : '不含 UI 皮肤；'}
-                  {preview.summary.trpgPreset
-                    ? `附带 TRPG 规则（${preview.summary.trpgPreset}）；`
-                    : '不含 TRPG 规则；'}
-                  {preview.summary.promptBlocks > 0
-                    ? `附带 ${preview.summary.promptBlocks} 个提示块。`
-                    : '不含提示词预设。'}
-                </p>
-
-                <div className="flex justify-end gap-2">
-                  <Button size="sm" onClick={() => setPreview(null)}>
-                    取消
-                  </Button>
-                  <Button size="sm" variant="primary" onClick={handleApplyImport}>
-                    确认导入
-                  </Button>
-                </div>
-              </div>
+              <ModulePackPrecheck
+                summary={preview.summary}
+                precheck={preview.precheck}
+                notes={preview.notes}
+                onCancel={() => setPreview(null)}
+                onConfirm={handleApplyImport}
+              />
             )}
           </div>
         )}

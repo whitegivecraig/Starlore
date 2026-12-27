@@ -1,4 +1,6 @@
-import type { Character, UserPersona, Worldbook } from '../types/index.ts';
+import type { Character, StarloreExtension, UserPersona, Worldbook } from '../types/index.ts';
+export { EXTENSION_HTML_WARN_BYTES, lintExtension, lintExtensions } from './extensionLinter.ts';
+import { lintExtensions } from './extensionLinter.ts';
 import { estimateTokens } from './contextBudget.ts';
 import type { VariableMap } from './macroEngine.ts';
 import { replaceMacros } from './macroEngine.ts';
@@ -17,7 +19,7 @@ import { matchWorldbook } from './worldbookMatch.ts';
 export type LintSeverity = 'error' | 'warn' | 'info';
 
 /** 问题归属的模组部件；targetId 对应各部件自己的 id */
-export type LintTargetType = 'character' | 'worldbook' | 'regexRule' | 'persona';
+export type LintTargetType = 'character' | 'worldbook' | 'regexRule' | 'persona' | 'extension';
 
 /** 体检问题的归属与可自动修复的动作 */
 export type LintFix =
@@ -36,6 +38,7 @@ export interface LintIssue {
 }
 
 export interface LintInput {
+  extensions?: StarloreExtension[];
   character?: Character;
   worldbook?: Worldbook;
   regexRules?: TextRule[];
@@ -351,6 +354,7 @@ export function lintModPack(input: LintInput): LintIssue[] {
     issues.push(...lintRegexRules(input.regexRules));
   }
   issues.push(...lintVariables(input, sources));
+  if (input.extensions?.length) issues.push(...lintExtensions(input.extensions));
 
   return issues;
 }
