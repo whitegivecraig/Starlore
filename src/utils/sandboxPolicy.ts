@@ -24,6 +24,51 @@ export function buildSandboxCsp(allowExternal: boolean): string {
   return allowExternal ? SANDBOX_CSP_RELAXED : SANDBOX_CSP_STRICT;
 }
 
+/* ── 舞台 iframe（VRM / Live2D / 2D Rig）专用策略 ── */
+
+/** 舞台 iframe 实际用到的渲染引擎 CDN 白名单（与 stageBridge.ts 保持一致） */
+export const STAGE_CDN_HOSTS: readonly string[] = [
+  'https://cdn.jsdelivr.net',
+  'https://cubism.live2d.com',
+  'https://unpkg.com',
+];
+
+const STAGE_ASSET_SOURCES = 'data: blob: http://asset.localhost https://asset.localhost asset:';
+
+function extractHttpOrigin(raw?: string): string | null {
+  if (!raw || typeof raw !== 'string') return null;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.hostname.toLowerCase() === 'asset.localhost') return null;
+    return u.origin;
+  } catch {
+    return null;
+  }
+}
+
+/** 构造舞台专用 CSP：白名单放行常用 VRM/Live2D CDN、本地 asset/blob/data 及（可选）模型所在单一源 */
+export function buildStageCsp(modelUrl?: string): string {
+  const extraOrigin = extractHttpOrigin(modelUrl);
+  const cdns = STAGE_CDN_HOSTS.join(' ');
+  const media = extraOrigin ? `${STAGE_ASSET_SOURCES} ${extraOrigin}` : STAGE_ASSET_SOURCES;
+  const connect = extraOrigin ? `${STAGE_ASSET_SOURCES} ${cdns} ${extraOrigin}` : `${STAGE_ASSET_SOURCES} ${cdns}`;
+  return (
+    `default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval' ${cdns}; ` +
+    `style-src 'unsafe-inline'; img-src ${media}; font-src data:; ` +
+    `media-src ${media}; worker-src blob:; connect-src ${connect}; ` +
+    `frame-src 'none'; form-action 'none'; base-uri 'none'`
+  );
+}
+
+/** 基础舞台策略（不含额外的远程模型源） */
+export const STAGE_CSP = buildStageCsp();
+
+/** 生成可直接注入舞台 iframe <head> 的 CSP <meta> 标签 */
+export function buildStageCspMeta(modelUrl?: string): string {
+  return `<meta http-equiv="Content-Security-Policy" content="${buildStageCsp(modelUrl)}">`;
+}
+
 const ATTR_URL_RE = /(?:src|href|poster|srcset|data-src|background)\s*=\s*("|')?\s*((?:https?:)?\/\/[^"'\s>)]+)/gi;
 const CSS_URL_RE = /url\(\s*("|')?\s*((?:https?:)?\/\/[^"')]+)/gi;
 const IMPORT_RE = /@import\s+(?:url\()?\s*("|')?\s*((?:https?:)?\/\/[^"')\s]+)/gi;

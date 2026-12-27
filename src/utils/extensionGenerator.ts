@@ -5,6 +5,7 @@ import type {
   Worldbook,
 } from '../types/index.ts';
 import { parseExtensionJson } from './extensionRegistry.ts';
+import { renderBridgeApiPrompt } from './sandboxBridge.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 
 const SYSTEM_PROMPT = `你是「星语剧场（Starlore）」的沙盒扩展面板生成器。
@@ -12,18 +13,7 @@ const SYSTEM_PROMPT = `你是「星语剧场（Starlore）」的沙盒扩展面�
 
 【沙盒 API 规范（window.Starlore）】
 沙盒内已注入 window.Starlore（除 getSessionInfo 外均为同步方法）：
-- window.Starlore.getVars() -> Record<string, string | number>（需要 vars:read，返回当前变量浅拷贝）
-- window.Starlore.setVar(key, value) -> boolean（需要 vars:write，value 须为 string 或 number）
-- window.Starlore.updateVars(patch) -> boolean（需要 vars:write，批量更新变量）
-- window.Starlore.onVarsChange(fn)（订阅变量变化，页面加载与每次变量变更时触发，回调参数为最新变量对象）
-- window.Starlore.getSessionInfo(fn?) -> Promise<{ sessionId, title, characterName, personaName, messageCount } | null>（需要 session:read）
-- window.Starlore.getWorldState() -> { timeLabel, weather, location, presentCharacterIds, items, flags } | null（需要 session:read）
-- window.Starlore.getCast() -> Array<{ id, name, tagline }>（需要 session:read）
-- window.Starlore.onTurnEnd(fn)（需要 session:read，一轮回复完成后触发）
-- window.Starlore.sendDirective(text) -> boolean（需要 directive:send，主动向剧情发送一条旁白指令）
-- window.Starlore.getRoomInfo() -> { active, phase, onlineCount, beat } | null（需要 room:read，只读公开房间状态）
-- window.Starlore.onRoomChange(fn)（需要 room:read，订阅房间状态变化）
-- window.Starlore.getTheme() / window.Starlore.onThemeChange(fn)（读取或订阅 dark/light 主题）
+${renderBridgeApiPrompt()}
 
 【样式与安全硬性要求】
 1. 严禁引用任何外部 CDN/字体/脚本 URL，所有 CSS 与 JS 必须内联在 html 字符串中。
