@@ -1,12 +1,93 @@
 import type { Character, Worldbook, WorldbookEntry } from '../types/index.ts';
+import type { TextRule } from './regexRules.ts';
 
 /**
  * 导出标准 SillyTavern / TavernAI 角色卡（V2/V3 兼容 JSON 与 PNG）
  *
- * - JSON：输出 chara_card_v2 结构（同时兼容 V3 读取），内嵌关联世界书为 character_book；
+ * - JSON：默认输出 chara_card_v2 结构，传 `{ specVersion: 'v3' }` 时输出 chara_card_v3（spec_version: '3.0'）；
  * - PNG：将角色头像渲染为 PNG 后，在 IEND 前注入 `chara`（V2）与 `ccv3`（V3）两个 tEXt 块，
  *   可被 SillyTavern / RisuAI / Chub 及本应用无损识别。
  */
+
+export interface CardExportOptions {
+  /** 导出规格版本，默认 'v2'（向后兼容）；'v3' 输出 chara_card_v3 / spec_version: '3.0' */
+  specVersion?: 'v2' | 'v3';
+  /** 可选附加文本规则，将映射为 data.extensions.regex_scripts（保留原始 flags 与 placement 最小子集） */
+  regexScripts?: TextRule[];
+}
+
+const VALID_REGEX_PLACEMENTS = new Set([0, 1, 2, 3, 5, 6]);
+
+function normalizeRegexScriptFlags(rawFlags: string): string {
+  const seen = new Set<string>();
+  for (const ch of rawFlags) {
+    if ('dgimsuvy'.includes(ch)) seen.add(ch);
+  }
+  if (seen.has('u') && seen.has('v')) seen.delete('v');
+  return [...seen].join('');
+}
+
+function formatExportFindRegex(findRaw: string, fallbackFlags?: unknown, isRegex?: unknown): string {
+  const trimmed = findRaw.trim();
+  const match = /^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(trimmed);
+  if (match) return `/${match[1]}/${normalizeRegexScriptFlags(match[2])}`;
+  if (typeof fallbackFlags === 'string' && fallbackFlags.trim() && isRegex !== false) {
+    return `/${trimmed}/${normalizeRegexScriptFlags(fallbackFlags)}`;
+  }
+  return trimmed;
+}
+
+function filterRegexPlacement(raw: unknown): number[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: number[] = [];
+  for (const item of raw) {
+    if (typeof item === 'number' && Number.isInteger(item) && VALID_REGEX_PLACEMENTS.has(item) && !out.includes(item)) {
+      out.push(item);
+    }
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function normalizeExtensionsForExport(
+  extRaw: Record<string, unknown>,
+  extraRules?: TextRule[]
+): Record<string, unknown> {
+  const hasRawScripts = Array.isArray(extRaw.regex_scripts);
+  const hasExtraRules = Array.isArray(extraRules) && extraRules.length > 0;
+  if (!hasRawScripts && !hasExtraRules) return extRaw;
+
+  const scripts: unknown[] = [];
+  if (hasRawScripts) {
+    for (const item of extRaw.regex_scripts as unknown[]) {
+      if (!item || typeof item !== 'object' || Array.isArray(item)) {
+        scripts.push(item);
+        continue;
+      }
+      const script = item as Record<string, unknown>;
+      const next: Record<string, unknown> = { ...script };
+      if (typeof script.findRegex === 'string' && script.findRegex.trim()) {
+        next.findRegex = formatExportFindRegex(script.findRegex, script.flags, script.isRegex);
+      }
+      const placement = filterRegexPlacement(script.placement);
+      if (placement) next.placement = placement;
+      else if ('placement' in next) delete next.placement;
+      scripts.push(next);
+    }
+  } else if (hasExtraRules) {
+    for (const rule of extraRules) {
+      if (!rule.find.trim()) continue;
+      scripts.push({
+        scriptName: rule.name,
+        findRegex: formatExportFindRegex(rule.find, rule.flags, rule.isRegex),
+        replaceString: rule.replace,
+        disabled: !rule.enabled,
+        placement: [2],
+      });
+    }
+  }
+
+  return { ...extRaw, regex_scripts: scripts };
+}
 
 function encodeUtf8Base64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -35,6 +116,19 @@ function worldbookToCharacterBook(worldbook: Worldbook | undefined) {
         user: 1,
         assistant: 2,
       };
+      const rawEntry = entry as WorldbookEntry & {
+        case_sensitive?: boolean;
+        match_whole_words?: boolean;
+        group?: string;
+        tavernExtensions?: {
+          case_sensitive?: boolean;
+          match_whole_words?: boolean;
+          group?: string;
+        };
+      };
+      const cs = rawEntry.case_sensitive ?? rawEntry.tavernExtensions?.case_sensitive;
+      const mww = rawEntry.match_whole_words ?? rawEntry.tavernExtensions?.match_whole_words;
+      const grp = (rawEntry.group ?? rawEntry.tavernExtensions?.group ?? '').trim();
       return {
         id: index,
         keys: entry.useRegex
@@ -53,6 +147,9 @@ function worldbookToCharacterBook(worldbook: Worldbook | undefined) {
         probability: entry.probability ?? 100,
         recursive: Boolean(entry.recursive),
         position: entry.position === 'at_depth' ? 4 : 0,
+        ...(typeof cs === 'boolean' ? { case_sensitive: cs } : {}),
+        ...(typeof mww === 'boolean' ? { match_whole_words: mww } : {}),
+        ...(grp ? { group: grp } : {}),
         extensions: {
           probability: entry.probability ?? 100,
           sticky: entry.sticky ?? 0,
@@ -61,6 +158,9 @@ function worldbookToCharacterBook(worldbook: Worldbook | undefined) {
           position: entry.position === 'at_depth' ? 4 : 0,
           depth: entry.depth ?? 4,
           role: entry.role ? roleMap[entry.role] : 0,
+          ...(typeof cs === 'boolean' ? { case_sensitive: cs } : {}),
+          ...(typeof mww === 'boolean' ? { match_whole_words: mww } : {}),
+          ...(grp ? { group: grp } : {}),
         },
       };
     }),
@@ -70,7 +170,8 @@ function worldbookToCharacterBook(worldbook: Worldbook | undefined) {
 export function buildTavernCardPayload(
   character: Character,
   worldbook?: Worldbook,
-  spec: 'chara_card_v2' | 'chara_card_v3' = 'chara_card_v2'
+  spec: 'chara_card_v2' | 'chara_card_v3' = 'chara_card_v2',
+  options?: Pick<CardExportOptions, 'regexScripts'>
 ): Record<string, unknown> {
   const descriptionParts = [character.tagline, character.personality, character.appearance ? `外貌：${character.appearance}` : '']
     .map((s) => s.trim())
@@ -78,6 +179,7 @@ export function buildTavernCardPayload(
   const characterBook = worldbookToCharacterBook(worldbook);
 
   const extRaw = character.tavernExtensions ?? {};
+  const extensions = normalizeExtensionsForExport(extRaw, options?.regexScripts);
   const groupOnlyGreetings = Array.isArray(extRaw.group_only_greetings)
     ? extRaw.group_only_greetings.filter((g): g is string => typeof g === 'string' && !!g.trim())
     : [];
@@ -111,7 +213,7 @@ export function buildTavernCardPayload(
     tags: character.tags ?? [],
     creator: '星语剧场 (textai)',
     character_version: '1.0',
-    extensions: extRaw,
+    extensions,
     ...(spec === 'chara_card_v3' && groupOnlyGreetings.length > 0
       ? { group_only_greetings: groupOnlyGreetings }
       : {}),
@@ -126,8 +228,13 @@ export function buildTavernCardPayload(
   };
 }
 
-export function exportTavernCardJson(character: Character, worldbook?: Worldbook): string {
-  return JSON.stringify(buildTavernCardPayload(character, worldbook, 'chara_card_v2'), null, 2);
+export function exportTavernCardJson(
+  character: Character,
+  worldbook?: Worldbook,
+  options?: CardExportOptions
+): string {
+  const spec = options?.specVersion === 'v3' ? 'chara_card_v3' : 'chara_card_v2';
+  return JSON.stringify(buildTavernCardPayload(character, worldbook, spec, options), null, 2);
 }
 
 /* ── PNG 编码与 tEXt 块注入 ──────────────────────────────── */

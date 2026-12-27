@@ -206,6 +206,14 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
   const depth = num(ext.depth, num(entry.depth, 4));
   const rawRole = num(ext.role, num(entry.role, 0));
   const roleMap: Record<number, WorldbookEntry['role']> = { 0: 'system', 1: 'user', 2: 'assistant' };
+  const rawCase = entry.case_sensitive ?? ext.case_sensitive;
+  const rawWhole = entry.match_whole_words ?? ext.match_whole_words;
+  const group = str(entry.group).trim() || str(ext.group).trim();
+  const entryExt: Record<string, unknown> = {
+    ...(typeof rawCase === 'boolean' ? { case_sensitive: rawCase } : {}),
+    ...(typeof rawWhole === 'boolean' ? { match_whole_words: rawWhole } : {}),
+    ...(group ? { group } : {}),
+  };
   return {
     id: `wbe-import-${index}`,
     title,
@@ -227,17 +235,10 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
     ...(sticky ? { sticky } : {}),
     ...(cooldown ? { cooldown } : {}),
     ...(delay ? { delay } : {}),
-    ...(isAtDepth
-      ? {
-          position: 'at_depth' as const,
-          depth: Math.max(0, depth),
-          role: roleMap[rawRole] ?? 'system',
-        }
-      : {}),
-    ...(keys.length === 0 && entry.constant !== true && entry.alwaysActive !== true
-      ? { alwaysActive: false }
-      : {}),
-  };
+    ...(isAtDepth ? { position: 'at_depth' as const, depth: Math.max(0, depth), role: roleMap[rawRole] ?? 'system' } : {}),
+    ...(keys.length === 0 && entry.constant !== true && entry.alwaysActive !== true ? { alwaysActive: false } : {}),
+    ...(Object.keys(entryExt).length > 0 ? { tavernExtensions: entryExt } : {}),
+  } as WorldbookEntry;
 }
 
 export function characterBookToWorldbook(book: unknown, charName: string): Worldbook | undefined {
