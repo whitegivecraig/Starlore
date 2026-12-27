@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { SlidersHorizontal, Volume2, X } from 'lucide-react';
 import type { Character } from '../types/index.ts';
 import { detectEmotion, type EmotionTag } from '../utils/emotionSprite.ts';
+import { buildStageErrorScript, describeStageFailure, sanitizeErrorReport } from '../utils/sandboxBridge.ts';
+import { buildStageCspMeta } from '../utils/sandboxPolicy.ts';
 import { buildStageHtml, mapEmotionToStageParams } from '../utils/stageBridge.ts';
 import { isStageAssetAvailable, toStageAssetUrl } from '../utils/stageAssets.ts';
 import { AvatarInline } from './Avatar.tsx';
@@ -35,8 +37,10 @@ export const StageDock: React.FC<StageDockProps> = ({
   onClose,
   onEditStage,
 }) => {
+  const frameId = useId();
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [previewEmotion, setPreviewEmotion] = useState<EmotionTag | null>(null);
+  const [stageErrorState, setStageErrorState] = useState<{ srcDoc: string; message: string } | null>(null);
   const autoEmotion = useMemo(
     () => detectEmotion(lastAssistantText, mood),
     [lastAssistantText, mood]
@@ -84,12 +88,31 @@ export const StageDock: React.FC<StageDockProps> = ({
 
   const srcDoc = useMemo(() => {
     if (!useSandboxModel) return '';
-    return buildStageHtml({
+    const raw = buildStageHtml({
       type: effectiveStageType as 'vrm' | 'live2d' | 'rig',
       modelUrl,
       characterName: character.name,
     });
-  }, [useSandboxModel, effectiveStageType, modelUrl, character.name]);
+    const injection = `${buildStageCspMeta(modelUrl)}${buildStageErrorScript(frameId)}`;
+    return /<head(\s[^>]*)?>/i.test(raw)
+      ? raw.replace(/<head(\s[^>]*)?>/i, (m) => `${m}${injection}`)
+      : `${injection}${raw}`;
+  }, [useSandboxModel, effectiveStageType, modelUrl, character.name, frameId]);
+
+  const stageError = stageErrorState && stageErrorState.srcDoc === srcDoc ? stageErrorState.message : null;
+
+  useEffect(() => {
+    if (!useSandboxModel) return;
+    const onMessage = (event: MessageEvent) => {
+      if (iframeRef.current && event.source !== iframeRef.current.contentWindow) return;
+      const d = event.data as Record<string, unknown> | null;
+      if (!d || d.id !== frameId || d.type !== 'starlore-error') return;
+      const report = sanitizeErrorReport(d);
+      if (report) setStageErrorState({ srcDoc, message: describeStageFailure(report) });
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [useSandboxModel, frameId, srcDoc]);
 
   useEffect(() => {
     if (!useSandboxModel) return;
@@ -141,25 +164,45 @@ export const StageDock: React.FC<StageDockProps> = ({
       </div>
 
       {useSandboxModel ? (
-        <iframe
-          ref={iframeRef}
-          title={`${character.name} 3D/Live2D 舞台`}
-          sandbox="allow-scripts"
-          srcDoc={srcDoc}
-          onLoad={() => {
-            iframeRef.current?.contentWindow?.postMessage(
-              {
-                type: 'starlore-stage-state',
-                emotion: meta.emotion,
-                expression: meta.expression,
-                speaking: isSpeaking,
-                speechLevel: isSpeaking ? 0.8 : 0,
-              },
-              '*'
-            );
-          }}
-          className="h-56 w-full border-0 bg-transparent sm:h-64"
-        />
+        <div className="relative">
+          {stageError && (
+            <div className="flex items-start justify-between gap-2 border-b border-line/70 bg-surface/85 px-3 py-1.5 text-[11px] leading-relaxed text-warn-fg sm:px-5">
+              <span className="break-all">舞台加载提示：{stageError}</span>
+              <button
+                type="button"
+                onClick={() => setStageErrorState(null)}
+                className="shrink-0 cursor-pointer text-fg-subtle hover:text-fg"
+              >
+                关闭
+              </button>
+            </div>
+          )}
+          <iframe
+            ref={iframeRef}
+            title={`${character.name} 3D/Live2D 舞台`}
+            sandbox="allow-scripts"
+            srcDoc={srcDoc}
+            onError={() =>
+              setStageErrorState({
+                srcDoc,
+                message: '舞台沙盒容器加载失败，请检查模型地址或稍后重试。',
+              })
+            }
+            onLoad={() => {
+              iframeRef.current?.contentWindow?.postMessage(
+                {
+                  type: 'starlore-stage-state',
+                  emotion: meta.emotion,
+                  expression: meta.expression,
+                  speaking: isSpeaking,
+                  speechLevel: isSpeaking ? 0.8 : 0,
+                },
+                '*'
+              );
+            }}
+            className="h-56 w-full border-0 bg-transparent sm:h-64"
+          />
+        </div>
       ) : (
         <div className="flex items-center gap-4 px-4 py-3">
           <div

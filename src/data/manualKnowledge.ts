@@ -383,7 +383,7 @@ export const MANUAL_SLICES: ManualSlice[] = [
     keywords: '扩展 插件 沙盒 侧栏 背包 行囊 状态栏 extension iframe',
     content:
       '「扩展面板」管理侧栏沙盒扩展，常见的有行囊、状态栏等。' +
-      '扩展跑在沙盒 iframe 里，通过 stageBridge 与主程序通信，不会直接读写主程序状态。',
+      '扩展跑在无同源沙盒 iframe 里，通过 window.Starlore 桥接（postMessage）与主程序按权限通信，不会直接读写主程序状态。',
     tab: 'extensions',
   },
 
