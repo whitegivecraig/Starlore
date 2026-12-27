@@ -3,7 +3,6 @@
   "src/components/AgentWorkbenchModal.tsx": 879,
   "src/components/ChatView.tsx": 800,
   "src/components/ContextInspectorModal.tsx": 562,
-  "src/components/DiscoverModal.tsx": 545,
   "src/components/SessionsDrawer.tsx": 731,
   "src/components/StoryGraphModal.tsx": 910,
   "src/components/SyncModal.tsx": 906,
