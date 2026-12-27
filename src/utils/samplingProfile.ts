@@ -1,4 +1,5 @@
 import type { ApiConfig } from '../types/index.ts';
+import { inferBackendFromBaseUrl, type InferenceBackend } from './modelDialects.ts';
 
 /**
  * 采样参数的后端方言层。
@@ -15,7 +16,7 @@ import type { ApiConfig } from '../types/index.ts';
  * - vLLM / TGI：repetition_penalty / top_k / min_p / presence_penalty / frequency_penalty
  * - 云端（OpenAI / DeepSeek / 中转）：只发标准字段，多发的字段可能直接 400
  */
-export type SamplerBackend = 'llamacpp' | 'lmstudio' | 'ollama' | 'vllm' | 'generic';
+export type SamplerBackend = InferenceBackend;
 
 export type AntiRepeatLevel = 'off' | 'mild' | 'strong';
 
@@ -78,26 +79,6 @@ export const BACKEND_CAPS: Record<SamplerBackend, BackendCaps> = {
   },
 };
 
-/** 与 llmClient 里的 isLocalBaseUrl 同一套判定；这里独立实现，避免循环依赖 */
-function isLocalish(baseUrl: string): boolean {
-  const url = (baseUrl || '').trim().toLowerCase();
-  if (!url) return false;
-  if (
-    /(^|\/\/)(localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\]|host\.docker\.internal)(:|\/|$)/.test(url) ||
-    /\/\/(10|192\.168|172\.(1[6-9]|2\d|3[01]))\./.test(url)
-  ) {
-    return true;
-  }
-  return false;
-}
-
-function portOf(baseUrl: string): number | null {
-  const m = /^[a-z]+:\/\/[^/]*?:(\d+)/i.exec((baseUrl || '').trim());
-  if (!m) return null;
-  const n = Number(m[1]);
-  return Number.isFinite(n) ? n : null;
-}
-
 /**
  * 判定后端。云端一律 generic（只发标准字段）；
  * 本地/局域网按端口猜：11434 Ollama，1234 LM Studio，8080/8081/9931 llama.cpp，其余按 vLLM 处理。
@@ -109,16 +90,7 @@ export function resolveSamplerBackend(
   if (override && override !== 'auto' && override in BACKEND_CAPS) {
     return override;
   }
-  const base = (apiConfig.baseUrl || '').toLowerCase();
-  if (!isLocalish(base)) return 'generic';
-
-  const port = portOf(base);
-  if (port === 11434 || base.includes('ollama')) return 'ollama';
-  if (port === 1234) return 'lmstudio';
-  if (port === 8080 || port === 8081 || port === 9931 || base.includes('llama')) return 'llamacpp';
-  if (port === 8000 || port === 8001 || port === 5000) return 'vllm';
-  // 局域网里跑推理服务，多半是 vLLM / TGI；它认 repetition_penalty
-  return 'vllm';
+  return inferBackendFromBaseUrl(apiConfig.baseUrl);
 }
 
 /** 抗复读档位对应的具体数值；后端不支持的项会被 buildSamplingFields 过滤掉 */

@@ -1,22 +1,15 @@
 /**
  * 独立保险库的增量镜像泵（v0.7.4 M1 从 useStorePersistence 抽出）。
  *
- * 每 15 秒最多一次，把当前状态增量镜像到：
- * - Tauri：原生分片保险库；
- * - 浏览器：已绑定的本地备份文件夹（`.prev` 轮转在那里做）＋ OPFS 私有镜像。
+ * 每 15 秒最多一次，把当前状态增量镜像到当前环境所有可用的 VaultAdapter
+ * （由 vaultAdapter 注册表统一选路：Tauri 原生独占，浏览器端并行写备份目录与 OPFS）。
  *
- * 写入串行执行，只有成功才推进各后端基准；任一分片失败保留旧基准、清零计时器，
- * 下一次保存自动补写，并通过现有顶部横幅提示。
+ * 写入串行执行，只有成功才推进各适配器基准；任一适配器失败或抛错均保留其旧基准、
+ * 清零计时器，下一次保存自动补写，并通过现有顶部横幅提示。
  */
 
 import type { PersistedState } from './useAppStore.ts';
-import {
-  getLinkedBackupDirectoryName,
-  isTauriVaultAvailable,
-  mirrorShardedToBackupDirectory,
-  saveShardedNativeVault,
-} from '../utils/localVault.ts';
-import { isOpfsAvailable, saveShardedOpfsVault } from '../utils/opfsVault.ts';
+import { getAvailableVaultAdapters, listVaultAdapters } from '../utils/vaultAdapter.ts';
 
 /** 两次镜像之间的最小间隔 */
 export const VAULT_MIRROR_MIN_INTERVAL_MS = 15_000;
@@ -33,48 +26,32 @@ export function createVaultMirror(
   minIntervalMs = VAULT_MIRROR_MIN_INTERVAL_MS
 ): VaultMirror {
   let lastMirrorTs = 0;
-  let lastVaultState: PersistedState | null = null;
-  let lastDirState: PersistedState | null = null;
+  const lastStates = new Map<string, PersistedState | null>();
   let queue: Promise<void> = Promise.resolve();
 
   const run = async (persistState: PersistedState, ts: number) => {
-    const jobs: Array<{
-      kind: 'native' | 'directory' | 'opfs';
-      start: () => Promise<boolean>;
-    }> = [];
+    const adapters = await getAvailableVaultAdapters();
+    if (adapters.length === 0) return;
 
-    if (isTauriVaultAvailable()) {
-      jobs.push({
-        kind: 'native',
-        start: () => saveShardedNativeVault(lastVaultState, persistState, ts),
-      });
-    } else {
-      const linkedDirectory = await getLinkedBackupDirectoryName();
-      if (linkedDirectory) {
-        jobs.push({
-          kind: 'directory',
-          start: () => mirrorShardedToBackupDirectory(lastDirState, persistState, ts),
-        });
-      }
-      if (isOpfsAvailable()) {
-        jobs.push({
-          kind: 'opfs',
-          start: () => saveShardedOpfsVault(lastVaultState, persistState, ts),
-        });
-      }
-    }
+    const results = await Promise.all(
+      adapters.map(async (adapter) => {
+        const prev = lastStates.get(adapter.id) ?? null;
+        try {
+          return await adapter.writeSharded(prev, persistState, ts);
+        } catch {
+          return false;
+        }
+      })
+    );
 
-    if (jobs.length === 0) return;
-    const results = await Promise.all(jobs.map((job) => job.start()));
     let failed = false;
     results.forEach((ok, index) => {
-      const { kind } = jobs[index];
+      const adapter = adapters[index];
       if (!ok) {
         failed = true;
         return;
       }
-      if (kind === 'directory') lastDirState = persistState;
-      else lastVaultState = persistState;
+      lastStates.set(adapter.id, persistState);
     });
 
     if (failed) {
@@ -91,18 +68,24 @@ export function createVaultMirror(
     maybeMirror(state, ts) {
       if (ts - lastMirrorTs < minIntervalMs) return;
       lastMirrorTs = ts;
-      queue = queue.then(
-        () => run(state, ts),
-        () => run(state, ts)
-      ).catch(() => {
-        lastMirrorTs = 0;
-        setVaultError(
-          '独立保险库写入异常，当前更改将在下次保存时重试。请尽快手动导出 JSON 备份。'
-        );
-      });
+      queue = queue
+        .then(
+          () => run(state, ts),
+          () => run(state, ts)
+        )
+        .catch(() => {
+          lastMirrorTs = 0;
+          setVaultError(
+            '独立保险库写入异常，当前更改将在下次保存时重试。请尽快手动导出 JSON 备份。'
+          );
+        });
     },
     adopt(state) {
-      lastVaultState = state;
+      for (const adapter of listVaultAdapters()) {
+        if (adapter.adoptOnRestore !== false) {
+          lastStates.set(adapter.id, state);
+        }
+      }
     },
   };
 }
