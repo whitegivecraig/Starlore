@@ -63,6 +63,8 @@ interface MessageContentProps {
   highlightQuery?: string;
   /** 本条消息是否是「当前跳转目标」：命中标记用更重的颜色区分 */
   highlightActive?: boolean;
+  /** 仅最新一条 AI 回复挂 message-footer 扩展槽位，防历史千条消息并发渲染 N 个 iframe */
+  showFooterSlot?: boolean;
 }
 
 /**
@@ -91,7 +93,7 @@ function SandboxCardSkeleton() {
 }
 
 export const MessageContent: React.FC<MessageContentProps> = React.memo(
-  ({ content, tone = 'surface', streaming = false, highlightQuery = '', highlightActive = false }) => {
+  ({ content, tone = 'surface', streaming = false, highlightQuery = '', highlightActive = false, showFooterSlot = false }) => {
     const [expanded, setExpanded] = useState(false);
     const isLong = !streaming && content.length > LONG_MESSAGE_THRESHOLD;
     const visibleContent = useMemo(() => {
@@ -310,7 +312,7 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
             </button>
           </div>
         )}
-        {!streaming && tone === 'surface' && <ExtensionSlot slot="message-footer" />}
+        {showFooterSlot && !streaming && tone === 'surface' && <ExtensionSlot slot="message-footer" />}
       </div>
     );
   }

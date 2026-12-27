@@ -150,6 +150,7 @@ export const MessageList: React.FC<MessageListProps> = ({
             const index = messageRange.start + localIdx;
             const isUser = msg.role === 'user';
             const isLast = index === total - 1;
+            const isLastAi = !isUser && (isLast || !messages.slice(index + 1).some((m) => m.role === 'assistant'));
             const isPending = !isUser && stream.isStreaming && msg.content === '...';
             const isStreamingThis = !isUser && stream.isStreaming && isLast && !isPending;
             const isEditing = editing.id === msg.id;
@@ -173,6 +174,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                 }
                 isolated={isIsolated(msg)}
                 isOpening={messageRange.start === 0 && index === 0 && msg.role === 'assistant'}
+                isLastAi={isLastAi}
                 isPending={isPending}
                 streaming={isStreamingThis}
                 thinkingChars={isPending ? stream.thinkingChars : 0}

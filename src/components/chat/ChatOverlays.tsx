@@ -334,6 +334,7 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
       <Composer
         value={input} onChange={setInput} onSend={onSend} isStreaming={gen.isStreaming} onStop={gen.stop}
         directiveMode={directiveMode} onToggleDirective={onToggleDirective}
+        onSendDirective={(text) => { if (!gen.isStreaming) void gen.send(text, true); }}
         privateMode={gen.privateMode} onTogglePrivate={() => gen.setPrivateMode(!gen.privateMode)}
         diceTrayOpen={diceTrayOpen} onToggleDiceTray={() => setDiceTrayOpen((v) => !v)}
         personas={personas} activePersona={activePersona}

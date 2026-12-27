@@ -46,7 +46,7 @@ interface MessageItemProps {
   highlightActive?: boolean;
   speakerLabel: string;
   isolated?: boolean;
-  isOpening?: boolean;
+  isOpening?: boolean; isLastAi?: boolean;
   /** 流式占位（内容还是「...」） */
   isPending?: boolean;
   /** 本条消息正在流式输出中 */
@@ -119,7 +119,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   highlightActive = false,
   speakerLabel,
   isolated,
-  isOpening = false,
+  isOpening = false, isLastAi = false,
   isPending,
   streaming = false,
   thinkingChars = 0,
@@ -457,6 +457,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
                 streaming={streaming}
                 highlightQuery={highlightQuery}
                 highlightActive={highlightActive}
+                showFooterSlot={isLastAi}
               />
             </div>
           </>

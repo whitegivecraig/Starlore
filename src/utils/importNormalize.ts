@@ -76,6 +76,25 @@ export function normalizeStageModel(value: unknown): Character['stageModel'] | u
   return { type, ...(modelUrl && isSafeMediaUrl(modelUrl) ? { modelUrl } : {}) };
 }
 
+/** 检测 .charx 扩展名或 ZIP PK 魔数 */
+export function isCharxInput(fileName: string, head: Uint8Array): boolean {
+  if (/\.charx$/i.test(fileName.trim())) return true;
+  return head.length >= 4 && head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+}
+
+/** 懒加载 .charx 解析适配器并返回统一导入结构 */
+export async function parseCharxAsImport<T>(file: File): Promise<T> {
+  const { loadCharxAdapter } = await import('./packAdapters.ts');
+  const { parseCharxFile } = await loadCharxAdapter();
+  const parsed = await parseCharxFile(file);
+  return {
+    characters: parsed.characters,
+    worldbooks: [],
+    stories: [],
+    warnings: parsed.warnings,
+  } as T;
+}
+
 /** 提取角色卡与模组包往返时需保留的扩展字段 */
 export function extractCharacterExtras(raw: Record<string, unknown>): Partial<Character> {
   const alternateGreetings = asStrArray(raw.alternateGreetings).filter((g) => g.trim());

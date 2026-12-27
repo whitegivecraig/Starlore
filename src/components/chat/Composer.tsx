@@ -40,6 +40,8 @@ interface ComposerProps {
   /** 推进剧情：这条输入作为旁白指令发送 */
   directiveMode: boolean;
   onToggleDirective: () => void;
+  /** 供 composer-bar 槽位扩展发送旁白指令 */
+  onSendDirective?: (text: string) => void;
   /** 私密发言：这条消息只对当前在场角色可见 */
   privateMode: boolean;
   onTogglePrivate: () => void;
@@ -140,6 +142,7 @@ export const Composer: React.FC<ComposerProps> = ({
   onStop,
   directiveMode,
   onToggleDirective,
+  onSendDirective,
   privateMode,
   onTogglePrivate,
   diceTrayOpen = false,
@@ -217,7 +220,7 @@ export const Composer: React.FC<ComposerProps> = ({
   return (
     <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 pt-2.5 pb-[max(0.625rem,var(--safe-bottom))] sm:px-3">
       <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
-      <ExtensionSlot slot="composer-bar" />
+      <ExtensionSlot slot="composer-bar" onSendDirective={onSendDirective} />
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-success-fg">
           推进剧情模式：这条输入会作为旁白指令发给模型（跳过时间、切换场景、安排后续事件），

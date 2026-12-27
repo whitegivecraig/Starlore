@@ -1,5 +1,5 @@
 import { normalizePlotPlan } from './plotPlan.ts';
-import { extractCharacterExtras } from './importNormalize.ts';
+import { extractCharacterExtras, isCharxInput, parseCharxAsImport } from './importNormalize.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { isStarlorePackPayload, parseStarlorePack, type StarlorePack } from './starlorePack.ts';
 import {
@@ -784,6 +784,7 @@ export async function parseImportFile(file: File): Promise<ParsedImport> {
     throw new Error('文件超过 10 MB，请先拆分后再导入');
   }
   const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  if (isCharxInput(file.name, head)) return parseCharxAsImport<ParsedImport>(file);
   if (isPngBytes(head)) {
     const parsed = await parsePngCard(file);
     return {

@@ -429,7 +429,7 @@ export const ModulePackModal: React.FC<ModulePackModalProps> = ({
               <input
                 ref={fileRef}
                 type="file"
-                accept=".starlorepack,application/json"
+                accept=".starlorepack,.charx,application/json"
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];

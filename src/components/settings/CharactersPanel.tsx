@@ -361,7 +361,7 @@ export const CharactersPanel: React.FC<CharactersPanelProps> = ({ onCloseModal }
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,.png,.starlorepack,application/json,image/png"
+            accept=".json,.png,.charx,.starlorepack,application/json,image/png"
             aria-label="导入角色卡文件"
             onChange={(e) => void handleImportFile(e)}
             className="hidden"
