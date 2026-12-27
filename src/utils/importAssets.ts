@@ -1,4 +1,5 @@
 import { normalizePlotPlan } from './plotPlan.ts';
+import { extractCharacterExtras } from './importNormalize.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { isStarlorePackPayload, parseStarlorePack, type StarlorePack } from './starlorePack.ts';
 import {
@@ -126,66 +127,11 @@ function normalizeCardRefine(value: unknown): CardRefineMeta | undefined {
   };
 }
 
-const EMOTION_KEYS = ['neutral', 'happy', 'sad', 'angry', 'shy', 'surprised'] as const;
-
-function isSafeMediaUrl(value: string): boolean {
-  return /^(?:https?:\/\/|data:image\/|data:audio\/|blob:)/i.test(value.trim());
-}
-
-function normalizeEmotionAvatars(value: unknown): Character['emotionAvatars'] | undefined {
-  const raw = asRecord(value);
-  if (!raw) return undefined;
-  const out: NonNullable<Character['emotionAvatars']> = {};
-  for (const key of EMOTION_KEYS) {
-    const v = str(raw[key]).trim();
-    if (v) out[key] = v;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
-
-function normalizeStageModel(value: unknown): Character['stageModel'] | undefined {
-  const raw = asRecord(value);
-  if (!raw) return undefined;
-  const type = str(raw.type);
-  if (type !== 'none' && type !== 'sprite' && type !== 'vrm' && type !== 'live2d' && type !== 'rig') {
-    return undefined;
-  }
-  // local 是原机器上的绝对路径，换设备后必然失效，不带过来；只保留可移植的 modelUrl
-  const modelUrl = str(raw.modelUrl).trim();
-  return {
-    type,
-    ...(modelUrl && isSafeMediaUrl(modelUrl) ? { modelUrl } : {}),
-  };
-}
-
 function normalizeCharacter(raw: Record<string, unknown>): Character | null {
   const name = str(raw.name).trim();
   if (!name) return null;
-  const alternateGreetings = strArray(raw.alternateGreetings).filter((g) => g.trim());
-  const tags = strArray(raw.tags).filter((t) => t.trim());
-  const tavernExtensions = asRecord(raw.tavernExtensions);
-  const emotionAvatars = normalizeEmotionAvatars(raw.emotionAvatars);
-  const stageModel = normalizeStageModel(raw.stageModel);
-  const bgmUrl = str(raw.bgmUrl).trim();
-  const relationships = str(raw.relationships);
-  const initialMood = str(raw.initialMood).trim();
-  const creatorNotes = str(raw.creatorNotes);
-  const initialAffection =
-    typeof raw.initialAffection === 'number' && Number.isFinite(raw.initialAffection)
-      ? Math.max(0, Math.min(100, raw.initialAffection))
-      : undefined;
   return {
-    ...(relationships ? { relationships } : {}),
-    ...(initialAffection !== undefined ? { initialAffection } : {}),
-    ...(initialMood ? { initialMood } : {}),
-    ...(alternateGreetings.length ? { alternateGreetings } : {}),
-    ...(tags.length ? { tags } : {}),
-    ...(creatorNotes ? { creatorNotes } : {}),
-    ...(tavernExtensions ? { tavernExtensions } : {}),
-    ...(emotionAvatars ? { emotionAvatars } : {}),
-    ...(stageModel ? { stageModel } : {}),
-    ...(bgmUrl && isSafeMediaUrl(bgmUrl) ? { bgmUrl } : {}),
-    ...(typeof raw.innerThought === 'boolean' ? { innerThought: raw.innerThought } : {}),
+    ...extractCharacterExtras(raw),
     id: makeId('char'),
     name,
     avatar: str(raw.avatar, '🌟') || '🌟',

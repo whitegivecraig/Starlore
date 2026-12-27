@@ -115,15 +115,7 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
   };
 }
 
-function normalizeMediaPool(value: unknown): Record<string, string> | undefined {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
-  const out: Record<string, string> = {};
-  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
-    if (typeof v === 'string') out[k] = v;
-  }
-  return Object.keys(out).length ? out : undefined;
-}
+import { normalizeMediaPool } from './importNormalize.ts';
 
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
