@@ -1,9 +1,6 @@
 import type { ApiConfig, OpenAIMessage } from '../types/index.ts';
 import {
-  buildAnthropicPayload,
-  buildGeminiPayload,
-  extractNonStreamText,
-  parseStreamChunkByProtocol,
+  getProtocolAdapter,
   resolveProtocol,
 } from './llmProtocols.ts';
 import { applyDisableThinkingParams } from './thinkingControl.ts';
@@ -140,6 +137,31 @@ function applySamplingParams(
   Object.assign(payload, buildSamplingFields(apiConfig));
 }
 
+/** 统一走协议适配器构造请求体、思考参数与代理 URL，消除流式 / 非流式重复分派 */
+function prepareChatRequest(
+  apiConfig: ApiConfig,
+  messages: OpenAIMessage[],
+  stream: boolean,
+  overrides?: { maxTokens?: number; temperature?: number }
+) {
+  const protocol = resolveProtocol(apiConfig);
+  const adapter = getProtocolAdapter(protocol);
+  const built = adapter.buildRequest(apiConfig, messages, stream, {
+    maxTokens: overrides?.maxTokens ?? (protocol === 'openai' && !stream ? 700 : undefined),
+    temperature: overrides?.temperature ?? (protocol === 'openai' && !stream ? 0.7 : undefined),
+    applySampling: applySamplingParams,
+  });
+  applyDisableThinkingParams(built.body, apiConfig);
+  const { url, headers } = resolveProxiedRequest(
+    apiConfig.baseUrl,
+    built.path,
+    built.headers,
+    apiConfig.proxyUrl,
+    apiConfig.proxyToken
+  );
+  return { protocol, adapter, url, headers, payload: built.body };
+}
+
 export async function streamChatCompletion({
   apiConfig,
   messages,
@@ -148,42 +170,10 @@ export async function streamChatCompletion({
   onReasoning,
   onFinishReason,
 }: StreamOptions): Promise<string> {
-  const protocol = resolveProtocol(apiConfig);
-  let path = '/chat/completions';
-  let rawHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-  let payload: Record<string, unknown>;
-
-  if (protocol === 'anthropic') {
-    const built = buildAnthropicPayload(apiConfig, messages, true);
-    path = built.path;
-    rawHeaders = built.headers;
-    payload = built.body;
-  } else if (protocol === 'gemini') {
-    const built = buildGeminiPayload(apiConfig, messages, true);
-    path = built.path;
-    rawHeaders = built.headers;
-    payload = built.body;
-  } else {
-    if (apiConfig.apiKey.trim()) {
-      rawHeaders['Authorization'] = `Bearer ${apiConfig.apiKey.trim()}`;
-    }
-    payload = {
-      model: apiConfig.model || 'gpt-4o-mini',
-      messages,
-      temperature: apiConfig.temperature ?? 0.75,
-      max_tokens: apiConfig.maxTokens ?? 1024,
-      stream: true,
-    };
-    applySamplingParams(payload, apiConfig);
-  }
-  applyDisableThinkingParams(payload, apiConfig);
-
-  const { url, headers } = resolveProxiedRequest(
-    apiConfig.baseUrl,
-    path,
-    rawHeaders,
-    apiConfig.proxyUrl,
-    apiConfig.proxyToken
+  const { protocol, adapter, url, headers, payload } = prepareChatRequest(
+    apiConfig,
+    messages,
+    true
   );
 
   const response = await postChatWithParamCompat({
@@ -200,7 +190,7 @@ export async function streamChatCompletion({
   const contentType = response.headers.get('content-type') || '';
   if (!response.body || (contentType.includes('application/json') && !contentType.includes('event-stream'))) {
     const data = (await response.json()) as Record<string, unknown>;
-    const { text, finishReason } = extractNonStreamText(protocol, data);
+    const { text, finishReason } = adapter.extractNonStream(data);
     if (finishReason) onFinishReason?.(finishReason);
     onToken(text);
     return text;
@@ -260,10 +250,7 @@ export async function streamChatCompletion({
         }
         try {
           const parsed = JSON.parse(dataStr) as Record<string, unknown>;
-          const { text, reasoning, finishReason: chunkReason } = parseStreamChunkByProtocol(
-            protocol,
-            parsed
-          );
+          const { text, reasoning, finishReason: chunkReason } = adapter.parseStreamChunk(parsed);
           if (reasoning) {
             reasoningAcc += reasoning;
             sawOutput = true;
@@ -303,47 +290,11 @@ export async function requestChatCompletion(params: {
   timeoutMs?: number;
 }): Promise<string> {
   const { apiConfig, messages, signal } = params;
-  const protocol = resolveProtocol(apiConfig);
-  let path = '/chat/completions';
-  let rawHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
-  let payload: Record<string, unknown>;
-
-  if (protocol === 'anthropic') {
-    const built = buildAnthropicPayload(apiConfig, messages, false, {
-      maxTokens: params.maxTokens,
-      temperature: params.temperature,
-    });
-    path = built.path;
-    rawHeaders = built.headers;
-    payload = built.body;
-  } else if (protocol === 'gemini') {
-    const built = buildGeminiPayload(apiConfig, messages, false, {
-      maxTokens: params.maxTokens,
-      temperature: params.temperature,
-    });
-    path = built.path;
-    rawHeaders = built.headers;
-    payload = built.body;
-  } else {
-    if (apiConfig.apiKey.trim()) {
-      rawHeaders['Authorization'] = `Bearer ${apiConfig.apiKey.trim()}`;
-    }
-    payload = {
-      model: apiConfig.model || 'gpt-4o-mini',
-      messages,
-      temperature: params.temperature ?? 0.7,
-      max_tokens: params.maxTokens ?? 700,
-      stream: false,
-    };
-    applySamplingParams(payload, apiConfig);
-  }
-  applyDisableThinkingParams(payload, apiConfig);
-  const { url, headers } = resolveProxiedRequest(
-    apiConfig.baseUrl,
-    path,
-    rawHeaders,
-    apiConfig.proxyUrl,
-    apiConfig.proxyToken
+  const { protocol, adapter, url, headers, payload } = prepareChatRequest(
+    apiConfig,
+    messages,
+    false,
+    { maxTokens: params.maxTokens, temperature: params.temperature }
   );
   const res = await postChatWithParamCompat({
     url,
@@ -356,7 +307,7 @@ export async function requestChatCompletion(params: {
     fetcher: nativeFetch,
   });
   const data = (await res.json()) as Record<string, unknown>;
-  const { text, finishReason } = extractNonStreamText(protocol, data);
+  const { text, finishReason } = adapter.extractNonStream(data);
   if (finishReason) params.onFinishReason?.(finishReason);
   return text;
 }

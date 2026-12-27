@@ -174,6 +174,47 @@ export async function runTurnPostHooks(
   return results;
 }
 
+/** 可注册的后置钩子：id 唯一（重复注册覆盖），priority 小者先执行，同优先级按注册顺序 */
+export interface RegisteredTurnPostHook {
+  id: string;
+  priority?: number;
+  hook: TurnPostHook;
+}
+
+export interface TurnPostHookRegistry {
+  /** 注册（同 id 覆盖旧项）；返回对应的取消注册函数 */
+  register(entry: RegisteredTurnPostHook): () => void;
+  unregister(id: string): boolean;
+  /** 按 priority 升序（稳定）排好的钩子函数；异常隔离由 runTurnPostHooks 负责 */
+  hooks(): TurnPostHook[];
+  ids(): string[];
+  clear(): void;
+}
+
+export function createTurnPostHookRegistry(): TurnPostHookRegistry {
+  const entries = new Map<string, RegisteredTurnPostHook>();
+  const sorted = () =>
+    [...entries.values()]
+      .map((entry, order) => ({ entry, order }))
+      .sort((a, b) => (a.entry.priority ?? 0) - (b.entry.priority ?? 0) || a.order - b.order)
+      .map((x) => x.entry);
+  return {
+    register(entry) {
+      entries.set(entry.id, entry);
+      return () => {
+        if (entries.get(entry.id) === entry) entries.delete(entry.id);
+      };
+    },
+    unregister: (id) => entries.delete(id),
+    hooks: () => sorted().map((e) => e.hook),
+    ids: () => sorted().map((e) => e.id),
+    clear: () => entries.clear(),
+  };
+}
+
+/** 应用级默认注册表：新玩法在模块加载时 register 即可接入每个回合的收尾 */
+export const turnPostHookRegistry: TurnPostHookRegistry = createTurnPostHookRegistry();
+
 /** 世界账本增量演化的触发判定（纯谓词，便于测试与复用） */
 export function shouldEvolveWorldState(opts: {
   demoMode: boolean;
@@ -269,11 +310,12 @@ export interface TurnPostHookDeps {
 
 /**
  * 组装默认后置钩子：新人物登记 → 新地点登记 → 阶段目标 → 世界账本演化 →
- * TURN_END 广播 → 自动朗读。extraHooks 可追加在末尾，便于扩展新玩法。
+ * TURN_END 广播 → 自动朗读；其后依次是已注册（registry，按 priority）与 extraHooks。
  */
 export function buildTurnPostHooks(
   deps: TurnPostHookDeps,
-  extraHooks: readonly TurnPostHook[] = []
+  extraHooks: readonly TurnPostHook[] = [],
+  registry: TurnPostHookRegistry = turnPostHookRegistry
 ): TurnPostHook[] {
   const hooks: TurnPostHook[] = [
     // 新登场 NPC：登记进角色列表并挂到本存档在场人物
@@ -369,7 +411,7 @@ export function buildTurnPostHooks(
       void deps.speak({ id: messageId, text, profile });
     },
   ];
-  return [...hooks, ...extraHooks];
+  return [...hooks, ...registry.hooks(), ...extraHooks];
 }
 
 /** settleTurn 入参：在 finalize 之外补上「回写消息 + 触发后置钩子」所需的上下文 */
@@ -395,6 +437,10 @@ export interface SettleTurnParams {
     addAsSwipe?: boolean,
     extra?: Partial<ChatMessage>
   ) => void;
+  /** 追加在默认与已注册钩子之后的一次性钩子 */
+  extraHooks?: readonly TurnPostHook[];
+  /** 钩子注册表；缺省使用应用级 turnPostHookRegistry */
+  registry?: TurnPostHookRegistry;
   /** 落库后的纯文本回调：接力链用它把上一位的气泡接进下一位的上下文 */
   onFinalText?: (text: string) => void;
 }
@@ -432,6 +478,6 @@ export async function settleTurn(params: SettleTurnParams): Promise<TurnSettleme
     responder: params.responder,
     speakerCharacter: params.speakerCharacter,
   };
-  await runTurnPostHooks(buildTurnPostHooks(deps), ctx);
+  await runTurnPostHooks(buildTurnPostHooks(deps, params.extraHooks, params.registry), ctx);
   return settlement;
 }

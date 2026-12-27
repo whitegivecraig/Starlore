@@ -38,7 +38,6 @@
   "src/utils/promptBuilder.ts": 850,
   "src/utils/relayHost.ts": 833,
   "src/utils/roomProtocol.ts": 951,
-  "src/utils/sessionMemory/summarize.ts": 573,
   "src/utils/stageBridge.ts": 550,
   "src/utils/syncBundle.ts": 582,
   "src/utils/worldState.ts": 512
