@@ -115,6 +115,16 @@ function normalizePersistedState(raw: Partial<PersistedState>): PersistedState |
   };
 }
 
+function normalizeMediaPool(value: unknown): Record<string, string> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
+    if (typeof v === 'string') out[k] = v;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
 }
@@ -147,9 +157,7 @@ export function normalizeDeltaPayload(raw: unknown): SyncDelta | null {
     extensions: asArray(rec.extensions),
     deletedExtensionIds: asArray<string>(rec.deletedExtensionIds),
     activeSessionId: typeof rec.activeSessionId === 'string' ? rec.activeSessionId : undefined,
-    ...(rec.mediaPool && typeof rec.mediaPool === 'object'
-      ? { mediaPool: rec.mediaPool as Record<string, string> }
-      : {}),
+    ...(normalizeMediaPool(rec.mediaPool) ? { mediaPool: normalizeMediaPool(rec.mediaPool) } : {}),
   };
 }
 
@@ -187,6 +195,8 @@ export function parseSyncPayload(rawText: string): SyncPayloadParseResult {
         exportedAt: typeof rec.exportedAt === 'number' ? rec.exportedAt : Date.now(),
         includesImages: rec.includesImages !== false,
         state,
+        // 全量包携带的「对端缺失媒体分片」必须原样保留，否则 media:// 引用在接收端会悬空
+        ...(normalizeMediaPool(rec.mediaPool) ? { mediaPool: normalizeMediaPool(rec.mediaPool) } : {}),
       },
     };
   }

@@ -175,6 +175,9 @@ export const BUILTIN_SAMPLE_EXTENSIONS: StarloreExtension[] = [
   .btn { padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.35); background: transparent; color: inherit; cursor: pointer; font-size: 11px; }
   .btn:hover { background: rgba(148,163,184,0.15); }
   .items { display: flex; flex-wrap: wrap; gap: 6px; }
+  .inp { flex: 1; min-width: 0; padding: 3px 6px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.35); background: transparent; color: inherit; font-size: 11px; }
+  .add-row { display: none; align-items: center; gap: 6px; }
+  .add-row.open { display: flex; }
   .tag { padding: 2px 7px; border-radius: 6px; border: 1px solid rgba(148,163,184,0.28); font-size: 11px; }
 </style>
 <div class="box">
@@ -188,6 +191,11 @@ export const BUILTIN_SAMPLE_EXTENSIONS: StarloreExtension[] = [
       <button class="btn" onclick="addGold(10)">+10 金币</button>
       <button class="btn" onclick="addItem()">+ 添加物品</button>
     </div>
+  </div>
+  <div id="add-row" class="add-row">
+    <input id="add-input" class="inp" maxlength="40" placeholder="物品名称" />
+    <button class="btn" onclick="confirmAdd()">确认</button>
+    <button class="btn" onclick="closeAdd()">取消</button>
   </div>
   <div id="bag-list" class="items"></div>
 </div>
@@ -205,8 +213,20 @@ export const BUILTIN_SAMPLE_EXTENSIONS: StarloreExtension[] = [
     window.Starlore.setVar('gold', cur + delta);
   }
   function addItem() {
-    var name = prompt('输入新增物品名称：');
-    if (!name || !name.trim()) return;
+    // 沙箱未授予 allow-modals，弹窗输入会静默失败：改用内联输入框
+    document.getElementById('add-row').classList.add('open');
+    var input = document.getElementById('add-input');
+    input.value = '';
+    input.focus();
+  }
+  function closeAdd() {
+    document.getElementById('add-row').classList.remove('open');
+  }
+  function confirmAdd() {
+    var input = document.getElementById('add-input');
+    var name = input.value;
+    if (!name || !name.trim()) { input.focus(); return; }
+    closeAdd();
     var cur = String(window.Starlore.getVars().bag || '旧怀表,干粮');
     var next = cur ? cur + ',' + name.trim() : name.trim();
     window.Starlore.setVar('bag', next);

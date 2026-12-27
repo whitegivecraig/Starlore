@@ -80,14 +80,18 @@ const TIDE_STATUS_BAR: StarloreExtension = {
   <p class="tide-hint">《潮汐之下》只读状态栏：变量由剧情或导演指令写入，本面板不产生任何副作用。</p>
 </div>
 <script>
-  Starlore.getVars().then(function (vars) {
+  // getVars() 是同步方法（返回当前缓存的变量快照），不是 Promise；
+  // 首批变量由宿主在 load 后异步推送，所以必须配合 onVarsChange 刷新。
+  function render(vars) {
     var salt = vars && (vars['盐蚀进度'] ?? vars['盐蚀']);
     document.getElementById('tide-salt').textContent = salt === undefined ? '未记录' : String(salt);
     var zone = vars && (vars['潮涌等级'] ?? vars['区域等级']);
     document.getElementById('tide-zone').textContent = zone === undefined ? '未记录' : String(zone);
     var anchor = vars && (vars['锚定物'] ?? vars['anchor']);
     document.getElementById('tide-anchor').textContent = anchor === undefined ? '未记录' : String(anchor);
-  });
+  }
+  Starlore.onVarsChange(render);
+  render(Starlore.getVars());
 </script>`,
 };
 
