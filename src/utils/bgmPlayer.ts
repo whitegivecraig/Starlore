@@ -343,11 +343,10 @@ export const bgmPlayer = new BgmController();
 /* ── 真实环境音素材（远程直链，免版税可商用） ── */
 
 /**
- * 四种声景使用真实录制的环境音，而不是本地合成噪声：
- * 素材来自 Mixkit（https://mixkit.co/free-sound-effects/ambience/），免费授权。
- * <audio> 标签允许跨域播放，因此直接走远程直链，无需下载到本地。
+ * 四种声景的默认远程直链（免版税 Mixkit），可通过 `setAmbientSourceOverride`
+ * 替换为离线资源包或本地 `data:` / `blob:` 地址，不强绑 Mixkit。
  */
-const AMBIENT_SOURCES: Record<AmbientKind, { url: string; title: string }> = {
+const DEFAULT_AMBIENT_SOURCES: Record<AmbientKind, { url: string; title: string }> = {
   rain: {
     url: 'https://assets.mixkit.co/active_storage/sfx/1247/1247-preview.mp3',
     title: 'Long rain ambience',
@@ -365,6 +364,44 @@ const AMBIENT_SOURCES: Record<AmbientKind, { url: string; title: string }> = {
     title: 'Restaurant crowd talking ambience',
   },
 };
+
+/** 可配置的环境音覆盖映射表（离线资源包 / 本地 data: / blob: 替换） */
+export const AMBIENT_SOURCE_OVERRIDES: Partial<Record<AmbientKind, string>> = {};
+
+const AMBIENT_SAFE_URL_RE = /^(?:https?:\/\/|blob:|asset:|data:audio\/|\/|\.\/)/i;
+
+/** 设置或清除指定声景的覆盖地址；传 null / 空串恢复默认源 */
+export function setAmbientSourceOverride(id: AmbientKind, url: string | null): string | null {
+  if (!(id in DEFAULT_AMBIENT_SOURCES)) return null;
+  if (url === null) {
+    delete AMBIENT_SOURCE_OVERRIDES[id];
+    return null;
+  }
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed) {
+    delete AMBIENT_SOURCE_OVERRIDES[id];
+    return null;
+  }
+  if (!AMBIENT_SAFE_URL_RE.test(trimmed)) {
+    throw new Error(`不支持的环境音地址协议：${trimmed.slice(0, 32)}`);
+  }
+  AMBIENT_SOURCE_OVERRIDES[id] = trimmed;
+  return trimmed;
+}
+
+/** 清除全部环境音覆盖，恢复默认声景源 */
+export function resetAmbientSourceOverrides(): void {
+  for (const key of Object.keys(AMBIENT_SOURCE_OVERRIDES) as AmbientKind[]) {
+    delete AMBIENT_SOURCE_OVERRIDES[key];
+  }
+}
+
+/** 解析声景最终播放地址：优先读取覆盖表，缺省回落默认源 */
+export function resolveAmbientSourceUrl(kind: AmbientKind): string {
+  const override = AMBIENT_SOURCE_OVERRIDES[kind]?.trim();
+  if (override) return override;
+  return DEFAULT_AMBIENT_SOURCES[kind]?.url ?? '';
+}
 
 /** 循环交接前提前多久开始交叉淡化（秒），避免接缝处出现空白或重复感 */
 const AMBIENT_CROSSFADE_SEC = 2.5;
@@ -483,12 +520,12 @@ class AmbientController {
   }
 
   private startMix(kind: AmbientKind, fadeMs: number): void {
-    const source = AMBIENT_SOURCES[kind];
-    if (!source) return;
+    const url = resolveAmbientSourceUrl(kind);
+    if (!url) return;
 
-    const active = this.createVoice(source.url);
+    const active = this.createVoice(url);
     if (!active) return;
-    const standby = this.createVoice(source.url);
+    const standby = this.createVoice(url);
     this.active = active;
     if (standby) {
       this.standby = standby;

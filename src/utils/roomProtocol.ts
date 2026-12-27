@@ -97,6 +97,13 @@ export interface RoomCharacterSummary {
   epithet?: string;
 }
 
+/** 轻量资产包 Hash 引导字段（仅 id/sha256/name，不做大包随房上传以保护免费 KV 12MB 配额） */
+export interface RoomPackHint {
+  id: string;
+  sha256?: string;
+  name?: string;
+}
+
 /** 回合结束事件：携带正文，guest 据此渲染「房间动态」流 */
 export interface RoomTurnEndEvent {
   kind: 'turnEnd';
@@ -189,6 +196,8 @@ export interface RoomSnapshot {
   roomPhase: RoomPhase;
   /** 房主公开的世界观简介（标题 / 摘要 / 规则模式），可空 */
   worldIntro?: RoomWorldIntro;
+  /** 轻量资产包 Hash 引导（可选，不含资产正文） */
+  packHint?: RoomPackHint;
   /** 房主开放认领的角色槽位（含占用者），guest 只能从这里认领 */
   playableRoles: RoomPlayableRole[];
   worldState: WorldLedger | null;
@@ -431,6 +440,7 @@ export function refreshRoomSnapshot(
     characters?: RoomCharacterSummary[];
     roomPhase?: RoomPhase;
     worldIntro?: RoomWorldIntro;
+    packHint?: RoomPackHint;
     playableRoles?: RoomPlayableRole[];
     worldState?: WorldLedger | null;
     turn?: number;
@@ -443,6 +453,12 @@ export function refreshRoomSnapshot(
   const roomPhase = patch.roomPhase ?? snapshot.roomPhase;
   const worldIntro =
     'worldIntro' in patch ? patch.worldIntro : snapshot.worldIntro;
+  const packHint =
+    'packHint' in patch ? normalizePackHint(patch.packHint) : snapshot.packHint;
+  const packHintChanged =
+    packHint?.id !== snapshot.packHint?.id ||
+    packHint?.sha256 !== snapshot.packHint?.sha256 ||
+    packHint?.name !== snapshot.packHint?.name;
   const playableRoles = patch.playableRoles ?? snapshot.playableRoles;
   const worldState = 'worldState' in patch ? (patch.worldState ?? null) : snapshot.worldState;
   const turn = patch.turn ?? snapshot.turn;
@@ -452,6 +468,7 @@ export function refreshRoomSnapshot(
     characters !== snapshot.characters ||
     roomPhase !== snapshot.roomPhase ||
     worldIntro !== snapshot.worldIntro ||
+    packHintChanged ||
     playableRoles !== snapshot.playableRoles ||
     worldState !== snapshot.worldState ||
     turn !== snapshot.turn ||
@@ -463,6 +480,7 @@ export function refreshRoomSnapshot(
     characters,
     roomPhase,
     worldIntro,
+    ...(packHint ? { packHint } : { packHint: undefined }),
     playableRoles,
     worldState,
     turn,
@@ -525,6 +543,43 @@ export function buildWorldPatch(
   return Object.keys(patch).length > 1 ? patch : null;
 }
 
+/** 生成稳定的事件游标 ID，供增量拉取与断点续读 */
+export function getRoomEventCursor(event: RoomEvent): string {
+  switch (event.kind) {
+    case 'turnEnd': return `turnEnd:${event.messageId}`;
+    case 'directive': return `directive:${event.directiveId}`;
+    case 'roll': return `roll:${event.rollId}`;
+    case 'worldPatch':
+      return `worldPatch:${event.at ?? ''}:${event.location ?? ''}:${event.weather ?? ''}:${(event.presentCharacterIds ?? []).join(',')}`;
+    case 'beat': return `beat:${event.at ?? ''}:${event.beat}`;
+  }
+}
+
+export function getLatestEventCursor(events: readonly RoomEvent[]): string | null {
+  return events.length ? getRoomEventCursor(events[events.length - 1]) : null;
+}
+
+/**
+ * 增量拉取游标之后的事件：
+ * - cursor 为空返回全量浅拷贝；
+ * - string 游标按 getRoomEventCursor 匹配（未命中说明已被上限裁剪，安全退回全量）；
+ * - number 游标按事件时间戳 `at > cursor` 过滤。
+ */
+export function getEventsAfterCursor(
+  events: readonly RoomEvent[],
+  cursor?: string | number | null
+): RoomEvent[] {
+  if (cursor === null || cursor === undefined || cursor === '') return [...events];
+  if (typeof cursor === 'number') {
+    if (!Number.isFinite(cursor)) return [...events];
+    return events.filter((e) => typeof e.at === 'number' && Number.isFinite(e.at) && e.at > cursor);
+  }
+  for (let i = events.length - 1; i >= 0; i--) {
+    if (getRoomEventCursor(events[i]) === cursor) return events.slice(i + 1);
+  }
+  return [...events];
+}
+
 // ── 归一化（防御性解析对端数据，避免脏字段让整个房间崩掉） ────────────────────
 
 function normalizeMembers(value: unknown): RoomMember[] {
@@ -576,6 +631,22 @@ function normalizeRoomPhase(value: unknown): RoomPhase {
 
 function normalizeRuleset(value: unknown): RoomRuleset {
   return value === 'coc' || value === 'dnd' ? value : 'free';
+}
+
+/** 轻量资产包 Hash 引导归一：仅保留 id / 合法 sha256 / name，丢弃任何重载荷字段 */
+const PACK_SHA256_RE = /^[a-f0-9]{64}$/;
+export function normalizePackHint(value: unknown): RoomPackHint | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const rec = value as Record<string, unknown>;
+  const id = typeof rec.id === 'string' ? rec.id.trim().slice(0, 128) : '';
+  if (!id) return undefined;
+  const rawHash = typeof rec.sha256 === 'string' ? rec.sha256.trim().toLowerCase() : '';
+  const rawName = typeof rec.name === 'string' ? rec.name.trim().slice(0, 120) : '';
+  return {
+    id,
+    ...(PACK_SHA256_RE.test(rawHash) ? { sha256: rawHash } : {}),
+    ...(rawName ? { name: rawName } : {}),
+  };
 }
 
 /** 世界观简介：标题与摘要都空时视为未提供；规则模式非法退回 free */
@@ -720,6 +791,7 @@ export function normalizeRoomSnapshot(raw: unknown): RoomSnapshot | null {
     characters: normalizeCharacterSummaries(rec.characters),
     roomPhase: normalizeRoomPhase(rec.roomPhase),
     worldIntro: normalizeWorldIntro(rec.worldIntro),
+    packHint: normalizePackHint(rec.packHint),
     playableRoles: normalizePlayableRoles(rec.playableRoles),
     worldState,
     turn: typeof rec.turn === 'number' ? rec.turn : 0,
