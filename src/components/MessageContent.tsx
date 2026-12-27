@@ -3,6 +3,7 @@ import { Loader2 } from 'lucide-react';
 import { splitContentSegments, tokenizeInline } from '../utils/messageParser.ts';
 import { splitHighlightParts } from '../utils/chatSearch.ts';
 import { InlineErrorBoundary } from './ErrorBoundary.tsx';
+import { ExtensionSlot } from './ExtensionSlot.tsx';
 import { lazyWithRetry } from './ui/lazyRetry.ts';
 import { cn } from './ui/cn.ts';
 import { inlineCardNeedsVarsWrite, resolveInlineCardPermissions } from '../utils/inlineCardPerms.ts';
@@ -309,6 +310,7 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
             </button>
           </div>
         )}
+        {!streaming && tone === 'surface' && <ExtensionSlot slot="message-footer" />}
       </div>
     );
   }
