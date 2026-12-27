@@ -297,7 +297,7 @@ export const SessionsPanel: React.FC<SessionsPanelProps> = React.memo(({
           <input
             ref={importInputRef}
             type="file"
-            accept=".json,.png,.charx,.md,.markdown,.txt,.starlorepack,application/json,image/png,text/markdown,text/plain"
+            accept=".json,.jsonl,.png,.charx,.md,.markdown,.txt,.starlorepack,application/json,image/png,text/markdown,text/plain"
             onChange={(e) => void handleStoryFile(e)}
             className="hidden"
           />

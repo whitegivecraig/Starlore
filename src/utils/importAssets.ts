@@ -1,5 +1,6 @@
 import { normalizePlotPlan } from './plotPlan.ts';
 import { extractCharacterExtras, isCharxInput, parseCharxAsImport } from './importNormalize.ts';
+import { isJsonlChatText, parseJsonlChat } from './jsonlImport.ts';
 import { normalizeSummary } from './sessionMemory.ts';
 import { isStarlorePackPayload, parseStarlorePack, type StarlorePack } from './starlorePack.ts';
 import {
@@ -521,13 +522,10 @@ export function parseImportText(text: string, filename = ''): ParsedImport {
     return result;
   }
 
-  const cleanName = filename.replace(/\.(json|md|markdown|txt|starlorepack)$/i, '').trim();
+  const cleanName = filename.replace(/\.(jsonl|json|md|markdown|txt|starlorepack)$/i, '').trim();
   const trimmed = cleanText.trim();
-
-  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) {
-    result.stories.push(markdownToStory(cleanText, cleanName, result.warnings));
-    return result;
-  }
+  if (/\.jsonl$/i.test(filename) || isJsonlChatText(trimmed)) { const s = parseJsonlChat(cleanText, cleanName, result.warnings); if (s) { result.stories.push(s); return result; } }
+  if (!trimmed.startsWith('{') && !trimmed.startsWith('[')) { result.stories.push(markdownToStory(cleanText, cleanName, result.warnings)); return result; }
 
   let parsed: unknown;
   try {

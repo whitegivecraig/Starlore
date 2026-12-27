@@ -25,6 +25,8 @@ export interface MatchInput {
    * 条目未配置条件时完全走原逻辑；未传本字段则视条件不满足。
    */
   worldState?: WorldLedger;
+  /** 可选宏上下文：展开关键词中的 {{char}} / {{user}}（大小写不敏感） */
+  macroCtx?: { charName?: string; userName?: string };
 }
 
 export type MatchReason = 'always' | 'keyword' | 'regex' | 'recursive' | 'sticky';
@@ -40,10 +42,12 @@ type LorebookMetaEntry = WorldbookEntry & {
   case_sensitive?: boolean;
   match_whole_words?: boolean;
   group?: string;
+  exclude_recursion?: boolean;
   tavernExtensions?: {
     case_sensitive?: boolean;
     match_whole_words?: boolean;
     group?: string;
+    exclude_recursion?: boolean;
   };
 };
 
@@ -51,17 +55,30 @@ function getLorebookMeta(entry: WorldbookEntry): {
   caseSensitive: boolean;
   matchWholeWords: boolean;
   group: string;
+  excludeRecursion: boolean;
 } {
   const e = entry as LorebookMetaEntry;
   const ext = e.tavernExtensions;
   const cs = e.case_sensitive ?? ext?.case_sensitive;
   const mww = e.match_whole_words ?? ext?.match_whole_words;
   const grp = e.group ?? ext?.group;
+  const excRec = e.exclude_recursion ?? ext?.exclude_recursion;
   return {
     caseSensitive: typeof cs === 'boolean' ? cs : false,
     matchWholeWords: typeof mww === 'boolean' ? mww : false,
     group: typeof grp === 'string' ? grp.trim() : '',
+    excludeRecursion: excRec === true,
   };
+}
+
+function expandKeywordMacros(kw: string, macroCtx?: MatchInput['macroCtx']): string {
+  if (!macroCtx || !kw.includes('{{')) return kw;
+  return kw.replace(/\{\{(char|user)\}\}/gi, (m, name: string) => {
+    const key = name.toLowerCase();
+    if (key === 'char' && macroCtx.charName) return macroCtx.charName;
+    if (key === 'user' && macroCtx.userName) return macroCtx.userName;
+    return m;
+  });
 }
 
 function escapeRegExp(text: string): string {
@@ -150,9 +167,13 @@ function matchSingleKeyword(
   return (caseSensitive ? text.includes(kw) : lower.includes(kw.toLowerCase())) ? 'keyword' : null;
 }
 
-function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
+function keywordHit(
+  entry: WorldbookEntry,
+  text: string,
+  macroCtx?: MatchInput['macroCtx']
+): MatchReason | null {
   if (!text) return null;
-  const keywords = entry.keywords.map((k) => k.trim()).filter(Boolean);
+  const keywords = entry.keywords.map((k) => expandKeywordMacros(k.trim(), macroCtx)).filter(Boolean);
   if (keywords.length === 0) return null;
 
   const meta = getLorebookMeta(entry);
@@ -169,7 +190,9 @@ function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
   }
   if (!primaryReason) return null;
 
-  const secondary = (entry.secondaryKeywords ?? []).map((k) => k.trim()).filter(Boolean);
+  const secondary = (entry.secondaryKeywords ?? [])
+    .map((k) => expandKeywordMacros(k.trim(), macroCtx))
+    .filter(Boolean);
   if (secondary.length === 0) return primaryReason;
 
   const hits = secondary.map(
@@ -200,13 +223,13 @@ function evaluateTimingState(
 
   if (sticky === 0 && cooldown === 0) {
     const text = sliceScanText(input.recent, input.fullText, scanDepth, preserveCase);
-    const reason = keywordHit(entry, text);
+    const reason = keywordHit(entry, text, input.macroCtx);
     return { active: reason !== null, reason };
   }
 
   const recent = input.recent;
   if (recent.length === 0) {
-    const reason = keywordHit(entry, input.fullText);
+    const reason = keywordHit(entry, input.fullText, input.macroCtx);
     return { active: reason !== null, reason };
   }
 
@@ -238,7 +261,7 @@ function evaluateTimingState(
     const slice = scanDepth > 0 ? prefix.slice(-scanDepth) : prefix;
     const joined = slice.join('\n');
     const text = preserveCase ? joined : joined.toLowerCase();
-    const hit = keywordHit(entry, text);
+    const hit = keywordHit(entry, text, input.macroCtx);
     if (hit) {
       lastActive = true;
       lastReason = hit;
@@ -406,11 +429,11 @@ export function matchWorldbook(
     const cascadeText = frontier.map((e) => e.content).join('\n');
     const nextFrontier: WorldbookEntry[] = [];
     for (const entry of enabled) {
-      if (selected.has(entry.id) || entry.alwaysActive) continue;
+      if (selected.has(entry.id) || entry.alwaysActive || getLorebookMeta(entry).excludeRecursion) continue;
       const delay = Math.max(0, Math.floor(entry.delay ?? 0));
       if (delay > 0 && input.recent.length < delay) continue;
       if (!passesWorldConditions(entry, input.worldState)) continue;
-      const reason = keywordHit(entry, cascadeText);
+      const reason = keywordHit(entry, cascadeText, input.macroCtx);
       if (!reason) continue;
       if (!rollHit(input.seed, entry.id, entry.probability ?? 100)) continue;
       selected.set(entry.id, entry);

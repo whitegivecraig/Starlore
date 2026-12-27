@@ -93,7 +93,7 @@ test('macroRegistry: 内置宏大小写、{{setvar}}{{getvar}} 单遍顺序与�
       '{{setvar::label::来自{{user}}}}{{getvar::label}}',
     { charName: '白苏苏', userName: '旅人', mutableVars: vars }
   );
-  assert.equal(out, '{{CHAR}}白苏苏对旅人说：10/14/15/14/来自旅人');
+  assert.equal(out, '白苏苏白苏苏对旅人说：10/14/15/14/来自旅人');
   assert.equal(vars.hp, 14);
   assert.equal(vars.label, '来自旅人');
 

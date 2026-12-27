@@ -154,12 +154,13 @@ const worldbookAndAnchorsStage: PromptStage = {
           ctx.wbUsed += lore.used;
         }
       }
-      const texts = ctx.historyMessages.map((m) => m.content.toLowerCase());
+      const rawTexts = ctx.historyMessages.map((m) => m.content);
       const activeEntries = matchWorldbook(worldbook, {
-        fullText: texts.join('\n'),
-        recent: texts,
+        fullText: rawTexts.join('\n'),
+        recent: rawTexts,
         seed: ctx.validMessages[ctx.validMessages.length - 1]?.id ?? '',
         worldState: ctx.worldState,
+        macroCtx: { charName: ctx.charName, userName: ctx.userName },
       }).entries;
       const budgeted = (
         ctx.useTokenBudget ? selectBudgetedWorldbookEntriesByTokens : selectBudgetedWorldbookEntries
@@ -192,6 +193,16 @@ const worldbookAndAnchorsStage: PromptStage = {
         role: 'system',
         content: `【作者注释｜写作要求，不是剧情内容，不要复述】\n${ctx.rp(authorNote)}`,
       });
+    }
+    const rawDp = (character.tavernExtensions as Record<string, unknown> | undefined)?.depth_prompt;
+    if (rawDp && typeof rawDp === 'object' && !Array.isArray(rawDp)) {
+      const dp = rawDp as Record<string, unknown>;
+      const dpText = typeof dp.prompt === 'string' ? dp.prompt.trim() : '';
+      if (dpText) {
+        const dpDepth = typeof dp.depth === 'number' && Number.isFinite(dp.depth) ? Math.max(0, Math.floor(dp.depth)) : 4;
+        const dpRole: 'system' | 'user' | 'assistant' = dp.role === 'user' || dp.role === 'assistant' ? dp.role : 'system';
+        ctx.historyMessages.splice(Math.max(0, ctx.historyMessages.length - dpDepth), 0, { role: dpRole, content: ctx.rp(dpText) });
+      }
     }
     const windowSize = Math.max(2, apiConfig.contextWindow || 20);
     const countOmitted = Math.max(0, ctx.historyMessages.length - windowSize);

@@ -32,7 +32,7 @@ interface MessageListProps {
   showCollapse: boolean;
   onLoadEarlier: () => void;
   onCollapse: () => void;
-  displayOf: (msg: ChatMessage) => string;
+  displayOf: (msg: ChatMessage, depth?: number) => string;
   variantOf: (msg: ChatMessage) => BubbleVariant;
   isIsolated: (msg: ChatMessage) => boolean;
   /** 当前存档内检索：命中的关键词；留空不高亮 */
@@ -161,7 +161,7 @@ export const MessageList: React.FC<MessageListProps> = ({
               <MessageItem
                 key={msg.id}
                 msg={msg}
-                displayContent={displayOf(msg)}
+                displayContent={displayOf(msg, Math.max(0, total - 1 - index))}
                 variant={variantOf(msg)}
                 highlightQuery={highlightQuery}
                 highlightActive={highlightMessageId === msg.id}

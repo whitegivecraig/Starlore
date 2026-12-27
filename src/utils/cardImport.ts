@@ -1,7 +1,8 @@
 import type { Character, Worldbook, WorldbookEntry } from '../types/index.ts';
 import { blobToDataUrl } from './imageTools.ts';
 import { mapRegexScriptFind, sanitizeRegexFlags } from './importNormalize.ts';
-import { makeRule, ruleError, type TextRule } from './regexRules.ts';
+import { mapStRegexScriptToRule } from './jsonlImport.ts';
+import { type TextRule } from './regexRules.ts';
 
 export { mapRegexScriptFind, sanitizeRegexFlags };
 
@@ -177,7 +178,7 @@ function parseKeyword(raw: string): { value: string; regex: boolean } {
 function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
   const entry = asRecord(raw);
   if (!entry) return null;
-  const keys = strArray(entry.keys ?? entry.keywords).map((k) => k.trim()).filter(Boolean);
+  const keys = strArray(entry.keys ?? entry.key ?? entry.keywords).map((k) => k.trim()).filter(Boolean);
   const content = str(entry.content);
   if (!content.trim()) return null;
   const parsed = keys.map(parseKeyword);
@@ -187,10 +188,16 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
     parsed[0]?.value.slice(0, 24) ||
     `条目 ${index + 1}`;
   const ext = asRecord(entry.extensions) ?? {};
-  const probability = num(ext.probability, num(entry.probability, 100));
-  const secondaryRaw = strArray(entry.secondary_keys ?? entry.keys_secondary)
-    .map((k) => k.trim())
-    .filter(Boolean);
+  const useProb = entry.useProbability ?? ext.useProbability;
+  const rawProb = num(ext.probability, num(entry.probability, 100));
+  const probability = useProb === false ? 100 : rawProb;
+  const selective = entry.selective ?? ext.selective;
+  const secondaryRaw =
+    selective === false
+      ? []
+      : strArray(entry.secondary_keys ?? entry.keysecondary ?? entry.keys_secondary)
+          .map((k) => k.trim())
+          .filter(Boolean);
   const selectiveLogicNum = num(entry.selectiveLogic, num(ext.selectiveLogic, 0));
   const logicMap: Record<number, WorldbookEntry['logicMode']> = {
     0: 'and_any',
@@ -206,39 +213,39 @@ function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
   const depth = num(ext.depth, num(entry.depth, 4));
   const rawRole = num(ext.role, num(entry.role, 0));
   const roleMap: Record<number, WorldbookEntry['role']> = { 0: 'system', 1: 'user', 2: 'assistant' };
-  const rawCase = entry.case_sensitive ?? ext.case_sensitive;
-  const rawWhole = entry.match_whole_words ?? ext.match_whole_words;
+  const rawCase = entry.case_sensitive ?? entry.caseSensitive ?? ext.case_sensitive ?? ext.caseSensitive;
+  const rawWhole = entry.match_whole_words ?? entry.matchWholeWords ?? ext.match_whole_words ?? ext.matchWholeWords;
   const group = str(entry.group).trim() || str(ext.group).trim();
+  const preventRec = entry.preventRecursion ?? entry.prevent_recursion ?? ext.preventRecursion ?? ext.prevent_recursion;
+  const excludeRec = entry.excludeRecursion ?? entry.exclude_recursion ?? ext.excludeRecursion ?? ext.exclude_recursion;
+  const isStNative = 'key' in entry || 'disable' in entry || 'uid' in entry || preventRec !== undefined || excludeRec !== undefined;
+  const recursive =
+    typeof entry.recursive === 'boolean'
+      ? entry.recursive
+      : isStNative
+        ? preventRec !== true
+        : false;
+  const enabled = entry.disable === true ? false : entry.enabled !== false;
   const entryExt: Record<string, unknown> = {
     ...(typeof rawCase === 'boolean' ? { case_sensitive: rawCase } : {}),
     ...(typeof rawWhole === 'boolean' ? { match_whole_words: rawWhole } : {}),
     ...(group ? { group } : {}),
+    ...(excludeRec === true ? { exclude_recursion: true } : {}),
   };
-  return {
-    id: `wbe-import-${index}`,
-    title,
-    keywords: parsed.map((p) => p.value),
+  const baseEntry: WorldbookEntry = {
+    id: `wbe-import-${index}`, title, keywords: parsed.map((p) => p.value),
     useRegex: parsed.some((p) => p.regex) || bool(entry.useRegex, false),
     alwaysActive: entry.constant === true || entry.alwaysActive === true,
-    content,
-    enabled: entry.enabled !== false,
-    order: num(entry.insertion_order, num(entry.order, 100)),
-    scanDepth: num(entry.scan_depth, num(entry.scanDepth, 0)) || undefined,
-    probability: Math.max(0, Math.min(100, probability)),
-    recursive: bool(entry.recursive, false),
-    ...(secondaryRaw.length > 0
-      ? {
-          secondaryKeywords: secondaryRaw.map((k) => parseKeyword(k).value),
-          logicMode: logicMap[selectiveLogicNum] ?? 'and_any',
-        }
-      : {}),
-    ...(sticky ? { sticky } : {}),
-    ...(cooldown ? { cooldown } : {}),
-    ...(delay ? { delay } : {}),
+    content, enabled, order: num(entry.insertion_order, num(entry.order, 100)),
+    scanDepth: num(entry.scan_depth, num(entry.scanDepth, num(ext.scan_depth, 0))) || undefined,
+    probability: Math.max(0, Math.min(100, probability)), recursive,
+    ...(secondaryRaw.length > 0 ? { secondaryKeywords: secondaryRaw.map((k) => parseKeyword(k).value), logicMode: logicMap[selectiveLogicNum] ?? 'and_any' } : {}),
+    ...(sticky ? { sticky } : {}), ...(cooldown ? { cooldown } : {}), ...(delay ? { delay } : {}),
     ...(isAtDepth ? { position: 'at_depth' as const, depth: Math.max(0, depth), role: roleMap[rawRole] ?? 'system' } : {}),
     ...(keys.length === 0 && entry.constant !== true && entry.alwaysActive !== true ? { alwaysActive: false } : {}),
     ...(Object.keys(entryExt).length > 0 ? { tavernExtensions: entryExt } : {}),
   } as WorldbookEntry;
+  return baseEntry;
 }
 
 export function characterBookToWorldbook(book: unknown, charName: string): Worldbook | undefined {
@@ -264,7 +271,8 @@ export function characterBookToWorldbook(book: unknown, charName: string): World
 }
 
 /** 头像压到 384：列表里只显示 40~96px，再大就是白占配额；PNG 保留透明 */
-async function shrinkAvatar(dataUrl: string): Promise<string> {
+export async function shrinkAvatar(dataUrl: string): Promise<string> {
+  if (typeof Image === 'undefined' || typeof document === 'undefined') return dataUrl;
   const isPng = dataUrl.startsWith('data:image/png');
   return new Promise((resolve) => {
     const img = new Image();
@@ -387,26 +395,8 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
   const importedTextRules: TextRule[] = [];
   if (rawExt && Array.isArray(rawExt.regex_scripts)) {
     for (const item of rawExt.regex_scripts) {
-      const script = asRecord(item);
-      if (!script) continue;
-      const findRaw = str(script.findRegex);
-      if (!findRaw) continue;
-      const mapped = mapRegexScriptFind(findRaw);
-      const rule = makeRule({
-        name: str(script.scriptName).trim() || `${name} 正则`,
-        find: mapped.find,
-        replace: str(script.replaceString),
-        isRegex: mapped.isRegex,
-        flags: mapped.flags,
-        // 卡里带来的正则默认不启用：这条链能在显示层任意改写正文（包括插入外链卡片），
-        // 由卡作者静默生效太危险，导入后在设置里由用户自己开。
-        enabled: false,
-      });
-      const err = ruleError(rule);
-      if (err) {
-        warnings.push(`${name}：正则「${rule.name}」存在风险或语法问题（${err}），已默认关闭`);
-      }
-      importedTextRules.push(rule);
+      const rule = mapStRegexScriptToRule(item, `${name} 正则`, warnings);
+      if (rule) importedTextRules.push(rule);
     }
   }
 
@@ -448,27 +438,40 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
 export async function parsePngCard(file: Blob): Promise<CardParseResult> {
   const buffer = await file.arrayBuffer();
   const chunks = await readPngTextChunks(buffer);
-  const payload =
-    chunks.find((c) => c.keyword === 'ccv3')?.text ??
-    chunks.find((c) => c.keyword === 'chara')?.text ??
-    '';
+  const candidates = [
+    ...chunks.filter((c) => c.keyword === 'ccv3'),
+    ...chunks.filter((c) => c.keyword === 'chara'),
+  ].map((c) => c.text).filter(Boolean);
 
-  if (!payload) {
+  if (candidates.length === 0) {
     return {
       characters: [],
       warnings: ['这张 PNG 里没有角色卡数据（缺少 chara / ccv3 文本块）'],
     };
   }
 
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(decodeCardPayload(payload));
-  } catch {
-    return { characters: [], warnings: ['PNG 里的角色卡数据不是合法 JSON，可能已损坏'] };
+  let data: Record<string, unknown> | null = null;
+  let sawValidJson = false;
+  for (const payload of candidates) {
+    try {
+      const parsed = JSON.parse(decodeCardPayload(payload));
+      sawValidJson = true;
+      const mapped = asTavernData(parsed);
+      if (mapped) {
+        data = mapped;
+        break;
+      }
+    } catch {
+      /* ccv3 损坏时自动回退尝试 chara */
+    }
   }
 
-  const data = asTavernData(parsed);
-  if (!data) return { characters: [], warnings: ['PNG 里不是可识别的酒馆角色卡格式'] };
+  if (!data) {
+    return {
+      characters: [],
+      warnings: [sawValidJson ? 'PNG 里不是可识别的酒馆角色卡格式' : 'PNG 里的角色卡数据不是合法 JSON，可能已损坏'],
+    };
+  }
 
   const rawAvatar = await blobToDataUrl(file);
   const avatar = await shrinkAvatar(rawAvatar);

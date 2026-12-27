@@ -8,13 +8,10 @@
 export type VariableMap = Record<string, string | number>;
 
 export interface MacroEvalContext {
-  charName: string;
-  userName: string;
-  variables: VariableMap;
-  lastMessage?: string;
-  lastUserMessage?: string;
-  lastCharMessage?: string;
-  now: Date;
+  charName: string; userName: string; variables: VariableMap; now: Date;
+  lastMessage?: string; lastUserMessage?: string; lastCharMessage?: string;
+  persona?: string; description?: string; personality?: string;
+  scenario?: string; mesExamples?: string; group?: string; original?: string;
 }
 
 export type MacroArgSyntax = 'auto' | 'none' | 'colon' | 'spaceOrColon' | 'doubleColon' | 'comment';
@@ -118,8 +115,10 @@ export function parseUpdateVariableBlock(block: string): VariableDirectiveOp[] {
   return ops;
 }
 
-const simpleMacro = (name: string, fn: (ctx: MacroEvalContext) => string): MacroDef =>
-  ({ name, argSyntax: 'none', caseSensitive: true, eval: (_, ctx) => fn(ctx) });
+const simpleMacro = (name: string, fn: (ctx: MacroEvalContext) => string, aliases?: readonly string[]): MacroDef =>
+  ({ name, ...(aliases ? { aliases } : {}), argSyntax: 'none', caseSensitive: false, eval: (_, ctx) => fn(ctx) });
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const globalKey = (k: string) => `__global__:${k}`;
 
 const kvVarMacro = (name: string, mutate: (vars: VariableMap, key: string, raw: string) => void): MacroDef => ({
   name, argSyntax: 'doubleColon', streamingHide: true,
@@ -161,29 +160,22 @@ export const BUILTIN_MACROS: readonly MacroDef[] = [
   simpleMacro('lastMessage', (ctx) => ctx.lastMessage ?? ''),
   simpleMacro('lastUserMessage', (ctx) => ctx.lastUserMessage ?? ''),
   simpleMacro('lastCharMessage', (ctx) => ctx.lastCharMessage ?? ''),
-  {
-    name: 'random',
-    aliases: ['pick'],
-    argSyntax: 'colon',
-    eval: (body) => {
-      const items = body.split(body.includes('::') ? '::' : /[,，]/).map((s) => s.trim()).filter(Boolean);
-      return items.length === 0 ? '' : items[Math.floor(Math.random() * items.length)];
-    },
-  },
+  simpleMacro('newline', () => '\n'),
+  simpleMacro('isotime', (ctx) => `${pad2(ctx.now.getHours())}:${pad2(ctx.now.getMinutes())}`),
+  simpleMacro('isodate', (ctx) => `${ctx.now.getFullYear()}-${pad2(ctx.now.getMonth() + 1)}-${pad2(ctx.now.getDate())}`),
+  simpleMacro('persona', (ctx) => ctx.persona ?? ''), simpleMacro('description', (ctx) => ctx.description ?? ''),
+  simpleMacro('personality', (ctx) => ctx.personality ?? ''), simpleMacro('scenario', (ctx) => ctx.scenario ?? ''),
+  simpleMacro('mesExamples', (ctx) => ctx.mesExamples ?? ''), simpleMacro('group', (ctx) => ctx.group ?? ctx.charName ?? ''),
+  simpleMacro('charIfNotGroup', (ctx) => ctx.group || ctx.charName || '角色'), simpleMacro('original', (ctx) => ctx.original ?? ''),
+  { name: 'random', aliases: ['pick'], argSyntax: 'colon', eval: (body) => { const items = body.split(body.includes('::') ? '::' : /[,，]/).map((s) => s.trim()).filter(Boolean); return items.length === 0 ? '' : items[Math.floor(Math.random() * items.length)]; } },
   { name: 'roll', argSyntax: 'spaceOrColon', eval: (body) => rollDice(body) },
-  {
-    name: 'getvar',
-    argSyntax: 'doubleColon',
-    eval: (body, ctx) => {
-      const { key } = splitVarBody(body);
-      const v = key ? ctx.variables[key] : undefined;
-      return v === undefined ? '' : String(v);
-    },
-  },
+  { name: 'getvar', argSyntax: 'doubleColon', eval: (body, ctx) => { const { key } = splitVarBody(body); const v = key ? ctx.variables[key] : undefined; return v === undefined ? '' : String(v); } },
+  { name: 'getglobalvar', argSyntax: 'doubleColon', eval: (body, ctx) => { const { key } = splitVarBody(body); const v = key ? (ctx.variables[globalKey(key)] ?? ctx.variables[key]) : undefined; return v === undefined ? '' : String(v); } },
   kvVarMacro('setvar', (vars, key, raw) => { vars[key] = parseVarValue(raw); }),
   kvVarMacro('addvar', (vars, key, raw) => { vars[key] = (Number(vars[key] ?? 0) || 0) + (Number(raw.trim()) || 0); }),
-  stepVarMacro('incvar', 1),
-  stepVarMacro('decvar', -1),
+  kvVarMacro('setglobalvar', (vars, key, raw) => { vars[globalKey(key)] = parseVarValue(raw); }),
+  kvVarMacro('addglobalvar', (vars, key, raw) => { const gk = globalKey(key); vars[gk] = (Number(vars[gk] ?? 0) || 0) + (Number(raw.trim()) || 0); }),
+  stepVarMacro('incvar', 1), stepVarMacro('decvar', -1),
 ];
 
 interface CompiledMacroPatterns {
@@ -240,8 +232,12 @@ export function createMacroRegistry(initial: readonly MacroDef[] = []): MacroReg
         commentNames.push(...names);
         continue;
       }
-      if (syntax === 'none' && def.caseSensitive) {
-        names.forEach((n) => (noneSensitiveNames.push(n), noneSensitiveMap.set(n, def)));
+      if (syntax === 'none') {
+        names.forEach((n) => {
+          noneSensitiveNames.push(n);
+          if (def.caseSensitive) noneSensitiveMap.set(n, def);
+          else lowerMap.set(n.toLowerCase(), def);
+        });
         continue;
       }
       names.forEach((n) => (def.caseSensitive ? exactMap.set(n, def) : lowerMap.set(n.toLowerCase(), def)));
@@ -268,7 +264,7 @@ export function createMacroRegistry(initial: readonly MacroDef[] = []): MacroReg
     const streamAlt = streamingNames.length ? namesAlternation(streamingNames) : '';
     cache = {
       commentRe: commentNames.length ? new RegExp(`\\{\\{(?:${namesAlternation(commentNames)})[\\s\\S]*?\\}\\}`, 'g') : null,
-      noneSensitiveRe: noneSensitiveNames.length ? new RegExp(`\\{\\{(${namesAlternation(noneSensitiveNames)})\\}\\}`, 'g') : null,
+      noneSensitiveRe: noneSensitiveNames.length ? new RegExp(`\\{\\{(${namesAlternation(noneSensitiveNames)})\\}\\}`, 'gi') : null,
       noneSensitiveMap,
       passRe: branchSources.length ? new RegExp(`\\{\\{(?:${branchSources.join('|')})\\}\\}`, 'gi') : null,
       branches,
@@ -310,7 +306,10 @@ export function createMacroRegistry(initial: readonly MacroDef[] = []): MacroReg
       let out = c.commentRe ? (c.commentRe.lastIndex = 0, text.replace(c.commentRe, '')) : text;
       if (c.noneSensitiveRe && out.includes('{{')) {
         c.noneSensitiveRe.lastIndex = 0;
-        out = out.replace(c.noneSensitiveRe, (full, name: string) => c.noneSensitiveMap.get(name)?.eval('', ctx, name) ?? full);
+        out = out.replace(c.noneSensitiveRe, (full, name: string) => {
+          const def = c.noneSensitiveMap.get(name) ?? c.lowerMap.get(name.toLowerCase());
+          return def && (!def.caseSensitive || c.noneSensitiveMap.has(name)) ? def.eval('', ctx, name) : full;
+        });
       }
       if (c.passRe && out.includes('{{')) {
         out = out.replace(cloneRegex(c.passRe, true), (full, ...args: unknown[]) => {
@@ -326,6 +325,7 @@ export function createMacroRegistry(initial: readonly MacroDef[] = []): MacroReg
           return full;
         });
       }
+      if (out.includes('{{')) out = out.replace(/[ \t\r\n]*\{\{trim\}\}[ \t\r\n]*/gi, '');
       return out;
     },
     getStreamingPatterns() {

@@ -36,9 +36,10 @@ export function useMessageDisplay({
   );
 
   const displayOf = useCallback(
-    (msg: ChatMessage): string => {
+    (msg: ChatMessage, depth?: number): string => {
+      const cacheKey = depth === undefined ? displayRuleKey : `${displayRuleKey}|d=${depth}`;
       const cached = msgDisplayCache.get(msg);
-      if (cached && cached.key === displayRuleKey) return cached.text;
+      if (cached && cached.key === cacheKey) return cached.text;
       // 开场白按当前面具重新渲染，保证界面与发给模型的称呼一致
       const raw =
         msg.id === openingId && msg.rawContent
@@ -49,8 +50,17 @@ export function useMessageDisplay({
         msg.role === 'user'
           ? raw
           : stripStreamingVariableTags(stripPlotProgress(stripNpcMarkers(raw)));
-      const result = textRules.length > 0 ? applyTextRules(cleaned, textRules) : cleaned;
-      msgDisplayCache.set(msg, { key: displayRuleKey, text: result });
+      const result =
+        textRules.length > 0
+          ? applyTextRules(cleaned, textRules, {
+              target: 'display',
+              placement: msg.role === 'user' ? 1 : 2,
+              depth,
+              charName: characterName,
+              userName: openingName,
+            })
+          : cleaned;
+      msgDisplayCache.set(msg, { key: cacheKey, text: result });
       return result;
     },
     [displayRuleKey, openingId, characterName, openingName, textRules]

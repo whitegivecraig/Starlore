@@ -96,12 +96,42 @@ const ST_IDENTIFIER_MAP: Record<string, BuiltinPromptKey> = {
   chatHistory: 'chat_history',
 };
 
+export interface ParsedPromptPreset {
+  blocks: PromptBlock[];
+  customCount: number;
+  /** 若 SillyTavern 预设携带采样与预算参数，一并提取供调用方按需应用 */
+  samplingPatch?: {
+    temperature?: number;
+    topP?: number;
+    topK?: number;
+    minP?: number;
+    repetitionPenalty?: number;
+    maxTokens?: number;
+  };
+}
+
+function extractStSamplingPatch(obj: Record<string, unknown>): ParsedPromptPreset['samplingPatch'] {
+  const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
+  const patch: NonNullable<ParsedPromptPreset['samplingPatch']> = {};
+  const t = num(obj.temperature);
+  if (t !== undefined && t >= 0 && t <= 2) patch.temperature = t;
+  const tp = num(obj.top_p);
+  if (tp !== undefined && tp > 0 && tp <= 1) patch.topP = tp;
+  const tk = num(obj.top_k);
+  if (tk !== undefined && tk > 0) patch.topK = Math.floor(tk);
+  const mp = num(obj.min_p);
+  if (mp !== undefined && mp >= 0 && mp <= 1) patch.minP = mp;
+  const rp = num(obj.repetition_penalty);
+  if (rp !== undefined && rp >= 1 && rp <= 2) patch.repetitionPenalty = rp;
+  const mt = num(obj.openai_max_tokens ?? obj.max_tokens);
+  if (mt !== undefined && mt >= 64) patch.maxTokens = Math.floor(mt);
+  return Object.keys(patch).length > 0 ? patch : undefined;
+}
+
 /**
  * 解析 SillyTavern Chat Completion 预设 JSON（或本应用导出的预设 JSON）
  */
-export function parsePromptPresetJson(
-  raw: unknown
-): { blocks: PromptBlock[]; customCount: number } | null {
+export function parsePromptPresetJson(raw: unknown): ParsedPromptPreset | null {
   if (!raw || typeof raw !== 'object') return null;
   const obj = raw as Record<string, unknown>;
 
@@ -127,17 +157,17 @@ export function parsePromptPresetJson(
     }
   }
 
-  // 解析 prompt_order（取 character_id = 100001 或第一个有效 order）
+  // 解析 prompt_order（优先 100001 → 100000 → 最后一条有效 order）
   const orderEntries: Array<{ identifier: string; enabled: boolean }> = [];
   if (Array.isArray(obj.prompt_order)) {
+    const validOrders = obj.prompt_order.filter(
+      (o): o is Record<string, unknown> => Boolean(o && typeof o === 'object' && Array.isArray((o as Record<string, unknown>).order))
+    );
     const preferred =
-      obj.prompt_order.find(
-        (o) => o && typeof o === 'object' && (o as Record<string, unknown>).character_id === 100001
-      ) ?? obj.prompt_order[0];
-    const orderArr =
-      preferred && typeof preferred === 'object'
-        ? (preferred as Record<string, unknown>).order
-        : undefined;
+      validOrders.find((o) => o.character_id === 100001) ??
+      validOrders.find((o) => o.character_id === 100000) ??
+      validOrders[validOrders.length - 1];
+    const orderArr = preferred?.order;
     if (Array.isArray(orderArr)) {
       for (const item of orderArr) {
         if (item && typeof item === 'object') {
@@ -189,22 +219,25 @@ export function parsePromptPresetJson(
     }
 
     if (!def) continue;
-    // 跳过 ST 空占位符（如 charPersonality / scenario / dialogueExamples 已合并进 char_profile）
+    const content = typeof def.content === 'string' ? def.content.trim() : '';
+    // 仅当 ST 占位符本身无自定义正文时跳过（带自定义 content 的破限/补充块必须保留）
     if (
-      item.identifier === 'charPersonality' ||
-      item.identifier === 'scenario' ||
-      item.identifier === 'dialogueExamples'
+      !content &&
+      (item.identifier === 'charPersonality' ||
+        item.identifier === 'scenario' ||
+        item.identifier === 'dialogueExamples')
     ) {
       continue;
     }
-
-    const content = typeof def.content === 'string' ? def.content.trim() : '';
     if (!content) continue;
     customCount += 1;
     const isAtDepth = def.injection_position === 1;
     const rawDepth = typeof def.injection_depth === 'number' && Number.isFinite(def.injection_depth)
       ? Math.max(0, Math.floor(def.injection_depth))
       : 4;
+    const injOrder = typeof def.injection_order === 'number' && Number.isFinite(def.injection_order)
+      ? def.injection_order
+      : 100;
     blocks.push({
       id: uid('blk'),
       name: typeof def.name === 'string' && def.name ? def.name : item.identifier,
@@ -213,11 +246,27 @@ export function parsePromptPresetJson(
       enabled: item.enabled,
       content,
       ...(isAtDepth ? { position: 'at_depth' as const, depth: rawDepth } : {}),
-    });
+      ...(isAtDepth ? { _injOrder: injOrder } : {}),
+    } as PromptBlock);
   }
 
-  const normalized = normalizePromptBlocks(blocks);
-  return { blocks: normalized, customCount };
+  // 同深度 @D 块按 SillyTavern injection_order 升序稳定排列
+  const atDepthIndexed = blocks
+    .map((b, i) => ({ b, i, ord: (b as PromptBlock & { _injOrder?: number })._injOrder }))
+    .filter((x) => x.b.position === 'at_depth');
+  if (atDepthIndexed.length > 1) {
+    const sorted = [...atDepthIndexed].sort((a, b) => (a.ord ?? 100) - (b.ord ?? 100) || a.i - b.i);
+    atDepthIndexed.forEach((slot, idx) => { blocks[slot.i] = sorted[idx].b; });
+  }
+  const cleanBlocks = blocks.map((b) => {
+    const copy = { ...b } as PromptBlock & { _injOrder?: number };
+    delete copy._injOrder;
+    return copy;
+  });
+
+  const normalized = normalizePromptBlocks(cleanBlocks);
+  const samplingPatch = extractStSamplingPatch(obj);
+  return { blocks: normalized, customCount, ...(samplingPatch ? { samplingPatch } : {}) };
 }
 
 export function exportPromptPresetJson(blocks: PromptBlock[]): string {
@@ -229,6 +278,37 @@ export function exportPromptPresetJson(blocks: PromptBlock[]): string {
     null,
     2
   );
+}
+
+const BUILTIN_TO_ST_ID: Partial<Record<BuiltinPromptKey, string>> = {
+  system_directive: 'main',
+  char_profile: 'charDescription',
+  world_lore: 'worldInfoBefore',
+  world_entries: 'worldInfoAfter',
+  persona: 'personaDescription',
+  chat_history: 'chatHistory',
+};
+
+/** 反向导出为 SillyTavern Chat Completion Preset JSON */
+export function exportStPromptPresetJson(blocks: PromptBlock[]): string {
+  const prompts: Array<Record<string, unknown>> = [];
+  const order: Array<{ identifier: string; enabled: boolean }> = [];
+  for (const blk of blocks) {
+    const identifier = blk.kind === 'builtin' && blk.builtinKey ? (BUILTIN_TO_ST_ID[blk.builtinKey] ?? blk.builtinKey) : blk.id;
+    const isMarker = blk.kind === 'builtin' && blk.builtinKey !== 'system_directive';
+    prompts.push({
+      identifier,
+      name: blk.name,
+      role: blk.role,
+      content: blk.content ?? '',
+      system_prompt: blk.kind === 'builtin',
+      marker: isMarker,
+      enabled: blk.enabled,
+      ...(blk.position === 'at_depth' ? { injection_position: 1, injection_depth: blk.depth ?? 4, injection_order: 100 } : { injection_position: 0 }),
+    });
+    order.push({ identifier, enabled: blk.enabled });
+  }
+  return JSON.stringify({ prompts, prompt_order: [{ character_id: 100001, order }] }, null, 2);
 }
 
 export type BuiltinPresetTemplateId = 'default' | 'trpg_dm' | 'lite_fast';

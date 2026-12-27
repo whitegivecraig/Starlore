@@ -1,4 +1,4 @@
-import { parseTavernCardJson, type CardParseResult } from './cardImport.ts';
+import { parseTavernCardJson, shrinkAvatar, type CardParseResult } from './cardImport.ts';
 
 /**
  * 懒加载的 RisuAI .charx（ZIP 容器）薄解析器 —— 零第三方依赖。
@@ -347,6 +347,7 @@ export async function parseCharxBuffer(input: ArrayBuffer | Uint8Array): Promise
       : cardRecord;
 
   let mainIconAvatar = '';
+  let mainBgmUrl = '';
   if (Array.isArray(target.assets)) {
     target.assets = target.assets.map((item) => {
       if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
@@ -357,6 +358,9 @@ export async function parseCharxBuffer(input: ArrayBuffer | Uint8Array): Promise
       if (rec.type === 'icon' && resolved.startsWith('data:image/') && !mainIconAvatar) {
         mainIconAvatar = resolved;
       }
+      if ((rec.type === 'bgm' || rec.type === 'audio') && resolved.startsWith('data:audio/') && !mainBgmUrl) {
+        mainBgmUrl = resolved;
+      }
       return { ...rec, uri: resolved };
     });
   }
@@ -366,6 +370,10 @@ export async function parseCharxBuffer(input: ArrayBuffer | Uint8Array): Promise
       ([p, url]) => url.startsWith('data:image/') && /(?:^|\/)icon(?:\/|\.)/i.test(p)
     );
     if (fallbackIcon) mainIconAvatar = fallbackIcon[1];
+  }
+  if (!mainBgmUrl) {
+    const fallbackAudio = Object.entries(mediaAssets).find(([, url]) => url.startsWith('data:audio/'));
+    if (fallbackAudio) mainBgmUrl = fallbackAudio[1];
   }
 
   const mapped = parseTavernCardJson(cardRecord);
@@ -378,8 +386,13 @@ export async function parseCharxBuffer(input: ArrayBuffer | Uint8Array): Promise
     };
   }
 
-  if (mainIconAvatar) {
-    mapped.characters = mapped.characters.map((ch) => ({ ...ch, avatar: mainIconAvatar }));
+  const compactAvatar = mainIconAvatar ? await shrinkAvatar(mainIconAvatar) : '';
+  if (compactAvatar || mainBgmUrl) {
+    mapped.characters = mapped.characters.map((ch) => ({
+      ...ch,
+      ...(compactAvatar ? { avatar: compactAvatar } : {}),
+      ...(mainBgmUrl && !ch.bgmUrl ? { bgmUrl: mainBgmUrl } : {}),
+    }));
   }
 
   return {

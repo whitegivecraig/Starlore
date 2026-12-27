@@ -13,7 +13,6 @@ import { useSpeech } from '../hooks/useSpeech.ts';
 import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
-import { buildPeakOffPeakChip } from '../utils/pricingClock.ts';
 import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
 import { DemoBanner } from './chat/Banners.tsx';
 import type { BubbleVariant } from './chat/MessageItem.tsx';
@@ -492,16 +491,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   // 顶栏余额速览：只显示与当前接口匹配、且不是本地服务的查询结果
   const balanceChip = balance && balance.baseUrl === apiConfig.baseUrl && !isLocalBaseUrl(apiConfig.baseUrl) ? balance.items[0] : null;
 
-  const { pricing, phase } = usePricingPhase(apiConfig);
-
-  /**
-   * 顶栏峰谷速览：谷时直接亮折扣与剩余时间；峰时只在两小时内要进谷时才提示，
-   * 其余时间整块不渲染，避免顶栏常驻一条「原价」噪音。
-   */
-  const pricingChip = useMemo(
-    () => (pricing && phase ? buildPeakOffPeakChip(pricing, phase) : null),
-    [pricing, phase]
-  );
+  const { chip: pricingChip } = usePricingPhase(apiConfig);
 
   const variantOf = (msg: ChatMessage): BubbleVariant => {
     if (msg.kind === 'directive') return 'directive';

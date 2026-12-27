@@ -17,6 +17,29 @@ export interface TextRule {
   /** 正则 flags，默认 g */
   flags: string;
   enabled: boolean;
+  /** SillyTavern 作用域（1=用户、2=AI、5=世界书、6=思考）；省略表示全适用 */
+  placement?: number[];
+  /** 仅显示层生效 */
+  markdownOnly?: boolean;
+  /** 仅发给模型层生效（显示层自动跳过） */
+  promptOnly?: boolean;
+  /** 最小楼层深度（0 表示最新一条） */
+  minDepth?: number;
+  /** 最大楼层深度（0 表示仅最新一条） */
+  maxDepth?: number;
+  /** 替换前先从匹配文本剥离的子串 */
+  trimStrings?: string[];
+  /** 正则内宏展开模式（0=不展开、1=原文展开、2=正则转义展开） */
+  substituteRegex?: 0 | 1 | 2;
+}
+
+export interface TextRuleApplyContext {
+  target?: 'display' | 'prompt';
+  placement?: number;
+  /** 距最新一条消息的深度（0 = 最新一条） */
+  depth?: number;
+  charName?: string;
+  userName?: string;
 }
 
 const regexCache = new Map<string, RegExp | null>();
@@ -37,19 +60,63 @@ function compile(find: string, flags: string): RegExp | null {
   return compiled;
 }
 
+function expandRuleMacros(text: string, ctx: TextRuleApplyContext | undefined, escapeForRegex: boolean): string {
+  if (!ctx || !text.includes('{{')) return text;
+  const esc = (s: string) => (escapeForRegex ? s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') : s);
+  return text.replace(/\{\{(char|user)\}\}/gi, (m, name: string) => {
+    const k = name.toLowerCase();
+    if (k === 'char' && ctx.charName) return esc(ctx.charName);
+    if (k === 'user' && ctx.userName) return esc(ctx.userName);
+    return m;
+  });
+}
+
+function ruleMatchesContext(rule: TextRule, ctx?: TextRuleApplyContext): boolean {
+  const target = ctx?.target ?? 'display';
+  if (target === 'display' && rule.promptOnly) return false;
+  if (target === 'prompt' && rule.markdownOnly) return false;
+  if (ctx?.placement !== undefined && Array.isArray(rule.placement) && rule.placement.length > 0) {
+    if (!rule.placement.includes(ctx.placement)) return false;
+  }
+  if (ctx?.depth !== undefined) {
+    if (typeof rule.minDepth === 'number' && ctx.depth < rule.minDepth) return false;
+    if (typeof rule.maxDepth === 'number' && ctx.depth > rule.maxDepth) return false;
+  }
+  return true;
+}
+
 /** 依次应用启用的规则；任何一条写错都跳过它，不影响其他规则 */
-export function applyTextRules(text: string, rules: TextRule[] | undefined): string {
+export function applyTextRules(
+  text: string,
+  rules: TextRule[] | undefined,
+  ctx?: TextRuleApplyContext
+): string {
   if (!rules || rules.length === 0 || !text) return text;
   let out = text;
   for (const rule of rules) {
-    if (!rule.enabled || !rule.find) continue;
+    if (!rule.enabled || !rule.find || !ruleMatchesContext(rule, ctx)) continue;
+    const findStr =
+      rule.substituteRegex === 1 || rule.substituteRegex === 2
+        ? expandRuleMacros(rule.find, ctx, rule.substituteRegex === 2)
+        : rule.find;
+    const replaceStr =
+      rule.substituteRegex === 1 || rule.substituteRegex === 2
+        ? expandRuleMacros(rule.replace, ctx, false)
+        : rule.replace;
     if (rule.isRegex) {
-      const re = compile(rule.find, rule.flags || 'g');
+      const re = compile(findStr, rule.flags || 'g');
       if (!re) continue;
       re.lastIndex = 0;
-      out = out.replace(re, rule.replace);
+      out =
+        rule.trimStrings && rule.trimStrings.length > 0
+          ? out.replace(re, (...args) => {
+              let matched = String(args[0]);
+              for (const trim of rule.trimStrings!) matched = matched.split(trim).join('');
+              return matched.replace(compile(findStr, rule.flags || 'g') ?? re, replaceStr);
+            })
+          : out.replace(re, replaceStr);
     } else {
-      out = out.split(rule.find).join(rule.replace);
+      out = out.split(findStr).join(replaceStr);
     }
   }
   return out;
@@ -64,6 +131,13 @@ export function makeRule(patch: Partial<TextRule> = {}): TextRule {
     isRegex: patch.isRegex ?? true,
     flags: patch.flags ?? 'g',
     enabled: patch.enabled ?? true,
+    ...(patch.placement ? { placement: patch.placement } : {}),
+    ...(patch.markdownOnly !== undefined ? { markdownOnly: patch.markdownOnly } : {}),
+    ...(patch.promptOnly !== undefined ? { promptOnly: patch.promptOnly } : {}),
+    ...(patch.minDepth !== undefined ? { minDepth: patch.minDepth } : {}),
+    ...(patch.maxDepth !== undefined ? { maxDepth: patch.maxDepth } : {}),
+    ...(patch.trimStrings ? { trimStrings: patch.trimStrings } : {}),
+    ...(patch.substituteRegex !== undefined ? { substituteRegex: patch.substituteRegex } : {}),
   };
 }
 

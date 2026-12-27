@@ -709,18 +709,16 @@ test('cardImport: character_book accepts SillyTavern object-map entries', () => 
   assert.equal(book.entries[1].alwaysActive, true);
 });
 
-test('cardImport: only keys / keywords are read, the singular key alias is not', () => {
-  // 独立 Lorebook 文件常用单数 `key`；本映射只认 `keys` / `keywords`，
-  // 于是这类条目会退化成「无关键词 + 序号标题」。这里记录现状，避免误以为已兼容。
+test('cardImport: singular key alias from standalone ST World Info is supported', () => {
   const book = characterBookToWorldbook(
     { entries: [{ key: ['雾'], content: '起雾后不要开门。' }] },
     '雾港'
   );
 
   assert.ok(book);
-  assert.deepEqual(book.entries[0].keywords, []);
-  assert.equal(book.entries[0].title, '条目 1');
-  assert.equal(book.entries[0].alwaysActive, false, '没有关键词也没标常驻，就不该自动常驻');
+  assert.deepEqual(book.entries[0].keywords, ['雾']);
+  assert.equal(book.entries[0].title, '雾');
+  assert.equal(book.entries[0].alwaysActive, false);
 });
 
 test('cardImport: probability and injection position edge values are clamped', () => {
