@@ -5,6 +5,7 @@ import { splitHighlightParts } from '../utils/chatSearch.ts';
 import { InlineErrorBoundary } from './ErrorBoundary.tsx';
 import { lazyWithRetry } from './ui/lazyRetry.ts';
 import { cn } from './ui/cn.ts';
+import { inlineCardNeedsVarsWrite, resolveInlineCardPermissions } from '../utils/inlineCardPerms.ts';
 
 /**
  * 沙盒卡片渲染器按需加载：绝大多数消息没有 HTML 状态卡，没必要为每条回复
@@ -14,6 +15,36 @@ import { cn } from './ui/cn.ts';
 const SandboxFrame = lazyWithRetry(() =>
   import('./SandboxFrame.tsx').then((mod) => ({ default: mod.SandboxFrame }))
 );
+
+/**
+ * 聊天气泡内联卡片：默认只读变量（vars:read）。
+ * 卡片脚本若要写变量，外框给一个轻量按钮，由用户逐卡确认后才授予 vars:write。
+ */
+function InlineHtmlCard({ html }: { html: string }) {
+  const [writeGranted, setWriteGranted] = useState(false);
+  const needsWrite = useMemo(() => inlineCardNeedsVarsWrite(html), [html]);
+  const permissions = useMemo(
+    () => resolveInlineCardPermissions(html, writeGranted),
+    [html, writeGranted]
+  );
+  return (
+    <div className="space-y-1">
+      {needsWrite && !writeGranted && (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-line bg-surface/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-fg-muted">
+          <span>这张卡片想修改存档变量，默认只读。</span>
+          <button
+            type="button"
+            onClick={() => setWriteGranted(true)}
+            className="rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer border-line bg-inset text-fg-muted hover:border-accent-line hover:text-fg"
+          >
+            允许此卡片修改变量
+          </button>
+        </div>
+      )}
+      <SandboxFrame html={html} permissions={permissions} />
+    </div>
+  );
+}
 
 interface MessageContentProps {
   content: string;
@@ -227,7 +258,7 @@ export const MessageContent: React.FC<MessageContentProps> = React.memo(
                 fallbackText="状态卡片渲染异常，已安全隔离。"
               >
                 <Suspense fallback={<SandboxCardSkeleton />}>
-                  <SandboxFrame html={seg.value} />
+                  <InlineHtmlCard html={seg.value} />
                 </Suspense>
               </InlineErrorBoundary>
             );

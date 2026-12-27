@@ -1,6 +1,6 @@
 import type { Character, Worldbook, WorldbookEntry } from '../types/index.ts';
 import { blobToDataUrl } from './imageTools.ts';
-import { makeRule, type TextRule } from './regexRules.ts';
+import { makeRule, ruleError, type TextRule } from './regexRules.ts';
 
 /**
  * 酒馆角色卡（SillyTavern / TavernAI / Chub）导入
@@ -165,10 +165,30 @@ function firstSentence(text: string, max = 60): string {
 }
 
 /** 形如 /pattern/flags 的关键词按正则处理，其余按子串 */
-function parseKeyword(raw: string): { value: string; regex: boolean } {
+function parseKeyword(raw: string): { value: string; regex: boolean; flags: string } {
   const match = /^\/(.+)\/([dgimsuvy]*)$/.exec(raw.trim());
-  if (match) return { value: match[1], regex: true };
-  return { value: raw.trim(), regex: false };
+  if (match) return { value: match[1], regex: true, flags: match[2] };
+  return { value: raw.trim(), regex: false, flags: '' };
+}
+
+/** 只保留合法且不重复的 RegExp flags；u 与 v 互斥时保留 u；全空时回落到 g */
+export function sanitizeRegexFlags(flags: string): string {
+  const seen = new Set<string>();
+  for (const ch of flags) {
+    if ('dgimsuvy'.includes(ch)) seen.add(ch);
+  }
+  if (seen.has('u') && seen.has('v')) seen.delete('v');
+  return seen.size ? [...seen].join('') : 'g';
+}
+
+/**
+ * 酒馆正则脚本 findRegex → 本应用文本规则字段。
+ * 酒馆里 findRegex 永远按正则解释（/pat/flags 或裸 pattern），所以 isRegex 恒为 true，
+ * 但原始 flags（i / m / s …）必须保留；ReDoS 嵌套量词由 ruleError 在启用时拦截。
+ */
+export function mapRegexScriptFind(findRaw: string): { find: string; isRegex: boolean; flags: string } {
+  const parsed = parseKeyword(findRaw);
+  return { find: parsed.value, isRegex: true, flags: parsed.regex ? sanitizeRegexFlags(parsed.flags) : 'g' };
 }
 
 function mapBookEntry(raw: unknown, index: number): WorldbookEntry | null {
@@ -387,19 +407,22 @@ function mapCharacter(data: Record<string, unknown>, avatar: string): CardParseR
       if (!script) continue;
       const findRaw = str(script.findRegex);
       if (!findRaw) continue;
-      const parsedRegex = parseKeyword(findRaw);
-      importedTextRules.push(
-        makeRule({
-          name: str(script.scriptName).trim() || `${name} 正则`,
-          find: parsedRegex.value,
-          replace: str(script.replaceString),
-          isRegex: parsedRegex.regex || true,
-          flags: 'g',
-          // 卡里带来的正则默认不启用：这条链能在显示层任意改写正文（包括插入外链卡片），
-          // 由卡作者静默生效太危险，导入后在设置里由用户自己开。
-          enabled: false,
-        })
-      );
+      const mapped = mapRegexScriptFind(findRaw);
+      const rule = makeRule({
+        name: str(script.scriptName).trim() || `${name} 正则`,
+        find: mapped.find,
+        replace: str(script.replaceString),
+        isRegex: mapped.isRegex,
+        flags: mapped.flags,
+        // 卡里带来的正则默认不启用：这条链能在显示层任意改写正文（包括插入外链卡片），
+        // 由卡作者静默生效太危险，导入后在设置里由用户自己开。
+        enabled: false,
+      });
+      const err = ruleError(rule);
+      if (err) {
+        warnings.push(`${name}：正则「${rule.name}」存在风险或语法问题（${err}），已默认关闭`);
+      }
+      importedTextRules.push(rule);
     }
   }
 
