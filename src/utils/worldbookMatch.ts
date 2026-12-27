@@ -36,9 +36,59 @@ export interface MatchResult {
 
 const regexCache = new Map<string, RegExp | null>();
 
-/** 编译正则；/pattern/flags 形式的按给定 flags，否则默认 i。g/y 会被去掉，避免 lastIndex 串状态 */
-function toRegex(pattern: string): RegExp | null {
-  if (regexCache.has(pattern)) return regexCache.get(pattern) ?? null;
+type LorebookMetaEntry = WorldbookEntry & {
+  case_sensitive?: boolean;
+  match_whole_words?: boolean;
+  group?: string;
+  tavernExtensions?: {
+    case_sensitive?: boolean;
+    match_whole_words?: boolean;
+    group?: string;
+  };
+};
+
+function getLorebookMeta(entry: WorldbookEntry): {
+  caseSensitive: boolean;
+  matchWholeWords: boolean;
+  group: string;
+} {
+  const e = entry as LorebookMetaEntry;
+  const ext = e.tavernExtensions;
+  const cs = e.case_sensitive ?? ext?.case_sensitive;
+  const mww = e.match_whole_words ?? ext?.match_whole_words;
+  const grp = e.group ?? ext?.group;
+  return {
+    caseSensitive: typeof cs === 'boolean' ? cs : false,
+    matchWholeWords: typeof mww === 'boolean' ? mww : false,
+    group: typeof grp === 'string' ? grp.trim() : '',
+  };
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function matchWholeWord(kw: string, text: string, caseSensitive: boolean): boolean {
+  const left = /^\w/.test(kw) ? '(?<!\\w)' : '';
+  const right = /\w$/.test(kw) ? '(?!\\w)' : '';
+  const key = `ww:${caseSensitive ? 'cs' : 'ci'}:${kw}`;
+  let re = regexCache.get(key);
+  if (re === undefined) {
+    try {
+      re = new RegExp(`${left}${escapeRegExp(kw)}${right}`, caseSensitive ? '' : 'i');
+    } catch {
+      re = null;
+    }
+    regexCache.set(key, re);
+  }
+  if (re) return re.test(text);
+  return caseSensitive ? text.includes(kw) : text.toLowerCase().includes(kw.toLowerCase());
+}
+
+/** 编译正则；/pattern/flags 形式的按给定 flags，否则按 caseSensitive 决定是否加 i。g/y 会被去掉，避免 lastIndex 串状态 */
+function toRegex(pattern: string, caseSensitive = false): RegExp | null {
+  const key = caseSensitive ? `cs:${pattern}` : pattern;
+  if (regexCache.has(key)) return regexCache.get(key) ?? null;
   let compiled: RegExp | null = null;
   try {
     const wrapped = /^\/([\s\S]+)\/([dgimsuvy]*)$/.exec(pattern);
@@ -46,12 +96,12 @@ function toRegex(pattern: string): RegExp | null {
       const flags = wrapped[2].replace(/[gy]/g, '');
       compiled = new RegExp(wrapped[1], flags);
     } else {
-      compiled = new RegExp(pattern, 'i');
+      compiled = new RegExp(pattern, caseSensitive ? '' : 'i');
     }
   } catch {
     compiled = null;
   }
-  regexCache.set(pattern, compiled);
+  regexCache.set(key, compiled);
   return compiled;
 }
 
@@ -71,22 +121,33 @@ function rollHit(seed: string, entryId: string, probability: number): boolean {
   return hash32(`${seed}|${entryId}`) % 100 < probability;
 }
 
-function sliceScanText(recent: string[], fullText: string, depth: number): string {
+function sliceScanText(recent: string[], fullText: string, depth: number, preserveCase = false): string {
   if (depth > 0 && recent.length > 0) {
-    return recent.slice(-depth).join('\n').toLowerCase();
+    const joined = recent.slice(-depth).join('\n');
+    return preserveCase ? joined : joined.toLowerCase();
   }
   return fullText;
 }
 
-function matchSingleKeyword(kw: string, text: string, lower: string, forceRegex: boolean): MatchReason | null {
+function matchSingleKeyword(
+  kw: string,
+  text: string,
+  lower: string,
+  forceRegex: boolean,
+  caseSensitive = false,
+  matchWholeWords = false
+): MatchReason | null {
   const asRegex = forceRegex || /^\/[\s\S]+\/[dgimsuvy]*$/.test(kw);
   if (asRegex) {
-    const re = toRegex(kw);
+    const re = toRegex(kw, caseSensitive);
     if (re && re.test(text)) return 'regex';
-    if (!re && lower.includes(kw.toLowerCase())) return 'keyword';
+    if (!re && (caseSensitive ? text.includes(kw) : lower.includes(kw.toLowerCase()))) return 'keyword';
     return null;
   }
-  return lower.includes(kw.toLowerCase()) ? 'keyword' : null;
+  if (matchWholeWords) {
+    return matchWholeWord(kw, text, caseSensitive) ? 'keyword' : null;
+  }
+  return (caseSensitive ? text.includes(kw) : lower.includes(kw.toLowerCase())) ? 'keyword' : null;
 }
 
 function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
@@ -94,12 +155,13 @@ function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
   const keywords = entry.keywords.map((k) => k.trim()).filter(Boolean);
   if (keywords.length === 0) return null;
 
+  const meta = getLorebookMeta(entry);
   const lower = text.toLowerCase();
   const forceRegex = Boolean(entry.useRegex);
 
   let primaryReason: MatchReason | null = null;
   for (const kw of keywords) {
-    const hit = matchSingleKeyword(kw, text, lower, forceRegex);
+    const hit = matchSingleKeyword(kw, text, lower, forceRegex, meta.caseSensitive, meta.matchWholeWords);
     if (hit) {
       primaryReason = hit;
       break;
@@ -110,7 +172,9 @@ function keywordHit(entry: WorldbookEntry, text: string): MatchReason | null {
   const secondary = (entry.secondaryKeywords ?? []).map((k) => k.trim()).filter(Boolean);
   if (secondary.length === 0) return primaryReason;
 
-  const hits = secondary.map((kw) => matchSingleKeyword(kw, text, lower, forceRegex) !== null);
+  const hits = secondary.map(
+    (kw) => matchSingleKeyword(kw, text, lower, forceRegex, meta.caseSensitive, meta.matchWholeWords) !== null
+  );
   const hitCount = hits.filter(Boolean).length;
   const mode = entry.logicMode ?? 'and_any';
 
@@ -132,9 +196,10 @@ function evaluateTimingState(
   const sticky = Math.max(0, Math.floor(entry.sticky ?? 0));
   const cooldown = Math.max(0, Math.floor(entry.cooldown ?? 0));
   const scanDepth = entry.scanDepth ?? 0;
+  const preserveCase = getLorebookMeta(entry).caseSensitive;
 
   if (sticky === 0 && cooldown === 0) {
-    const text = sliceScanText(input.recent, input.fullText, scanDepth);
+    const text = sliceScanText(input.recent, input.fullText, scanDepth, preserveCase);
     const reason = keywordHit(entry, text);
     return { active: reason !== null, reason };
   }
@@ -171,7 +236,8 @@ function evaluateTimingState(
 
     const prefix = recent.slice(0, i + 1);
     const slice = scanDepth > 0 ? prefix.slice(-scanDepth) : prefix;
-    const text = slice.join('\n').toLowerCase();
+    const joined = slice.join('\n');
+    const text = preserveCase ? joined : joined.toLowerCase();
     const hit = keywordHit(entry, text);
     if (hit) {
       lastActive = true;
@@ -306,6 +372,34 @@ export function matchWorldbook(
     }
   }
 
+  const originalIndex = new Map(enabled.map((e, i) => [e.id, i]));
+  const applyGroupExclusion = () => {
+    const winners = new Map<string, WorldbookEntry>();
+    for (const entry of selected.values()) {
+      const group = getLorebookMeta(entry).group;
+      if (!group) continue;
+      const cur = winners.get(group);
+      if (!cur) {
+        winners.set(group, entry);
+        continue;
+      }
+      const oa = entry.order ?? 100;
+      const ob = cur.order ?? 100;
+      const better =
+        oa < ob ||
+        (oa === ob && (originalIndex.get(entry.id) ?? 0) < (originalIndex.get(cur.id) ?? 0));
+      if (better) {
+        selected.delete(cur.id);
+        delete reasons[cur.id];
+        winners.set(group, entry);
+      } else {
+        selected.delete(entry.id);
+        delete reasons[entry.id];
+      }
+    }
+  };
+  applyGroupExclusion();
+
   // 递归：已选条目（且 recursive 打开的）的内容可以再触发其他条目，最多 maxDepth 层
   let frontier = Array.from(selected.values()).filter((e) => e.recursive);
   for (let depth = 0; depth < maxDepth && frontier.length > 0; depth += 1) {
@@ -326,8 +420,9 @@ export function matchWorldbook(
     frontier = nextFrontier;
   }
 
+  applyGroupExclusion();
+
   // 按 order 升序（默认 100），同 order 保持世界书原顺序
-  const originalIndex = new Map(enabled.map((e, i) => [e.id, i]));
   const entries = Array.from(selected.values()).sort((a, b) => {
     const oa = a.order ?? 100;
     const ob = b.order ?? 100;

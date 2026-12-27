@@ -250,3 +250,110 @@ export function adaptForeignPackText(text: string, fallbackName: string): Adapte
     return null;
   }
 }
+
+export type ForeignPackFormat =
+  | 'starlorepack'
+  | 'charx'
+  | 'st-png'
+  | 'st-json'
+  | 'lorebook'
+  | 'unknown';
+
+/** 探测外部模组包格式（文件名 / 可选前导魔数），不触发重型解析器加载 */
+export function detectForeignPackFormat(fileName: string, bytes?: Uint8Array): ForeignPackFormat {
+  const name = (fileName || '').trim().toLowerCase();
+  if (
+    bytes &&
+    bytes.length >= 8 &&
+    bytes[0] === 0x89 &&
+    bytes[1] === 0x50 &&
+    bytes[2] === 0x4e &&
+    bytes[3] === 0x47 &&
+    bytes[4] === 0x0d &&
+    bytes[5] === 0x0a &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0x0a
+  ) {
+    return 'st-png';
+  }
+  if (name.endsWith('.charx')) return 'charx';
+  if (
+    bytes &&
+    bytes.length >= 4 &&
+    bytes[0] === 0x50 &&
+    bytes[1] === 0x4b &&
+    ((bytes[2] === 0x03 && bytes[3] === 0x04) ||
+      (bytes[2] === 0x05 && bytes[3] === 0x06) ||
+      (bytes[2] === 0x07 && bytes[3] === 0x08))
+  ) {
+    return 'charx';
+  }
+  if (name.endsWith('.starlorepack') || name.endsWith('.starlorepack.json')) return 'starlorepack';
+  if (name.endsWith('.png')) return 'st-png';
+  if (name.endsWith('.json')) {
+    if (name.includes('lorebook') || name.includes('worldbook')) return 'lorebook';
+    return 'st-json';
+  }
+  return 'unknown';
+}
+
+export interface CharxAdapter {
+  parseCharxFile: typeof import('./charxImport.ts').parseCharxFile;
+  parseCharxBuffer: typeof import('./charxImport.ts').parseCharxBuffer;
+  adaptCharxToPack: (
+    input: ArrayBuffer | Uint8Array,
+    fallbackName: string
+  ) => Promise<AdaptedPackResult | null>;
+}
+
+/** 懒加载 .charx 适配器（动态 import，首屏 0 B 开销） */
+export async function loadCharxAdapter(): Promise<CharxAdapter> {
+  const mod = await import('./charxImport.ts');
+  return {
+    parseCharxFile: mod.parseCharxFile,
+    parseCharxBuffer: mod.parseCharxBuffer,
+    adaptCharxToPack: async (input, fallbackName) => {
+      const result = await mod.parseCharxBuffer(input);
+      if (result.characters.length === 0) return null;
+      const characters: Character[] = [];
+      const worldbooks: Worldbook[] = [];
+      const textRules: import('./regexRules.ts').TextRule[] = [];
+      result.characters.forEach((imported, idx) => {
+        let wbId: string | undefined;
+        if (imported.attachWorldbook) {
+          wbId = `wb-adapt-${idx}-${Math.random().toString(36).slice(2, 8)}`;
+          worldbooks.push({
+            ...imported.attachWorldbook,
+            id: wbId,
+            entries: imported.attachWorldbook.entries.map((e, i) => ({ ...e, id: `${wbId}-${i}` })),
+          });
+        }
+        if (imported.importedTextRules) {
+          const seen = new Set(textRules.map((r) => `${r.find}=>${r.replace}`));
+          for (const rule of imported.importedTextRules) {
+            const key = `${rule.find}=>${rule.replace}`;
+            if (!seen.has(key)) {
+              seen.add(key);
+              textRules.push(rule);
+            }
+          }
+        }
+        characters.push(finalizeCharacter(imported, idx, wbId));
+      });
+      const pack: StarlorePack = {
+        format: 'starlorepack',
+        schemaVersion: 1,
+        createdAt: Date.now(),
+        name: fallbackName?.trim() || characters[0]?.name || '导入的 .charx 角色包',
+        description: '从 RisuAI .charx 适配而来',
+        mediaPool: result.mediaAssets,
+        characters,
+        worldbooks,
+        textRules,
+        extensions: [],
+        adaptedFrom: { platform: 'risuai', note: '.charx' },
+      };
+      return { pack, warnings: result.warnings };
+    },
+  };
+}
