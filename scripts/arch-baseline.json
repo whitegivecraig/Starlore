@@ -24,7 +24,6 @@
   "src/data/manualKnowledge.ts": 762,
   "src/store/domains/sessionActions.ts": 793,
   "src/store/useStorePersistence.ts": 624,
-  "src/types/index.ts": 554,
   "src/utils/agentWorkbench/validation.ts": 562,
   "src/utils/bgmPlayer.ts": 786,
   "src/utils/directorEngine.ts": 766,

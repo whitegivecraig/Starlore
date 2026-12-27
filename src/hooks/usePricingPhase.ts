@@ -1,9 +1,7 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ApiConfig } from '../types/index.ts';
 import { isLocalInferenceUrl } from '../utils/localInference.ts';
-import { resolveModelPricing } from '../utils/pricingCatalog.ts';
 import type { ModelPricing } from '../utils/pricingCatalog.ts';
-import { resolvePricingPhase } from '../utils/pricingClock.ts';
 import type { PricingPhase } from '../utils/pricingClock.ts';
 
 export interface PricingPhaseState {
@@ -14,23 +12,37 @@ export interface PricingPhaseState {
   now: number;
 }
 
+const EMPTY_PRICING_STATE: PricingPhaseState = { pricing: null, phase: null, now: 0 };
+
 /**
  * 顶栏与成本面板共用的峰谷状态。
- *
- * 每分钟跳一次（不做秒级：手机端每秒重渲染顶栏太费电），
- * 页面切到后台就停表，回前台立刻对齐一次。
+ * 价目表与时钟计算改为按需异步加载，避免占首屏入口 JS 预算；
+ * 每分钟跳一次（不做秒级），页面切后台即停表。
  */
 export function usePricingPhase(apiConfig: ApiConfig): PricingPhaseState {
-  const pricing = useMemo(() => {
-    if (isLocalInferenceUrl(apiConfig.baseUrl)) return null;
-    return resolveModelPricing(apiConfig.model);
-  }, [apiConfig.baseUrl, apiConfig.model]);
-
-  const [now, setNow] = useState(() => Date.now());
+  const isLocal = isLocalInferenceUrl(apiConfig.baseUrl);
+  const [state, setState] = useState<PricingPhaseState>(EMPTY_PRICING_STATE);
 
   useEffect(() => {
-    if (!pricing) return;
+    if (isLocal) return;
+
+    let cancelled = false;
     let timer = 0;
+    let mod: {
+      resolveModelPricing: typeof import('../utils/pricingCatalog.ts').resolveModelPricing;
+      resolvePricingPhase: typeof import('../utils/pricingClock.ts').resolvePricingPhase;
+    } | null = null;
+
+    const tick = () => {
+      if (cancelled || !mod) return;
+      const pricing = mod.resolveModelPricing(apiConfig.model);
+      if (!pricing) {
+        setState(EMPTY_PRICING_STATE);
+        return;
+      }
+      const now = Date.now();
+      setState({ pricing, phase: mod.resolvePricingPhase(now, pricing), now });
+    };
 
     const stop = () => {
       if (timer) {
@@ -41,8 +53,10 @@ export function usePricingPhase(apiConfig: ApiConfig): PricingPhaseState {
 
     const start = () => {
       stop();
-      setNow(Date.now());
-      timer = window.setInterval(() => setNow(Date.now()), 60_000);
+      if (!mod) return;
+      tick();
+      if (!mod.resolveModelPricing(apiConfig.model)) return;
+      timer = window.setInterval(tick, 60_000);
     };
 
     const onVisibility = () => {
@@ -50,15 +64,26 @@ export function usePricingPhase(apiConfig: ApiConfig): PricingPhaseState {
       else stop();
     };
 
-    if (document.visibilityState === 'visible') start();
+    void Promise.all([
+      import('../utils/pricingCatalog.ts'),
+      import('../utils/pricingClock.ts'),
+    ]).then(([catalog, clock]) => {
+      if (cancelled) return;
+      mod = {
+        resolveModelPricing: catalog.resolveModelPricing,
+        resolvePricingPhase: clock.resolvePricingPhase,
+      };
+      if (document.visibilityState === 'visible') start();
+      else tick();
+    });
+
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
+      cancelled = true;
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [pricing]);
+  }, [isLocal, apiConfig.model]);
 
-  const phase = useMemo(() => (pricing ? resolvePricingPhase(now, pricing) : null), [pricing, now]);
-
-  return { pricing, phase, now };
+  return isLocal ? EMPTY_PRICING_STATE : state;
 }
