@@ -1,11 +1,12 @@
 import type { Character, PlotPlan, StarloreExtension, Worldbook } from '../../types/index.ts';
-import type { TextRule } from '../../utils/regexRules.ts';
 import type { StarlorePack } from '../../utils/starlorePack.ts';
 import type { DiscoverPackItem } from '../../utils/discoverFeed.ts';
 import { TIDE_WORLDBOOK } from './worldbook.ts';
 import { TIDE_CHARACTERS } from './characters.ts';
+import { TIDE_TEXT_RULES } from './textRules.ts';
 
 export { TIDE_WORLDBOOK, TIDE_WORLDBOOK_ID } from './worldbook.ts';
+export { TIDE_TEXT_RULES } from './textRules.ts';
 export {
   TIDE_CHARACTERS,
   TIDE_PLAYER_PERSONA,
@@ -24,36 +25,6 @@ export {
  * 内容与内置预设同源，额外携带正文清洗正则与只读状态栏扩展，
  * 让拿到这份文件的人一键直装即可开团。
  */
-
-export const TIDE_TEXT_RULES: TextRule[] = [
-  {
-    id: 'tide-rule-quotes',
-    name: '统一中文引号',
-    find: '「([^」]*)」',
-    replace: '“$1”',
-    isRegex: true,
-    flags: 'g',
-    enabled: true,
-  },
-  {
-    id: 'tide-rule-tilde',
-    name: '统一波浪号',
-    find: '~{2,}',
-    replace: '——',
-    isRegex: true,
-    flags: 'g',
-    enabled: true,
-  },
-  {
-    id: 'tide-rule-debug',
-    name: '清除调试标记',
-    find: '[DEBUG]',
-    replace: '',
-    isRegex: false,
-    flags: 'g',
-    enabled: true,
-  },
-];
 
 /** 只读状态栏：展示盐蚀进度 / 当前潮涌等级 / 锚定物，零写入 */
 const TIDE_STATUS_BAR: StarloreExtension = {

@@ -9,20 +9,40 @@ import type { PromptBlock } from './promptPreset.ts';
 import type { TextRule } from './regexRules.ts';
 import { normalizePlotPlan } from './plotPlan.ts';
 import { sha256Hex } from './sha256.ts';
+import {
+  normalizeThemeTokens,
+  sanitizeCustomThemeCss,
+  type CustomUiTheme,
+} from './uiSkins.ts';
 
 export { sha256Hex } from './sha256.ts';
+export {
+  INSTALLED_PACK_LEDGER_KEY,
+  buildInstalledPackRecord,
+  deleteInstalledPackRecord,
+  readInstalledPackLedger,
+  removeInstalledPackEntities,
+  upsertInstalledPackRecord,
+  writeInstalledPackLedger,
+  type InstalledPackEntities,
+  type InstalledPackRecord,
+  type PackEntityStore,
+} from './packLedger.ts';
 
 export const STARLORE_PACK_FORMAT = 'starlorepack' as const;
-export const STARLORE_PACK_VERSION = 1 as const;
+export const STARLORE_PACK_VERSION = 2 as const;
+export type StarlorePackSchemaVersion = 1 | 2;
 const MEDIA_REF_PREFIX = 'media://sha256/';
 
 export interface StarlorePack {
   format: typeof STARLORE_PACK_FORMAT;
-  schemaVersion: typeof STARLORE_PACK_VERSION;
+  schemaVersion: StarlorePackSchemaVersion;
   createdAt: number;
+  id?: string;
+  version?: string;
   name: string;
   description?: string;
-  /** 按 SHA-256 内容哈希去重的媒体池（头像 / 差分立绘 / 舞台模型等） */
+  /** 按 SHA-256 内容哈希去重的媒体池（头像 / 差分立绘 / 舞台模型 / 角色与世界书 BGM 等） */
   mediaPool: Record<string, string>;
   characters: Character[];
   worldbooks: Worldbook[];
@@ -30,6 +50,8 @@ export interface StarlorePack {
   extensions: StarloreExtension[];
   trpgPreset?: TrpgRulePreset;
   uiSkinId?: string;
+  /** v2：可选携带自定义 UI 主题（tokens / customCss），导入导出时均禁止外链 url() 与 @import */
+  customTheme?: CustomUiTheme;
   /** v0.3.7：可选携带提示词预设（提示块数组），导入时可一键还原写作风格 */
   promptBlocks?: PromptBlock[];
   /** 提示词预设的展示名，仅用于导入确认摘要 */
@@ -47,14 +69,20 @@ export interface StarlorePack {
 }
 
 export interface BuildStarlorePackInput {
+  id?: string;
+  version?: string;
   name: string;
   description?: string;
-  characters: Character[];
+  /** v2 起允许省略或传空数组（支持纯世界书 / 纯主题 / 纯预设 / 纯扩展包） */
+  characters?: Character[];
   worldbooks?: Worldbook[];
   textRules?: TextRule[];
   extensions?: StarloreExtension[];
+  /** 可选传入已有媒体池，用于保留/去重已有的 media://sha256/<hash> 引用 */
+  mediaPool?: Record<string, string>;
   trpgPreset?: TrpgRulePreset;
   uiSkinId?: string;
+  customTheme?: CustomUiTheme;
   promptBlocks?: PromptBlock[];
   promptPresetName?: string;
   /** 包专属剧情规划；缺省时安装不会改动当前存档的 plot */
@@ -76,23 +104,83 @@ function isDeduplicatableMedia(val: string | undefined): val is string {
   return typeof val === 'string' && (val.startsWith('data:') || val.length > 256);
 }
 
+function isMediaRef(val: string | undefined): val is string {
+  return typeof val === 'string' && val.startsWith(MEDIA_REF_PREFIX);
+}
+
+function isPlainRecord(val: unknown): val is Record<string, unknown> {
+  return Boolean(val) && typeof val === 'object' && !Array.isArray(val);
+}
+
+function isUnsafeKey(key: string): boolean {
+  return key === '__proto__' || key === 'constructor' || key === 'prototype';
+}
+
+/** 校验并清洗自定义主题，确保 tokens 与 customCss 不包含外链 url() / @import */
+export function sanitizePackCustomTheme(raw: unknown): CustomUiTheme | undefined {
+  if (!isPlainRecord(raw)) return undefined;
+  const tokens = normalizeThemeTokens(raw.tokens);
+  const customCss =
+    typeof raw.customCss === 'string' ? sanitizeCustomThemeCss(raw.customCss) : '';
+  if (Object.keys(tokens).length === 0 && !customCss) return undefined;
+  const name =
+    typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : '自定义 UI 主题';
+  const baseTheme =
+    raw.baseTheme === 'light' || raw.baseTheme === 'dark' ? raw.baseTheme : undefined;
+  return {
+    name,
+    ...(baseTheme ? { baseTheme } : {}),
+    ...(Object.keys(tokens).length > 0 ? { tokens } : {}),
+    ...(customCss ? { customCss } : {}),
+  };
+}
+
+function hasAnyPackContent(obj: Record<string, unknown>): boolean {
+  return (
+    (Array.isArray(obj.worldbooks) && obj.worldbooks.length > 0) ||
+    (Array.isArray(obj.textRules) && obj.textRules.length > 0) ||
+    (Array.isArray(obj.extensions) && obj.extensions.length > 0) ||
+    (Array.isArray(obj.promptBlocks) && obj.promptBlocks.length > 0) ||
+    isPlainRecord(obj.customTheme) ||
+    (typeof obj.uiSkinId === 'string' && obj.uiSkinId.trim().length > 0) ||
+    (typeof obj.trpgPreset === 'string' && obj.trpgPreset.trim().length > 0) ||
+    isPlainRecord(obj.plot)
+  );
+}
+
 export async function buildStarlorePack(
   input: BuildStarlorePackInput
 ): Promise<{ pack: StarlorePack; mediaRefsCount: number; uniqueMediaCount: number }> {
   const mediaPool: Record<string, string> = {};
+  const seedPool = isPlainRecord(input.mediaPool) ? input.mediaPool : {};
+  const seenHashes = new Set<string>();
   let mediaRefsCount = 0;
 
   const internMedia = async (val: string | undefined): Promise<string | undefined> => {
+    if (!val) return val;
+    if (isMediaRef(val)) {
+      const hash = val.slice(MEDIA_REF_PREFIX.length);
+      if (hash && !isUnsafeKey(hash)) {
+        const seeded = seedPool[hash];
+        if (typeof seeded === 'string' && !mediaPool[hash]) mediaPool[hash] = seeded;
+        seenHashes.add(hash);
+        mediaRefsCount += 1;
+        return `${MEDIA_REF_PREFIX}${hash}`;
+      }
+      return val;
+    }
     if (!isDeduplicatableMedia(val)) return val;
     const hash = await sha256Hex(val);
     if (!mediaPool[hash]) mediaPool[hash] = val;
+    seenHashes.add(hash);
     mediaRefsCount += 1;
     return `${MEDIA_REF_PREFIX}${hash}`;
   };
 
   const characters: Character[] = [];
-  for (const ch of input.characters) {
+  for (const ch of input.characters ?? []) {
     const avatar = (await internMedia(ch.avatar)) ?? ch.avatar;
+    const bgmUrl = await internMedia(ch.bgmUrl);
     const modelUrl = await internMedia(ch.stageModel?.modelUrl);
     let emotionAvatars = ch.emotionAvatars;
     if (ch.emotionAvatars) {
@@ -107,6 +195,7 @@ export async function buildStarlorePack(
     characters.push({
       ...ch,
       avatar,
+      ...(bgmUrl !== undefined ? { bgmUrl } : {}),
       ...(ch.stageModel
         ? { stageModel: { ...ch.stageModel, ...(modelUrl !== undefined ? { modelUrl } : {}) } }
         : {}),
@@ -114,20 +203,40 @@ export async function buildStarlorePack(
     });
   }
 
+  const worldbooks: Worldbook[] = [];
+  for (const wb of input.worldbooks ?? []) {
+    const bgmUrl = await internMedia(wb.bgmUrl);
+    worldbooks.push(bgmUrl !== undefined ? { ...wb, bgmUrl } : { ...wb });
+  }
+
+  const textRules = input.textRules ?? [];
+  const extensions = input.extensions ?? [];
+  const customTheme = sanitizePackCustomTheme(input.customTheme);
+  const fallbackName =
+    characters[0]?.name ||
+    worldbooks[0]?.name ||
+    customTheme?.name ||
+    input.promptPresetName?.trim() ||
+    extensions[0]?.name ||
+    '星语模组包';
+
   return {
     pack: {
       format: STARLORE_PACK_FORMAT,
       schemaVersion: STARLORE_PACK_VERSION,
       createdAt: Date.now(),
-      name: input.name.trim() || characters[0]?.name || '星语模组包',
+      ...(input.id?.trim() ? { id: input.id.trim() } : {}),
+      ...(input.version?.trim() ? { version: input.version.trim() } : {}),
+      name: input.name.trim() || fallbackName,
       ...(input.description?.trim() ? { description: input.description.trim() } : {}),
       mediaPool,
       characters,
-      worldbooks: input.worldbooks ?? [],
-      textRules: input.textRules ?? [],
-      extensions: input.extensions ?? [],
+      worldbooks,
+      textRules,
+      extensions,
       ...(input.trpgPreset ? { trpgPreset: input.trpgPreset } : {}),
       ...(input.uiSkinId ? { uiSkinId: input.uiSkinId } : {}),
+      ...(customTheme ? { customTheme } : {}),
       ...(input.promptBlocks && input.promptBlocks.length > 0
         ? { promptBlocks: input.promptBlocks }
         : {}),
@@ -147,14 +256,18 @@ export async function buildStarlorePack(
         : {}),
     },
     mediaRefsCount,
-    uniqueMediaCount: Object.keys(mediaPool).length,
+    uniqueMediaCount: Math.max(Object.keys(mediaPool).length, seenHashes.size),
   };
 }
 
 export function isStarlorePackPayload(raw: unknown): raw is StarlorePack {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
-  const obj = raw as Record<string, unknown>;
-  return obj.format === STARLORE_PACK_FORMAT && Array.isArray(obj.characters);
+  if (!isPlainRecord(raw)) return false;
+  if (raw.format !== STARLORE_PACK_FORMAT) return false;
+  if (raw.schemaVersion !== undefined && raw.schemaVersion !== 1 && raw.schemaVersion !== 2) {
+    return false;
+  }
+  if (raw.characters !== undefined && !Array.isArray(raw.characters)) return false;
+  return Array.isArray(raw.characters) || hasAnyPackContent(raw);
 }
 
 export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePack | null {
@@ -168,19 +281,28 @@ export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePac
   }
   if (!isStarlorePackPayload(obj)) return null;
 
-  const mediaPool =
-    obj.mediaPool && typeof obj.mediaPool === 'object' ? (obj.mediaPool as Record<string, string>) : {};
+  const mediaPool: Record<string, string> = {};
+  if (isPlainRecord(obj.mediaPool)) {
+    for (const [k, v] of Object.entries(obj.mediaPool)) {
+      if (!isUnsafeKey(k) && typeof v === 'string') mediaPool[k] = v;
+    }
+  }
+  const seenHashes = new Set<string>();
   let mediaRefsCount = 0;
 
   const resolveMedia = (val: string | undefined): string | undefined => {
-    if (!val || !val.startsWith(MEDIA_REF_PREFIX)) return val;
-    mediaRefsCount += 1;
+    if (!isMediaRef(val)) return val;
     const hash = val.slice(MEDIA_REF_PREFIX.length);
+    if (!hash || isUnsafeKey(hash)) return val;
+    seenHashes.add(hash);
+    mediaRefsCount += 1;
     return mediaPool[hash] ?? val;
   };
 
-  const characters = obj.characters.map((ch) => {
+  const rawCharacters = Array.isArray(obj.characters) ? obj.characters : [];
+  const characters = rawCharacters.map((ch) => {
     const avatar = resolveMedia(ch.avatar) ?? ch.avatar;
+    const bgmUrl = resolveMedia(ch.bgmUrl);
     const modelUrl = resolveMedia(ch.stageModel?.modelUrl);
     let emotionAvatars = ch.emotionAvatars;
     if (ch.emotionAvatars) {
@@ -195,6 +317,7 @@ export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePac
     return {
       ...ch,
       avatar,
+      ...(bgmUrl !== undefined ? { bgmUrl } : {}),
       ...(ch.stageModel
         ? { stageModel: { ...ch.stageModel, ...(modelUrl !== undefined ? { modelUrl } : {}) } }
         : {}),
@@ -202,14 +325,28 @@ export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePac
     };
   });
 
-  const uniqueKeys = Object.keys(mediaPool).length;
+  const rawWorldbooks = Array.isArray(obj.worldbooks) ? obj.worldbooks : [];
+  const worldbooks = rawWorldbooks.map((wb) => {
+    const bgmUrl = resolveMedia(wb.bgmUrl);
+    return bgmUrl !== undefined ? { ...wb, bgmUrl } : wb;
+  });
+
+  const customTheme = sanitizePackCustomTheme(obj.customTheme);
+  const { customTheme: _ignoredTheme, ...rest } = obj;
+  const uniqueKeys = Math.max(Object.keys(mediaPool).length, seenHashes.size);
+  const schemaVersion: StarlorePackSchemaVersion = obj.schemaVersion === 2 ? 2 : 1;
+
   return {
     pack: {
-      ...obj,
+      ...rest,
+      schemaVersion,
+      name: typeof rest.name === 'string' && rest.name.trim() ? rest.name.trim() : '星语模组包',
+      mediaPool,
       characters,
-      worldbooks: Array.isArray(obj.worldbooks) ? obj.worldbooks : [],
-      textRules: Array.isArray(obj.textRules) ? obj.textRules : [],
-      extensions: Array.isArray(obj.extensions) ? obj.extensions : [],
+      worldbooks,
+      textRules: Array.isArray(rest.textRules) ? rest.textRules : [],
+      extensions: Array.isArray(rest.extensions) ? rest.extensions : [],
+      ...(customTheme ? { customTheme } : {}),
     },
     deduplicatedMediaCount: Math.max(0, mediaRefsCount - uniqueKeys),
     mediaRefsCount,
@@ -218,6 +355,7 @@ export function parseStarlorePack(rawInput: string | unknown): ParsedStarlorePac
 
 export interface StarlorePackSummary {
   name: string;
+  schemaVersion: StarlorePackSchemaVersion;
   characters: number;
   worldbooks: number;
   textRules: number;
@@ -225,6 +363,8 @@ export interface StarlorePackSummary {
   promptBlocks: number;
   promptPresetName?: string;
   uiSkinId?: string;
+  hasCustomTheme?: boolean;
+  customThemeName?: string;
   trpgPreset?: string;
   /** 是否携带包专属剧情规划（前提 / 规则 / 阶段目标） */
   hasPlot?: boolean;
@@ -241,6 +381,7 @@ export function summarizeStarlorePack(parsed: ParsedStarlorePack): StarlorePackS
   const { pack, mediaRefsCount, deduplicatedMediaCount } = parsed;
   return {
     name: pack.name,
+    schemaVersion: pack.schemaVersion === 2 ? 2 : 1,
     characters: pack.characters.length,
     worldbooks: pack.worldbooks.length,
     textRules: pack.textRules.length,
@@ -248,6 +389,7 @@ export function summarizeStarlorePack(parsed: ParsedStarlorePack): StarlorePackS
     promptBlocks: pack.promptBlocks?.length ?? 0,
     ...(pack.promptPresetName ? { promptPresetName: pack.promptPresetName } : {}),
     ...(pack.uiSkinId ? { uiSkinId: pack.uiSkinId } : {}),
+    ...(pack.customTheme ? { hasCustomTheme: true, customThemeName: pack.customTheme.name } : {}),
     ...(pack.trpgPreset ? { trpgPreset: pack.trpgPreset } : {}),
     ...(pack.plot ? { hasPlot: true } : {}),
     ...(pack.adaptedFrom?.platform?.trim()

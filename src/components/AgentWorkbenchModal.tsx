@@ -40,7 +40,6 @@ import {
   type FeatureRecommendation,
   type RecommendationAction,
 } from '../utils/featureRecommender.ts';
-import { TIDE_TEXT_RULES } from '../data/tideBelow/index.ts';
 import { resolvedWorldbookId } from '../utils/sessionMemory.ts';
 import { searchManual, type ManualSearchResult } from '../data/manualKnowledge.ts';
 
@@ -437,10 +436,10 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         updateMediaConfig({ voice: { ...mediaConfig.voice, autoRead: true } });
         return;
       }
-      // apply_default_text_rules：与《潮汐之下》预设同款的通用排版规则，按 id 去重
-      const existing = new Set(textRules.map((r) => r.id));
-      const adding = TIDE_TEXT_RULES.filter((r) => !existing.has(r.id));
-      if (adding.length > 0) setTextRules([...textRules, ...adding]);
+      void import('../data/tideBelow/textRules.ts').then(({ TIDE_TEXT_RULES }) => {
+        const adding = TIDE_TEXT_RULES.filter((r) => !textRules.some((t) => t.id === r.id));
+        if (adding.length > 0) setTextRules([...textRules, ...adding]);
+      });
     },
     [
       onOpenSettings,
