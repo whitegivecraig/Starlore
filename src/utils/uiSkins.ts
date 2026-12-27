@@ -43,10 +43,32 @@ export const BUILTIN_UI_SKINS: UiSkinMeta[] = [
 ];
 
 const UNSAFE_CSS_RE = /(?:javascript\s*:|expression\s*\(|@import\b)/gi;
+const IMPORT_RULE_RE = /@import\b[^;]*(?:;|$)/gi;
+const CSS_URL_RE = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)]*?))\s*\)/gi;
+const SAFE_DATA_IMAGE_RE = /^data:image\/(?:png|jpe?g|gif|webp|avif);base64,[a-z0-9+/=\s]+$/i;
 const SAFE_TOKEN_NAME_RE = /^--[a-z0-9-]+$/i;
 
+/** 仅允许同文档 #fragment 与常见位图 data:image/...;base64,...，禁止外链与逃逸 */
+export function isSafeCssUrl(rawUrl: string): boolean {
+  const target = rawUrl.trim();
+  if (!target || target.includes('\\')) return false;
+  if (target.startsWith('#')) return true;
+  return SAFE_DATA_IMAGE_RE.test(target);
+}
+
+/** 过滤自定义主题 CSS 中的 @import、外链 url()、javascript: 与 expression()（防追踪与 IP 泄露） */
+export function sanitizeCustomThemeCss(css: string): string {
+  return css
+    .replace(IMPORT_RULE_RE, '/* blocked */')
+    .replace(CSS_URL_RE, (full, dq?: string, sq?: string, bare?: string) =>
+      isSafeCssUrl(dq ?? sq ?? bare ?? '') ? full : '/* blocked-url */'
+    )
+    .replace(UNSAFE_CSS_RE, '/* blocked */')
+    .trim();
+}
+
 export function sanitizeCssText(css: string): string {
-  return css.replace(UNSAFE_CSS_RE, '/* blocked */').trim();
+  return sanitizeCustomThemeCss(css);
 }
 
 export function normalizeThemeTokens(raw: unknown): Record<string, string> {
@@ -85,7 +107,8 @@ export function parseCustomUiInput(rawText: string, fileName?: string): CustomUi
     }
     const obj = parsed as Record<string, unknown>;
     const tokens = normalizeThemeTokens(obj.tokens);
-    const customCss = typeof obj.customCss === 'string' ? sanitizeCssText(obj.customCss) : '';
+    const customCss =
+      typeof obj.customCss === 'string' ? sanitizeCustomThemeCss(obj.customCss) : '';
     if (Object.keys(tokens).length === 0 && !customCss) {
       throw new Error('UI 主题 JSON 至少需要包含 tokens 或 customCss');
     }
@@ -103,7 +126,7 @@ export function parseCustomUiInput(rawText: string, fileName?: string): CustomUi
   }
 
   // 纯 CSS 模式（若只写了 --bg-surface: ...; 自动包裹 :root）
-  const sanitized = sanitizeCssText(trimmed);
+  const sanitized = sanitizeCustomThemeCss(trimmed);
   const looksLikeBareVars = !/[{}]/.test(sanitized) && /--[a-z0-9-]+\s*:/i.test(sanitized);
   const customCss = looksLikeBareVars ? `:root {\n${sanitized}\n}` : sanitized;
   if (!/[{}]/.test(customCss)) {
@@ -205,7 +228,7 @@ export function initUiSkinAndApi(): void {
       applyUiSkin('custom', {
         name,
         tokens: prev?.tokens,
-        customCss: sanitizeCssText(css),
+        customCss: sanitizeCustomThemeCss(css),
       });
     },
     importTheme: (rawText, fileName) => {
