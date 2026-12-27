@@ -1,8 +1,13 @@
 import type { ApiConfig, ImageGenConfig, MessageImage } from '../types/index.ts';
 import { requestTaskChatCompletion } from './sidecarClient.ts';
 import { blobToDataUrl, compressDataUrl } from './imageTools.ts';
-import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp.ts';
-import { detectVendor } from './mediaProviders.ts';
+import { readErrorDetail, resolveEndpoint } from './mediaHttp.ts';
+import {
+  DEFAULT_IMAGE_STRIP_RULES,
+  buildImageRequestSpec,
+  detectVendor,
+  findStripField,
+} from './mediaProviders.ts';
 import { normalizeRelayBaseUrl } from './llmModels.ts';
 import { nativeFetch } from './nativeHttp.ts';
 
@@ -57,20 +62,17 @@ export async function generateImage(opts: {
   const baseUrl = normalizeRelayBaseUrl(rawBaseUrl) || rawBaseUrl;
   const size = adjustSize(opts.size || image.size || '1024x1024', model);
   const vendor = detectVendor(baseUrl);
-  const payload: Record<string, unknown> = {
-    model,
-    prompt,
-    n: 1,
-    size,
-  };
-  if (vendor?.id !== 'zhipu') payload.response_format = 'b64_json';
+  const spec = buildImageRequestSpec({ baseUrl, apiKey, model, prompt, size, vendor });
+  const payload: Record<string, unknown> = { ...spec.body };
+  const stripRules = spec.stripRules ?? DEFAULT_IMAGE_STRIP_RULES;
+  const maxAttempts = Math.max(3, stripRules.length + 1);
 
   let res: Response | null = null;
   let lastErrorDetail = '';
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    res = await nativeFetch(`${baseUrl}/images/generations`, {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    res = await nativeFetch(spec.url, {
       method: 'POST',
-      headers: authHeaders(apiKey, true),
+      headers: spec.headers,
       signal,
       body: JSON.stringify(payload),
     });
@@ -78,12 +80,9 @@ export async function generateImage(opts: {
 
     const detail = await readErrorDetail(res);
     lastErrorDetail = detail;
-    if (res.status === 400 && /response_format/i.test(detail) && 'response_format' in payload) {
-      delete payload.response_format;
-      continue;
-    }
-    if (res.status === 400 && /(size|尺寸)/i.test(detail) && 'size' in payload) {
-      delete payload.size;
+    const stripField = findStripField(res.status, detail, payload, stripRules);
+    if (stripField) {
+      delete payload[stripField];
       continue;
     }
     throw new Error(`生图请求失败 (${res.status})：${detail}`);

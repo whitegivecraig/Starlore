@@ -1,6 +1,17 @@
 import type { ApiConfig, VoiceConfig, VoiceProfile } from '../types/index.ts';
-import { authHeaders, readErrorDetail, resolveEndpoint, trimUrl } from './mediaHttp.ts';
-import { defaultModelFor, detectVendor, mapVoiceForVendor } from './mediaProviders.ts';
+import { authHeaders, readErrorDetail, resolveEndpoint } from './mediaHttp.ts';
+import {
+  DEFAULT_TTS_STRIP_RULES,
+  buildTtsRequestSpec,
+  defaultModelFor,
+  detectVendor,
+  findStripField,
+  getMediaProviderAdapter,
+  getSttConfig,
+  mapVoiceForVendor,
+  type MediaTtsRequestContext,
+  type MediaTtsRequestSpec,
+} from './mediaProviders.ts';
 import { normalizeRelayBaseUrl } from './llmModels.ts';
 import { nativeFetch } from './nativeHttp.ts';
 
@@ -130,42 +141,41 @@ export async function synthesizeSpeech(opts: {
   );
   const baseUrl = normalizeRelayBaseUrl(rawTtsBaseUrl) || rawTtsBaseUrl;
   const vendor = detectVendor(baseUrl);
-
-  if (vendor?.id === 'volc') {
-    return synthesizeVolcSpeech({
-      baseUrl,
-      apiKey,
-      model: voice.ttsModel.trim() || defaultModelFor(vendor, 'tts'),
-      text,
-      voiceId:
-        mapVoiceForVendor(vendor, opts.voiceName || voice.ttsVoice, opts.gender) ||
-        'multi_female_tuanzi_v3_uranus_bigtts',
-      signal,
-    });
-  }
-
+  const adapter = getMediaProviderAdapter(vendor);
   const model = voice.ttsModel.trim() || defaultModelFor(vendor, 'tts') || 'tts-1';
-  const payload: Record<string, unknown> = {
+  const voiceId =
+    mapVoiceForVendor(vendor, opts.voiceName || voice.ttsVoice, opts.gender) ||
+    adapter?.defaultTtsVoice ||
+    'alloy';
+
+  const ctx: MediaTtsRequestContext = {
+    baseUrl,
+    apiKey,
     model,
-    input: text,
-    voice:
-      mapVoiceForVendor(vendor, opts.voiceName || voice.ttsVoice, opts.gender) || 'alloy',
-    response_format: vendor?.ttsFormat || 'mp3',
+    text,
+    voiceId,
+    speed: opts.speed ?? voice.ttsSpeed ?? 1,
+    direction: (opts.direction || '').trim(),
+    vendor,
   };
-  if (vendor?.id !== 'zhipu') {
-    payload.speed = Math.min(2, Math.max(0.5, opts.speed ?? voice.ttsSpeed ?? 1));
+  const spec = buildTtsRequestSpec(ctx);
+
+  if (spec.requireApiKeyMessage && !apiKey) {
+    throw new Error(spec.requireApiKeyMessage);
   }
-  const direction = (opts.direction || '').trim();
-  if (direction && /gpt-4o/i.test(model)) {
-    payload.instructions = direction.slice(0, 400);
+  if (spec.protocol === 'jsonl-stream') {
+    return synthesizeJsonlStreamSpeech(spec, ctx, signal);
   }
 
+  const payload: Record<string, unknown> = { ...spec.body };
+  const stripRules = spec.stripRules ?? DEFAULT_TTS_STRIP_RULES;
+  const maxAttempts = Math.max(4, stripRules.length + 1);
   let res: Response | null = null;
   let lastErrorDetail = '';
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    res = await nativeFetch(`${baseUrl}/audio/speech`, {
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    res = await nativeFetch(spec.url, {
       method: 'POST',
-      headers: authHeaders(apiKey, true),
+      headers: spec.headers,
       signal,
       body: JSON.stringify(payload),
     });
@@ -173,19 +183,13 @@ export async function synthesizeSpeech(opts: {
 
     const detail = await readErrorDetail(res);
     lastErrorDetail = detail;
-    if (res.status === 400 && /response_format/i.test(detail) && 'response_format' in payload) {
-      delete payload.response_format;
+    const stripField = findStripField(res.status, detail, payload, stripRules);
+    if (stripField) {
+      delete payload[stripField];
       continue;
     }
-    if (res.status === 400 && /instructions/i.test(detail) && 'instructions' in payload) {
-      delete payload.instructions;
-      continue;
-    }
-    if (res.status === 400 && /speed/i.test(detail) && 'speed' in payload) {
-      delete payload.speed;
-      continue;
-    }
-    throw new Error(`语音合成失败 (${res.status})：${detail}`);
+    const customMsg = spec.describeError?.(res.status, detail, ctx);
+    throw new Error(customMsg || `语音合成失败 (${res.status})：${detail}`);
   }
 
   if (!res || !res.ok) {
@@ -203,50 +207,23 @@ export async function synthesizeSpeech(opts: {
   return URL.createObjectURL(blob);
 }
 
-async function synthesizeVolcSpeech(opts: {
-  baseUrl: string;
-  apiKey: string;
-  model: string;
-  text: string;
-  voiceId: string;
-  signal?: AbortSignal;
-}): Promise<string> {
-  if (!opts.apiKey) throw new Error('火山 Seed TTS 需要 API Key，请在设置里填写');
-
-  const url = `${trimUrl(opts.baseUrl)}/api/v3/text-to-speech/${encodeURIComponent(
-    opts.voiceId
-  )}/streaming`;
-  const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
-    'X-Api-Key': opts.apiKey,
-  };
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    headers['X-Request-Id'] = crypto.randomUUID();
-  }
-
-  const res = await nativeFetch(url, {
+async function synthesizeJsonlStreamSpeech(
+  spec: MediaTtsRequestSpec,
+  ctx: MediaTtsRequestContext,
+  signal?: AbortSignal
+): Promise<string> {
+  const res = await nativeFetch(spec.url, {
     method: 'POST',
-    headers,
-    signal: opts.signal,
-    // 火山是 SSE 流式返回，按流处理才能边收边解，避免长文本等超时
-    stream: true,
-    body: JSON.stringify({
-      text: opts.text,
-      model_id: opts.model || 'doubao-seed-tts-3.0',
-    }),
+    headers: spec.headers,
+    signal,
+    stream: spec.stream ?? true,
+    body: JSON.stringify(spec.body),
   });
 
   if (!res.ok) {
     const detail = await readErrorDetail(res);
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(`语音合成失败 (${res.status})：API Key 无效，或账号没开通 Seed TTS 3.0`);
-    }
-    if (res.status === 404) {
-      throw new Error(
-        `语音合成失败 (404)：音色 ${opts.voiceId} 不可用。只有 3.0 音色（ID 带 _v3_）能调，且要确认账号有权限`
-      );
-    }
-    throw new Error(`语音合成失败 (${res.status})：${detail}`);
+    const customMsg = spec.describeError?.(res.status, detail, ctx);
+    throw new Error(customMsg || `语音合成失败 (${res.status})：${detail}`);
   }
 
   const chunks: Uint8Array[] = [];
@@ -380,11 +357,11 @@ export async function transcribeAudio(opts: {
   );
   const baseUrl = normalizeRelayBaseUrl(rawSttBaseUrl) || rawSttBaseUrl;
   const vendor = detectVendor(baseUrl);
-  const isZhipu = vendor?.id === 'zhipu';
+  const sttConfig = getSttConfig(vendor);
 
   let upload = blob;
   let ext = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
-  if (isZhipu && !/wav|mpeg|mp3|m4a|aac/i.test(blob.type)) {
+  if (sttConfig.preferWav && !sttConfig.acceptedMimePattern.test(blob.type)) {
     const wav = await toWavBlob(blob);
     if (wav) {
       upload = wav;
@@ -395,8 +372,9 @@ export async function transcribeAudio(opts: {
   const form = new FormData();
   form.append('file', upload, `speech.${ext}`);
   form.append('model', voice.sttModel.trim() || defaultModelFor(vendor, 'stt') || 'whisper-1');
-  if (isZhipu) form.append('stream', 'false');
-  else form.append('language', 'zh');
+  for (const [key, value] of Object.entries(sttConfig.formFields)) {
+    form.append(key, value);
+  }
 
   const res = await nativeFetch(`${baseUrl}/audio/transcriptions`, {
     method: 'POST',
