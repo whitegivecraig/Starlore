@@ -6,6 +6,35 @@
 
 ---
 
+## [0.7.6] - 2026-12-29
+
+> **版本焦点：Android 原生 APK 手机端体验全面升级、自适应空闲预热、设置工坊重组瘦身，以及酒馆稳健性与 DeepSeek 300 轮实测加固**
+
+### Android 原生与移动端体验
+
+- **修复双倍顶部安全区（「超绝发际线」）**：`MainActivity.kt` 返回 `WindowInsetsCompat.CONSUMED`，前端识别 `window.StarloreAndroid` 后归零 CSS 安全区变量。
+- **原生返回键分层拦截、状态栏配色同步与触觉反馈**：新增 `androidBackStack.ts`（子菜单 → 弹窗 → 抽屉 LIFO 消费返回键，栈空才双击退出）；`setSystemBarTheme` 随深色 / 浅色 / 琥珀羊皮卷实时切换系统栏底色与图标明暗；新增 `haptics.ts` 轻震动反馈。
+- **底部 Sheet、界面任意位置左右滑与操作条降噪**：移动端 Modal（存档、设置、AI 管家等）升级为带拖拽条的底部抽屉并支持下拉关闭；聊天区支持任意位置**右滑开存档 / 左滑开本场档案**（避开 Android 全面屏边缘返回与输入框/代码块/沙盒 iframe）；AI 气泡操作条收敛为「继续写 / 接话 / `···`」+ 底部 Action Sheet。
+- **扩展状态迷你胶囊条与「去电脑编辑」接力**：手机端状态条下方支持展示 `ext_ctx:*` 胶囊并点击直达档案扩展区；世界书 / 预设编排 / 扩展面板顶部仅在移动端显示「去电脑编辑」同步引导（仅聚焦导出区，绝不自动导出 API Key）。
+
+### 性能、设置与 AI 管家
+
+- **本地习惯学习 + 空闲预热**：新增 `prefetchHabits.ts`（纯本地 `localStorage`，零上报）与 `useIdlePrefetch.ts`，首屏稳定后按点击频次与近期使用顺序在空闲切片逐个预热 8 个高频分块，省流/2G 自动跳过。
+- **设置工坊重构（4 组 3/3/2/3）与视觉修复**：重组为「角色与世界 / 剧场与规则 / 模型与媒体 / 外观与系统」，精简顶栏并折叠低频卡片（`CollapsibleCard`）；`ApiPanel` 右栏在大屏（`>= 1024px`）默认展开；修复手机 9:20 剧场背景预览偏小一截，以及琥珀羊皮卷/浅色主题下 3 处 `bg-accent-soft + text-accent-fg` 低对比度问题；同步更新 `manualKnowledge.ts`、`settingsIndex.ts` 等全仓库路径。
+- **AI 管家对齐新功能**：补齐 `replyLengthChars`、`antiRepeat`、`firstTokenTimeoutSec`、`idleTimeoutSec`、`autoWorldState`、`autoFactGuard`、`relayMode` 与 `immersive_strict` 预设模板；修复离线指令 `apply_prompt_template` 字段错误及误切剧场视图问题。
+
+### 酒馆稳健性与网络压测
+
+- **空包防护、密钥易用性与预设强遵守**：新增 `emptyReplyGuard.ts`（彻底空包静默重试 1 次，仅输出思考时明确提示）、`ApiSecretField.tsx`（明文显隐/一键粘贴/失焦去空格）及智谱 GLM / 通义千问 / OpenRouter 预设；新增 `immersive_strict` 模板、4 个快捷强化块（含 `@D=0` assistant 预填）、DeepSeek `/beta` 自动 `prefix: true` 与不支持预填接口的 400 自动降级。
+- **MVU 变量微回执、防爆护栏与截断抢救**：新增 `varDiff.ts` / `VarDiffChips.tsx` / `varSidecarSync.ts`（单轮好感波动 ±12 夹紧、AI 补算状态、内联增删改）；抢救 `max_tokens` 截断的未闭合 `<UpdateVariable>`；加强 NPC 身份归一化去重。
+- **Rust 原生 HTTP IPv4 优先**：`src-tauri/src/net_proxy.rs` 新增 `Ipv4FirstResolver` 解决部分云端接口 IPv6 超时黑洞；完成硅基流动 `DeepSeek-V4.1-Flash` 300 轮真实对话压测（299/300 成功，`buildPromptMessages` 均值 8.33 ms / P95 15.98 ms）。
+
+### 验证
+
+- `oxlint`：**0 warnings / 0 errors**（571 files）｜`check:arch`：**PASS（391 files）**｜`tsc -b && vite build`：**0 错误**｜`check:budget`：入口 JS **93.8 / 94.0 KB**、CSS **13.7 / 14.0 KB**、首屏同步 JS **172.0 / 174.0 KB**｜`npm test`：**1,356+ 全绿**｜真机 `V2527A` 验证通过。
+
+---
+
 ## [0.7.5] - 2026-12-27
 
 > **版本焦点：扩展平台 v2 与核心架构插件化收口（Manifest/Bridge v2 + 独立 IDB KV + 双槽位 + 纯函数注册表 + 静态 Feed v2），并大幅补齐与 SillyTavern / RisuAI 站外生态的数据兼容性**
