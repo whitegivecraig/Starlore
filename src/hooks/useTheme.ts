@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { writeUiPref } from '../utils/uiPrefs.ts';
+import { syncAndroidSystemBars } from '../utils/androidSystemBars.ts';
 
 export type Theme = 'dark' | 'light';
 
@@ -24,8 +25,7 @@ export const useTheme = () => {
     if (meta) {
       meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#141724');
     }
-    const bridge = (window as { StarloreAndroid?: { setTheme?: (t: string) => void } }).StarloreAndroid;
-    bridge?.setTheme?.(theme);
+    syncAndroidSystemBars();
   }, [theme]);
 
   const setTheme = useCallback((next: Theme) => {

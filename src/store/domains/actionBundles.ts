@@ -25,6 +25,7 @@ import type { SyncDelta } from '../../utils/syncDelta.ts';
 import type { PrepareSyncPayloadOptions, PreparedSyncPayload } from '../../utils/syncClient.ts';
 import type { StarloreExtension } from '../../types/index.ts';
 import { normalizeActionPrefs } from '../../utils/messageActionBar.ts';
+import { haptic } from '../../utils/haptics.ts';
 import {
   deleteCharacterInState,
   importCharactersInState,
@@ -104,7 +105,11 @@ export function createSessionActions(ctx: ActionContext): SessionActions {
     branchSessionFromMessage: (sessionId, messageId) =>
       applyDomain((prev) => branchSessionInState(prev, sessionId, messageId)),
     switchSession: (sessionId) => {
-      commitState((prev) => ({ ...prev, activeSessionId: sessionId }));
+      const changed = applyDomain((prev) => ({
+        state: prev.activeSessionId === sessionId ? prev : { ...prev, activeSessionId: sessionId },
+        result: prev.activeSessionId !== sessionId,
+      }));
+      if (changed) haptic('light');
     },
     updateSessionMeta: (sessionId, patch) => {
       commitState((prev) => ({

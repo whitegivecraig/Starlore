@@ -13,6 +13,7 @@ interface SceneCastSectionProps {
   people: Character[];
   presentIds: string[];
   unknownPresentIds: string[];
+  filterQuery?: string;
   onTogglePresent: (id: string) => void;
 }
 
@@ -20,12 +21,20 @@ export const SceneCastSection: React.FC<SceneCastSectionProps> = React.memo(({
   people,
   presentIds,
   unknownPresentIds,
+  filterQuery = '',
   onTogglePresent,
-}) => (
+}) => {
+  const shownPeople = filterQuery
+    ? people.filter((p) => p.name.toLowerCase().includes(filterQuery))
+    : people;
+  const shownUnknown = filterQuery
+    ? unknownPresentIds.filter((id) => id.toLowerCase().includes(filterQuery))
+    : unknownPresentIds;
+  return (
   <div>
     <div className="mb-1 text-[11px] text-fg-muted">在场角色</div>
     <div className="flex flex-wrap gap-1.5">
-      {people.map((person) => {
+      {shownPeople.map((person) => {
         const active = presentIds.includes(person.id);
         return (
           <button
@@ -46,7 +55,7 @@ export const SceneCastSection: React.FC<SceneCastSectionProps> = React.memo(({
           </button>
         );
       })}
-      {unknownPresentIds.map((id) => (
+      {shownUnknown.map((id) => (
         <button
           key={id}
           type="button"
@@ -59,9 +68,10 @@ export const SceneCastSection: React.FC<SceneCastSectionProps> = React.memo(({
           {id}
         </button>
       ))}
-      {people.length === 0 && unknownPresentIds.length === 0 && (
-        <p className="text-[11px] text-fg-subtle">暂无在场角色。</p>
+      {shownPeople.length === 0 && shownUnknown.length === 0 && (
+        <p className="text-[11px] text-fg-subtle">{filterQuery ? '没有匹配的在场角色。' : '暂无在场角色。'}</p>
       )}
     </div>
   </div>
-));
+  );
+});

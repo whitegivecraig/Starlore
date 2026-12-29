@@ -92,7 +92,7 @@ export function buildFeatureRecommendations(
       title: '导入一套世界书',
       reason: '世界书决定「什么场合注入什么设定」，没有它 AI 只能靠角色卡硬扛，容易自相矛盾。',
       priority: 50,
-      action: { kind: 'settings', tab: 'characters', label: '去示例库看看' },
+      action: { kind: 'settings', tab: 'worldbooks', label: '去世界书看看' },
     });
   }
 

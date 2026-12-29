@@ -4,8 +4,8 @@
  * 主文件只负责状态编排与区块组合；世界账本 / 好感度 / 扩展面板分别落在
  * src/components/scene/ 下的 memo 子区块里，对外导出保持不变。
  */
-import React, { useCallback, useMemo } from 'react';
-import { Heart } from 'lucide-react';
+import React, { useCallback, useMemo, useState } from 'react';
+import { Heart, Loader2, RefreshCw, Search, X } from 'lucide-react';
 import {
   useAppActions,
   useAppConfig,
@@ -33,6 +33,10 @@ interface SceneStatusBodyProps {
   onClose: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onSendDirective?: (text: string) => void;
+  /** 需要定位的 ext_ctx 变量键：来自手机端扩展状态胶囊 */
+  focusExtCtxKey?: string | null;
+  /** 定位完成（或无需定位）后通知外部清空焦点，避免下次打开重复跳动 */
+  onFocusExtCtxConsumed?: () => void;
 }
 
 interface SceneStatusDrawerProps extends SceneStatusBodyProps {
@@ -45,12 +49,17 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
   onClose,
   onOpenSettings,
   onSendDirective,
+  focusExtCtxKey,
+  onFocusExtCtxConsumed,
 }) => {
   // 缩小订阅面：配置 / 实体 / 存档 / actions 分开取，旁侧面板只跟随自己依赖的切片更新
   const { activeSession } = useAppSessions();
   const { activeCharacter, activeSessionCast, activeWorldbook, summaries } = useAppEntities();
-  const { extensions = [] } = useAppConfig();
-  const { updateSessionMeta, updateWorldState } = useAppActions();
+  const { apiConfig, extensions = [] } = useAppConfig();
+  const { updateMessageContent, updateSessionMeta, updateSessionVariables, updateWorldState } = useAppActions();
+  const [syncingVars, setSyncingVars] = useState(false);
+  const [varSyncNote, setVarSyncNote] = useState<string | null>(null);
+  const [archiveQuery, setArchiveQuery] = useState('');
   const sideExtensions = extensions.filter((e) => e.enabled && e.mount === 'side-panel');
 
   const trackingEnabled = activeSession.trackAffection !== false;
@@ -268,11 +277,120 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
     [onClose, onOpenSettings]
   );
 
+  const handleSyncVarsFromLastReply = useCallback(async () => {
+    const lastAi = [...(activeSession.messages ?? [])].reverse().find((m) => m.role === 'assistant');
+    if (!lastAi) { setVarSyncNote('暂无可核对的 AI 回复'); return; }
+    setSyncingVars(true);
+    setVarSyncNote(null);
+    try {
+      const { syncVariablesFromReplyWithAi } = await import('../utils/varSidecarSync.ts');
+      const res = await syncVariablesFromReplyWithAi({
+        apiConfig,
+        recentMessages: activeSession.messages ?? [],
+        currentVariables: activeSession.variables,
+        trackAffection: trackingEnabled,
+        charName: activeCharacter.name,
+        castNames: activeSessionCast.map((c) => c.name),
+      });
+      if (!res.changed) {
+        setVarSyncNote('核对完成：最新剧情没有遗漏的状态或变量变更');
+      } else {
+        updateMessageContent(activeSession.id, lastAi.id, lastAi.content, false, { variables: res.nextVariables });
+        setVarSyncNote(`已补算：${res.diffs.map((d) => d.text).join(' · ')}`);
+      }
+    } catch (err) {
+      setVarSyncNote(err instanceof Error ? `补算失败：${err.message}` : '补算失败，请检查接口配置');
+    } finally {
+      setSyncingVars(false);
+    }
+  }, [activeSession, apiConfig, trackingEnabled, activeCharacter.name, activeSessionCast, updateMessageContent]);
+
+  const totalInventoryItems = useMemo(
+    () => Object.values(worldState.inventory ?? {}).reduce((sum, arr) => sum + arr.length, 0),
+    [worldState.inventory]
+  );
+  const showArchiveFilter =
+    people.length + totalInventoryItems + customVars.length >= 8 || archiveQuery.trim().length > 0;
+  // 从胶囊跳进来时临时忽略筛选词（定位完成后再清空），避免目标变量被过滤掉
+  const normalizedQuery = (focusExtCtxKey ? '' : archiveQuery).trim().toLowerCase();
+  const filteredPeople = useMemo(
+    () =>
+      !normalizedQuery
+        ? people
+        : people.filter(
+            (p) =>
+              p.name.toLowerCase().includes(normalizedQuery) ||
+              (p.tagline ?? '').toLowerCase().includes(normalizedQuery)
+          ),
+    [people, normalizedQuery]
+  );
+  const filteredCustomVars = useMemo(
+    () =>
+      !normalizedQuery
+        ? customVars
+        : customVars.filter(
+            (item) =>
+              item.key.toLowerCase().includes(normalizedQuery) ||
+              String(item.value).toLowerCase().includes(normalizedQuery)
+          ),
+    [customVars, normalizedQuery]
+  );
+  const handleUpdateVar = useCallback(
+    (key: string, value: string | number | null) => {
+      updateSessionVariables(activeSession.id, { [key]: value });
+    },
+    [activeSession.id, updateSessionVariables]
+  );
+  const handleFocusConsumed = useCallback(() => {
+    setArchiveQuery('');
+    onFocusExtCtxConsumed?.();
+  }, [onFocusExtCtxConsumed]);
+
   return (
     <div className="space-y-4">
-      <p className="text-[11px] text-fg-muted">
-        {activeSession.title} · 好感度、关系与生效设定
-      </p>
+      <div className="flex items-center justify-between gap-2">
+        <p className="min-w-0 truncate text-[11px] text-fg-muted">
+          {activeSession.title} · 好感度、关系与生效设定
+        </p>
+        <button
+          type="button"
+          onClick={() => void handleSyncVarsFromLastReply()}
+          disabled={syncingVars}
+          title="主模型忘记输出变量标签时，用旁路/当前模型补算最新一轮的状态变化"
+          className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg border border-line bg-inset/80 px-2 py-1 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-fg disabled:opacity-50 cursor-pointer md:min-h-0"
+        >
+          {syncingVars ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />}
+          AI 补算状态
+        </button>
+      </div>
+      {varSyncNote && (
+        <p className="rounded-lg border border-line/70 bg-inset/60 px-2.5 py-1.5 text-[11px] text-fg-muted">
+          {varSyncNote}
+        </p>
+      )}
+      {showArchiveFilter && (
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
+          <input
+            type="text"
+            value={archiveQuery}
+            onChange={(e) => setArchiveQuery(e.target.value)}
+            placeholder="快速筛选人物、物品或状态变量…"
+            aria-label="筛选本场档案"
+            className="w-full rounded-xl border border-line bg-inset/80 py-1.5 pr-7 pl-8 text-xs text-fg placeholder:text-fg-subtle focus:border-accent-line focus:outline-none"
+          />
+          {archiveQuery && (
+            <button
+              type="button"
+              onClick={() => setArchiveQuery('')}
+              aria-label="清空筛选"
+              className="absolute right-2 rounded p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+        </div>
+      )}
       <Switch
         checked={trackingEnabled}
         onChange={(checked) => updateSessionMeta(activeSession.id, { trackAffection: checked })}
@@ -288,6 +406,7 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
         flagKeys={flagKeys}
         inventoryHolders={inventoryHolders}
         pendingTasks={pendingTasks}
+        filterQuery={normalizedQuery}
         canRecall={Boolean(onSendDirective)}
         onTogglePresent={togglePresent}
         onCommitLedgerField={commitLedgerField}
@@ -306,14 +425,16 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
 
       <SceneAffectionSection
         activeSession={activeSession}
-        people={people}
+        people={filteredPeople}
         activeSessionCast={activeSessionCast}
         activeCastIdSet={activeCastIdSet}
         onEditCharacters={() => openSettingsTab('characters')}
       />
 
       <SceneExtensionsSection
-        customVars={customVars}
+        customVars={filteredCustomVars}
+        hasAnyCustomVars={customVars.length > 0}
+        onUpdateVar={handleUpdateVar}
         activeWorldbook={activeWorldbook}
         matchedEntries={matchedEntries}
         plot={plot}
@@ -322,6 +443,8 @@ export const SceneStatusBody: React.FC<SceneStatusBodyProps> = React.memo(({
         onAdjustPlot={() => openSettingsTab('plot')}
         onManageExtensions={() => openSettingsTab('extensions')}
         onSendDirective={onSendDirective}
+        focusExtCtxKey={focusExtCtxKey}
+        onFocusExtCtxConsumed={handleFocusConsumed}
       />
     </div>
   );

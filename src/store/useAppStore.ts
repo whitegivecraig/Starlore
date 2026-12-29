@@ -108,8 +108,8 @@ export interface AppStoreContextValue extends PersistedState {
   setMessageImage: (sessionId: string, messageId: string, image?: MessageImage) => void;
   /** 清空所有配图，释放 localStorage（角色头像不动） */
   clearAllImages: () => void;
-  /** 安全更新当前存档的轻量变量表（供 MVU / 沙盒状态栏卡片同步） */
-  updateSessionVariables: (sessionId: string, patch: Record<string, string | number>) => void;
+  /** 安全更新当前存档的轻量变量表（供 MVU / 沙盒状态栏卡片同步；传 null 可删除对应键） */
+  updateSessionVariables: (sessionId: string, patch: Record<string, string | number | null>) => void;
   /** 更新当前存档的结构化世界状态（默认补丁合并；replace=true 时整体替换；replacePresent 允许在场角色离场） */
   updateWorldState: (sessionId: string, patch: Partial<WorldLedger>, opts?: { replace?: boolean; replacePresent?: boolean }) => void;
   /** 设置单条消息的知情角色：undefined / 空数组 = 全场公开 */

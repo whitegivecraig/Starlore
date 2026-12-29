@@ -149,19 +149,47 @@ function parseBody(body: string): ParsedNpc | null {
   };
 }
 
+const NPC_IDENTITY_NOISE_RE = /[\s「」『』“”"'【】《》〈〉()（）·•・\-—_]+/g;
+const NPC_TITLE_AFFIX_RE =
+  /^(?:老板娘|老板|掌柜|店长|酒保|队长|副队长|长老|宗主|掌门|师尊|师父|师傅|师兄|师姐|师弟|师妹|前辈|道友|大人|先生|小姐|女士|夫人|公子|少爷|警官|侦探|医生|教授|博士|将军|统领|护法)|(?:老板娘|老板|掌柜|店长|酒保|队长|副队长|长老|宗主|掌门|师尊|师父|师傅|师兄|师姐|师弟|师妹|前辈|道友|大人|先生|小姐|女士|夫人|公子|少爷|警官|侦探|医生|教授|博士|将军|统领|护法)$/g;
+
+/** 归一化人物名用于防「影分身」重名去重（去空白/引号/分隔点、统一小写） */
+export function normalizeNpcIdentityKey(raw: string): string {
+  return (raw ?? '').trim().replace(NPC_IDENTITY_NOISE_RE, '').toLowerCase();
+}
+
+/** 剥掉首尾常见称谓词缀，仅当剩余主名 ≥ 2 字时返回，避免误合并「张三 / 张三丰」 */
+export function stripNpcTitleAffix(normKey: string): string {
+  const stripped = normKey.replace(NPC_TITLE_AFFIX_RE, '');
+  return Array.from(stripped).length >= 2 ? stripped : normKey;
+}
+
+/** 判断两个人物名是否指向同一角色（精确归一化匹配，或同主名加常见称谓变体） */
+export function isSameNpcName(a: string, b: string): boolean {
+  const na = normalizeNpcIdentityKey(a);
+  const nb = normalizeNpcIdentityKey(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  const sa = stripNpcTitleAffix(na);
+  const sb = stripNpcTitleAffix(nb);
+  if (sa === sb && Array.from(sa).length >= 2) {
+    // 至少一方确实带有称谓词缀，避免把完全无关的字面撞车合并
+    return sa !== na || sb !== nb;
+  }
+  return false;
+}
+
 /** 解析回复里所有「新人物登场」标记 */
 export function parseNpcMarkers(text: string): ParsedNpc[] {
   if (!text) return [];
   const normalized = text.replace(EMPTY_FOLLOW, '【$1：$2】');
   const found: ParsedNpc[] = [];
-  const seen = new Set<string>();
   NPC_MARKER.lastIndex = 0;
   let match: RegExpExecArray | null;
   while ((match = NPC_MARKER.exec(normalized)) !== null) {
     const npc = parseBody(match[1] || '');
     if (!npc) continue;
-    if (seen.has(npc.name)) continue;
-    seen.add(npc.name);
+    if (found.some((existing) => isSameNpcName(existing.name, npc.name))) continue;
     found.push(npc);
   }
   return found;

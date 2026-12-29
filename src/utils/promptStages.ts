@@ -21,6 +21,7 @@ import type { EverMemoryStats } from './memory/memoryPrompt.ts';
 import type { BuiltinPromptKey, PromptBlock } from './promptPreset.ts';
 import type { RagSnippet } from './ragMemory.ts';
 import { normalizeWorldLedger } from './worldState.ts';
+import { EXT_CTX_PREFIX } from './varDiff.ts';
 
 /** 场景模式：multi 多人同场 / solo 单线隔离 */
 export type SceneMode = 'multi' | 'solo';
@@ -268,6 +269,34 @@ export function buildWorldStateSection(
   if (lines.length === 0) return '';
   const text = `${header}\n${lines.join('\n')}`;
   return text.length > WORLD_STATE_MAX_CHARS ? `${text.slice(0, WORLD_STATE_MAX_CHARS - 1)}…` : text;
+}
+
+const EXT_CTX_MAX_ITEMS = 6;
+const EXT_CTX_MAX_VALUE_CHARS = 120;
+const EXT_CTX_MAX_TOTAL_CHARS = 480;
+
+/**
+ * 扩展面板轻量状态回传：把 `ext_ctx:<模块名>` 变量收敛为受控预算摘要注入主上下文，
+ * 让侧栏 0 Token 本地操作（整理行囊、切换状态等）下一轮自动对 AI 可见，且不撑爆预算。
+ */
+export function buildExtContextSection(variables: VariableMap | undefined): string {
+  if (!variables) return '';
+  const lines: string[] = [];
+  let used = 0;
+  for (const [key, raw] of Object.entries(variables)) {
+    if (!key.startsWith(EXT_CTX_PREFIX)) continue;
+    const label = key.slice(EXT_CTX_PREFIX.length).trim();
+    const val = String(raw ?? '').replace(/\s+/g, ' ').trim();
+    if (!label || !val) continue;
+    const clipped = val.length > EXT_CTX_MAX_VALUE_CHARS ? `${val.slice(0, EXT_CTX_MAX_VALUE_CHARS)}…` : val;
+    const line = `- ${label}：${clipped}`;
+    if (used + line.length + 1 > EXT_CTX_MAX_TOTAL_CHARS) break;
+    lines.push(line);
+    used += line.length + 1;
+    if (lines.length >= EXT_CTX_MAX_ITEMS) break;
+  }
+  if (lines.length === 0) return '';
+  return `【扩展面板同步状态｜来自侧栏面板的最新状态，供参考，勿复述此格式】\n${lines.join('\n')}`;
 }
 
 export function createPromptPipelineContext(params: BuildPromptParams): PromptPipelineContext {

@@ -28,6 +28,8 @@ import { cn } from '../ui/cn.ts';
 import { MessageMoreMenu } from './MessageMoreMenu.tsx';
 import { useMessageMoreMenu } from './useMessageMoreMenu.ts';
 import { StreamPendingBody, StoppedNotice } from './StreamLazy.tsx';
+import { VarDiffChips } from './VarDiffChips.tsx';
+import type { VarDiffItem } from '../../utils/varDiff.ts';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 
 const VisibilityPicker = lazyWithRetry(() =>
@@ -97,6 +99,8 @@ interface MessageItemProps {
   onOpenApiSettings?: () => void;
   /** 「去放宽等待上限」：直达 设置 → 模型与引擎 → 接口与模型 → 常用生成与上下文预算 */
   onOpenTimeoutSettings?: () => void;
+  varDiffs?: readonly VarDiffItem[];
+  onOpenArchive?: () => void;
 }
 
 const VARIANT_CLASS: Record<BubbleVariant, string> = {
@@ -152,7 +156,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   onToggleVisibility,
   visibilityCandidates,
   onSetVisibility,
-  onOpenApiSettings, onOpenTimeoutSettings,
+  onOpenApiSettings, onOpenTimeoutSettings, varDiffs, onOpenArchive,
 }) => {
   const isUser = msg.role === 'user';
   const hasImage = !isUser && !!msg.image;
@@ -187,7 +191,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
 
   const {
     confirmDelete, setConfirmDelete, moreOpen, setMoreOpen,
-    primaryActions, overflowActions, handleMenuAction, gestureHandlers,
+    primaryActions, overflowActions, handleMenuAction, gestureHandlers, compact, menuVariant,
   } = useMessageMoreMenu({
     actionOrder, isUser, isPending, isEditing, swipeCount, canRegenerate, canDelete,
     canVisibility: !!onToggleVisibility || canPick,
@@ -516,12 +520,15 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
           ))}
         </div>
       )}
+      {!isUser && !isPending && varDiffs && varDiffs.length > 0 && (
+        <VarDiffChips diffs={varDiffs} onOpenArchive={onOpenArchive} />
+      )}
 
       {/* 操作条：主操作 + 更多菜单（触屏常显，桌面悬停/聚焦时出现） */}
       {!isEditing && (
         <div
           className={cn(
-            'mt-1 flex flex-wrap items-center gap-x-0.5 gap-y-1 px-1 transition-opacity',
+            `mt-1 flex ${compact ? 'flex-nowrap' : 'flex-wrap'} items-center gap-x-0.5 gap-y-1 px-1 transition-opacity`,
             moreOpen ? 'opacity-100' : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100'
           )}
         >
@@ -537,7 +544,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             isPrivate={isPrivate}
             confirmDelete={confirmDelete}
             actionsDisabled={actionsDisabled}
-            onAction={handleMenuAction}
+            onAction={handleMenuAction} variant={menuVariant}
           />
         </div>
       )}

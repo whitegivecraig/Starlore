@@ -88,6 +88,8 @@ export function parseExtensionInput(rawText: string, fileName?: string): Starlor
       detectedPerms.push('room:read');
     }
     const extraPerms: ExtensionPermissionV2[] = [];
+    if (/(?:getWorldState)\s*\(/.test(trimmed)) extraPerms.push('world:read');
+    if (/(?:getCast)\s*\(/.test(trimmed)) extraPerms.push('cast:read');
     if (/(?:storageGet|storage\.get)\s*\(/.test(trimmed)) extraPerms.push('storage:read');
     if (/(?:storageSet|storageDelete|storage\.(?:set|delete))\s*\(/.test(trimmed)) extraPerms.push('storage:write');
     if (/(?:\btoast|ui\.toast)\s*\(/.test(trimmed)) extraPerms.push('ui:toast');

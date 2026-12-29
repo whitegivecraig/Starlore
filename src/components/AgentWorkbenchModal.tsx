@@ -517,7 +517,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         <button
           type="button"
           onClick={() => setWorkbenchTab('chat')}
-          className={`min-h-9 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 ${
+          className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 md:min-h-9 ${
             workbenchTab === 'chat'
               ? 'bg-accent/15 text-accent'
               : 'text-fg-muted hover:bg-raised hover:text-fg'
@@ -528,7 +528,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
         <button
           type="button"
           onClick={() => setWorkbenchTab('linter')}
-          className={`min-h-9 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 ${
+          className={`min-h-11 cursor-pointer rounded-lg px-3 py-2 text-xs font-medium transition-colors sm:px-2.5 sm:py-1 md:min-h-9 ${
             workbenchTab === 'linter'
               ? 'bg-accent/15 text-accent'
               : 'text-fg-muted hover:bg-raised hover:text-fg'
@@ -609,7 +609,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
             type="button"
             disabled={loading}
             onClick={() => void submit(p)}
-            className="min-h-8 cursor-pointer rounded-full border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-accent disabled:opacity-45"
+            className="min-h-11 cursor-pointer rounded-full border border-line bg-raised px-3 py-1.5 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-accent disabled:opacity-45 md:min-h-8"
           >
             {p}
           </button>
@@ -856,7 +856,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           disabled={loading}
           aria-label="向 AI 管家提要求"
           enterKeyHint="send"
-          className="h-10"
+          className="h-11 md:h-10"
         />
         <Button
           type="submit"
@@ -865,6 +865,7 @@ export const AgentWorkbenchModal: React.FC<AgentWorkbenchModalProps> = ({
           loading={loading}
           disabled={input.trim().length === 0}
           icon={<Send className="h-3.5 w-3.5" />}
+          className="min-h-11 md:min-h-0"
         >
           发送
         </Button>

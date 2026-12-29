@@ -12,7 +12,7 @@ function collectSourceAnchors(dir: string): Set<string> {
       for (const a of collectSourceAnchors(full)) anchors.add(a);
     } else if (entry.name.endsWith('.ts') || entry.name.endsWith('.tsx')) {
       const content = fs.readFileSync(full, 'utf8');
-      for (const match of content.matchAll(/data-setting-anchor="([^"]+)"/g)) {
+      for (const match of content.matchAll(/(?:data-setting-anchor|anchor)="([^"]+)"/g)) {
         anchors.add(match[1]);
       }
     }

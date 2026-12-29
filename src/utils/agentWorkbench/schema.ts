@@ -25,6 +25,10 @@ export const API_CONFIG_SPECS: Record<string, FieldSpec> = {
     localOnly: true,
   },
   maxTokens: { kind: 'number', label: '最大回复 Token', min: 128, max: 8192, integer: true, fallback: 1536 },
+  replyLengthChars: { kind: 'number', label: '期望回复字数（0 为不限）', min: 0, max: 8000, integer: true, fallback: 0 },
+  antiRepeat: { kind: 'enum', label: '抗复读强度', values: ['off', 'mild', 'strong'], fallback: 'mild' },
+  firstTokenTimeoutSec: { kind: 'number', label: '首字等待上限（秒，0 不限）', min: 0, max: 3600, integer: true, fallback: 120 },
+  idleTimeoutSec: { kind: 'number', label: '字间空闲上限（秒，0 不限）', min: 0, max: 1800, integer: true, fallback: 45 },
   contextWindow: { kind: 'number', label: '上下文消息数', min: 4, max: 100, integer: true, fallback: 20 },
   maxPromptChars: { kind: 'number', label: '总提示词字数上限', min: 0, max: 200000, integer: true, fallback: 24000 },
   worldbookBudget: { kind: 'number', label: '世界书字数预算', min: 0, max: 50000, integer: true, fallback: 3600 },
@@ -39,6 +43,8 @@ export const API_CONFIG_SPECS: Record<string, FieldSpec> = {
   autoCast: { kind: 'boolean', label: '自动引入新配角', fallback: true },
   autoRefineCards: { kind: 'boolean', label: '自动优化角色卡', fallback: false },
   autoSummary: { kind: 'boolean', label: '自动生成长期摘要', fallback: false },
+  autoWorldState: { kind: 'boolean', label: '世界账本自动演化', fallback: true },
+  autoFactGuard: { kind: 'boolean', label: '记忆事实账本护卫', fallback: true },
   enableRag: { kind: 'boolean', label: 'RAG 历史记忆检索', fallback: true },
 };
 
@@ -62,6 +68,7 @@ export const MEDIA_CONFIG_SPECS: Record<string, FieldSpec> = {
 /** 当前存档的会话级设置 */
 export const SESSION_SPECS: Record<string, FieldSpec> = {
   sceneMode: { kind: 'enum', label: '场景模式', values: ['multi', 'solo'], fallback: 'multi' },
+  relayMode: { kind: 'boolean', label: '聚光灯分角接力', fallback: false },
   trackAffection: { kind: 'boolean', label: '好感度与情绪追踪', fallback: true },
   worldbookId: { kind: 'string', label: '绑定世界书', maxLength: 200 },
   personaId: { kind: 'string', label: '我的面具', maxLength: 200 },

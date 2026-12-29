@@ -4,10 +4,13 @@ import './index.css'
 import App from './App.tsx'
 import { tryAutoReloadForChunk } from './components/ui/lazyRetry.ts'
 import { initUiSkinAndApi } from './utils/uiSkins.ts'
+import { watchAndroidSystemBars } from './utils/androidSystemBars.ts'
 import { loadReadingPrefs } from './utils/readingPrefs.ts'
 import { applyReadingPrefsToRoot } from './utils/readingPrefsDom.ts'
 
 initUiSkinAndApi();
+// Android 原生状态栏 / 导航栏跟随当前皮肤底色（含琥珀羊皮卷 / 浅色 / 自定义）
+watchAndroidSystemBars();
 // 首帧渲染前先把阅读偏好写进 CSS 变量，避免刷新时光标 / 字号闪一下
 applyReadingPrefsToRoot(loadReadingPrefs());
 

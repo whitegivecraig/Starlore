@@ -109,9 +109,9 @@ function formatInventory(ctx: PlannerContextState): string {
 const CREATION_ACTIONS_DOC = [
   '## 创作型 Action（内容由你自由生成，只要结构合法）',
   '- create_prompt_preset：产出一整套提示词预设。',
-  '  `{ "type": "create_prompt_preset", "base": "current | default | trpg_dm | lite_fast", "name": "预设名", "blocks": [ { "name": "块名", "role": "system", "content": "正文", "position": "default", "depth": 4, "enabled": true } ] }`',
+  '  `{ "type": "create_prompt_preset", "base": "current | default | immersive_strict | trpg_dm | lite_fast", "name": "预设名", "blocks": [ { "name": "块名", "role": "system", "content": "正文", "position": "default", "depth": 4, "enabled": true } ] }`',
   '  正文里可以用 {{char}} / {{user}} / {{roll:1d20}} 等宏；`position` 为 `at_depth` 时 `depth` 表示插进倒数第几条（1 = 最新一条之前，0 表示最新一条之后）。',
-  '- apply_prompt_template：一键切内置模板。`{ "type": "apply_prompt_template", "template": "default | trpg_dm | lite_fast" }`',
+  '- apply_prompt_template：一键切内置模板。`{ "type": "apply_prompt_template", "template": "default | immersive_strict | trpg_dm | lite_fast" }`',
   '- create_character：从零写一张角色卡。',
   '  `{ "type": "create_character", "character": { "name": "姓名", "avatar": "🎭", "tagline": "一句定位", "personality": "性格", "scenario": "当前场景", "speakingStyle": "口吻", "firstMessage": "开场白", "exampleDialogue": "对话示例", "appearance": "外貌", "addToScene": true } }`',
   '  至少给全 name 与 personality；其余尽量补齐，让角色能直接开演。开场白用 {{user}} 称呼玩家。',

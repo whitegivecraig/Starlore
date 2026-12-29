@@ -15,6 +15,7 @@ import { replaceMacros } from './macroEngine.ts';
 import { normalizePromptBlocks } from './promptPreset.ts';
 import { buildCastRulesSections, buildPlotSection, buildSceneRulesSections } from './promptSections.ts';
 import {
+  buildExtContextSection,
   buildWorldStateSection,
   clipPendingTasksBlock,
   createPromptPipelineContext,
@@ -293,6 +294,8 @@ const sectionsStage: PromptStage = {
     if (worldStateSection) sections.scene_rules.push(worldStateSection);
     const pendingSection = formatPendingTasksSection(ctx.worldState, stanceNameOf);
     if (pendingSection) sections.scene_rules.push(clipPendingTasksBlock(pendingSection));
+    const extCtxSection = buildExtContextSection(ctx.mutableVars);
+    if (extCtxSection) sections.scene_rules.push(extCtxSection);
     if (apiConfig.systemDirective.trim()) sections.system_directive.push(rp(apiConfig.systemDirective.trim()));
     if (character.systemPrompt?.trim()) {
       sections.char_system_prompt.push(`【角色卡附加指令】\n${rp(character.systemPrompt.trim())}`);

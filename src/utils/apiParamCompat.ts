@@ -21,7 +21,8 @@ import { clipApiErrorDetail } from './apiRequestGuard.ts';
 export type ApiParamCompatRule =
   | { kind: 'fixed_temperature'; value: number }
   | { kind: 'omit_field'; field: string }
-  | { kind: 'rename_max_tokens' };
+  | { kind: 'rename_max_tokens' }
+  | { kind: 'no_assistant_prefill' };
 
 const MAX_CACHE_ENTRIES = 128;
 const MAX_COMPAT_RETRIES = 4;
@@ -182,7 +183,16 @@ export function parseApiParamCompatError(
     }
   }
 
-  // 7) 兜底：部分厂商只说 "thinking cannot be turned off / disabled"（不直接写字段名）
+  // 7) 末尾 assistant/model 预填（Prefill）被严格接口拒绝（Claude 4.6+ / 严格 OpenAI / Gemini 中转）
+  if (
+    /(?:assistant\s+(?:message\s+)?prefill|prefill\s+(?:is\s+)?not\s+supported|must\s+end\s+with\s+a?\s*user|last\s+message\s+must\s+be\s+(?:from\s+)?(?:a\s+)?user|end\s+with\s+a?\s*user\s+role|ending\s+with\s+(?:an?\s+)?assistant\s+message|不支持.{0,12}(?:预填|prefill|assistant\s*结尾)|最后一条消息必须.{0,8}user)/i.test(
+      text
+    )
+  ) {
+    return { kind: 'no_assistant_prefill' };
+  }
+
+  // 8) 兜底：部分厂商只说 "thinking cannot be turned off / disabled"（不直接写字段名）
   if (/thinking\s+(?:cannot|can't|is\s+always|mode\s+cannot)\s+/i.test(text)) {
     if (payload && 'thinkingConfig' in ((payload.generationConfig ?? {}) as Record<string, unknown>)) {
       return { kind: 'omit_field', field: 'thinkingConfig' };
@@ -278,6 +288,39 @@ export function applyApiParamRule(
     return true;
   }
 
+  if (rule.kind === 'no_assistant_prefill') {
+    if (protocol === 'gemini') {
+      const contents = payload.contents as Array<{ role?: string; parts?: Array<{ text?: string }> }> | undefined;
+      if (!Array.isArray(contents) || contents.length === 0) return false;
+      const last = contents[contents.length - 1];
+      if (last?.role !== 'model') return false;
+      const prefill = (last.parts ?? []).map((p) => p.text ?? '').join('').trim();
+      contents.pop();
+      const note = prefill ? `\n\n[开篇与口吻引导（请直接从戏内展开，勿复述此行）]\n${prefill}` : '';
+      const prev = contents[contents.length - 1];
+      if (prev && prev.role === 'user' && Array.isArray(prev.parts) && prev.parts[0]) {
+        prev.parts[0].text = `${prev.parts[0].text ?? ''}${note}`.trim();
+      } else {
+        contents.push({ role: 'user', parts: [{ text: note.trim() || '请继续。' }] });
+      }
+      return true;
+    }
+    const msgs = payload.messages as Array<{ role?: string; content?: string; prefix?: boolean }> | undefined;
+    if (!Array.isArray(msgs) || msgs.length === 0) return false;
+    const last = msgs[msgs.length - 1];
+    if (last?.role !== 'assistant') return false;
+    const prefill = typeof last.content === 'string' ? last.content.trim() : '';
+    msgs.pop();
+    const note = prefill ? `\n\n[开篇与口吻引导（请直接从戏内展开，勿复述此行）]\n${prefill}` : '';
+    const prev = msgs[msgs.length - 1];
+    if (prev && prev.role === 'user') {
+      prev.content = `${prev.content ?? ''}${note}`.trim();
+    } else {
+      msgs.push({ role: 'user', content: note.trim() || '请继续。' });
+    }
+    return true;
+  }
+
   // omit_field
   const field = rule.field;
   if (protocol === 'gemini' && GEMINI_CONFIG_FIELDS.has(field)) {
@@ -305,6 +348,9 @@ export function describeApiParamRule(rule: ApiParamCompatRule): string {
   }
   if (rule.kind === 'rename_max_tokens') {
     return '要求使用 max_completion_tokens 而非 max_tokens';
+  }
+  if (rule.kind === 'no_assistant_prefill') {
+    return '不支持末尾 assistant 预填（Prefill），已自动转为普通引导';
   }
   return `不支持参数 ${rule.field}`;
 }

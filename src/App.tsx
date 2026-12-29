@@ -1,4 +1,5 @@
 import { Fragment, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { recordPanelOpen } from './utils/prefetchHabits.ts';
 import { AlertTriangle, GripVertical, Undo2, X } from 'lucide-react';
 import { useAppActions, useAppSessions } from './store/useAppStore.ts';
 import { AppStoreProvider } from './store/AppStoreProvider.tsx';
@@ -259,15 +260,29 @@ export function App() {
     writeUiPref(COLUMN_ORDER_KEY, JSON.stringify(columnOrder));
   }, [columnOrder]);
 
-  // 存档列表分块：窄屏首屏用不到它，首帧之后趁空闲先拉下来，点开抽屉时不用等
+  // 首帧稳定后按本地使用习惯空闲预热各弹窗/面板分块（不占首屏同步字节）
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      void import('./components/SessionsDrawer.tsx').catch(() => {
-        /* 离线时留到真正打开抽屉再加载 */
-      });
-    }, 1200);
+      void import('./hooks/useIdlePrefetch.ts')
+        .then((m) => m.startIdlePrefetch())
+        .catch(() => {
+          /* 离线时留到真正打开再加载 */
+        });
+    }, 1500);
     return () => window.clearTimeout(timer);
   }, []);
+
+  // 本地记录面板打开习惯，供下次冷启动空闲预热排序（零上报）
+  useEffect(() => { if (sessionsOpen) recordPanelOpen('sessions'); }, [sessionsOpen]);
+  useEffect(() => { if (mobileArchiveOpen) recordPanelOpen('archive'); }, [mobileArchiveOpen]);
+  useEffect(() => { if (workbenchOpen) recordPanelOpen('agent'); }, [workbenchOpen]);
+  useEffect(() => { if (roomOpen) recordPanelOpen('room'); }, [roomOpen]);
+  useEffect(() => {
+    if (!settingsOpen) return;
+    recordPanelOpen('settings');
+    if (settingsTab === 'api') recordPanelOpen('apiPanel');
+    else if (settingsTab === 'characters') recordPanelOpen('characters');
+  }, [settingsOpen, settingsTab]);
 
   const moveColumn = useCallback((from: ColumnId, to: ColumnId) => {
     if (from === to) return;

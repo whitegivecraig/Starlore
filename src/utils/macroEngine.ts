@@ -22,11 +22,13 @@ import {
   VARIABLE_DIRECTIVE_IDS,
   defaultMacroRegistry,
   defaultReplyDirectiveRegistry,
+  parseUpdateVariableBlock,
   type MacroRegistry,
   type ReplyDirectiveRegistry,
   type VariableDirectiveOp,
   type VariableMap,
 } from './macroRegistry.ts';
+import { guardVariableUpdates } from './varDiff.ts';
 
 export type { VariableMap };
 
@@ -98,9 +100,25 @@ export function extractVariableUpdates(
     if (op.apply(nextVars)) changed = true;
   }
 
+  let cleaned = extracted.cleanedText;
+  // 被 max_tokens 截断在未闭合 <UpdateVariable> 中途时：抢救已写完整的行，并彻底剥离残留尾巴防标签泄漏
+  const unclosedRe = /<UpdateVariable(?:\s[^>]*)?>([\s\S]*)$/i;
+  const unclosedMatch = unclosedRe.exec(cleaned);
+  if (unclosedMatch) {
+    const safeLines = unclosedMatch[1]
+      .split(/\r?\n/)
+      .filter((line) => (line.match(/'/g)?.length ?? 0) % 2 === 0 && (line.match(/"/g)?.length ?? 0) % 2 === 0)
+      .join('\n');
+    for (const op of parseUpdateVariableBlock(safeLines)) {
+      if (op.apply(nextVars)) changed = true;
+    }
+    cleaned = cleaned.slice(0, unclosedMatch.index);
+  }
+
+  const guarded = changed ? guardVariableUpdates(baseVars, nextVars).variables : nextVars;
   return {
-    cleanedText: extracted.cleanedText.replace(/\n{3,}/g, '\n\n').trimEnd(),
-    variables: nextVars,
+    cleanedText: cleaned.replace(/\n{3,}/g, '\n\n').trimEnd(),
+    variables: guarded,
     changed,
   };
 }

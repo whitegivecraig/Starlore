@@ -141,7 +141,7 @@ export const MemoryFactsSection: React.FC = () => {
               onClick={() => setFilter(item.value)}
               className={`cursor-pointer rounded-full border px-2.5 py-0.5 text-[11px] transition-colors ${
                 filter === item.value
-                  ? 'border-accent bg-accent-soft text-accent-fg'
+                  ? 'border-accent bg-accent-soft text-accent'
                   : 'border-line bg-surface text-fg-muted hover:bg-hover'
               }`}
             >

@@ -3,6 +3,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { IconButton } from '../ui/index.ts';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import type { MessageMoreMenuPopupProps } from './MessageMoreMenuPopup.tsx';
+import { recordPanelOpen } from '../../utils/prefetchHabits.ts';
 
 const MessageMoreMenuPopup = lazyWithRetry(() =>
   import('./MessageMoreMenuPopup.tsx').then((m) => ({ default: m.MessageMoreMenuPopup }))
@@ -23,7 +24,10 @@ export const MessageMoreMenu: React.FC<MessageMoreMenuProps> = ({ open, onToggle
         label="更多消息操作"
         aria-haspopup="menu"
         aria-expanded={open}
-        onClick={onToggle}
+        onClick={() => {
+          if (!open) recordPanelOpen('moreMenu');
+          onToggle();
+        }}
       >
         <MoreHorizontal className="h-3.5 w-3.5" />
       </IconButton>

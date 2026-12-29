@@ -1,6 +1,8 @@
 import React, { useEffect } from 'react';
 import { Download, X } from 'lucide-react';
 import { IconButton } from './ui/index.ts';
+import { BACK_PRIORITY_SUBMENU } from '../utils/androidBackStack.ts';
+import { useAndroidBack } from '../hooks/useAndroidBack.ts';
 import type { MessageImage as MessageImageType } from '../types/index.ts';
 
 /** 气泡里的配图：点击开大图，高度受限，不抢正文的注意力 */
@@ -30,6 +32,7 @@ export const ImageLightbox: React.FC<{
   image: MessageImageType;
   onClose: () => void;
 }> = ({ image, onClose }) => {
+  useAndroidBack(true, onClose, true, BACK_PRIORITY_SUBMENU);
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();

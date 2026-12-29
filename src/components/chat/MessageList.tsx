@@ -3,6 +3,7 @@ import { ArrowDown } from 'lucide-react';
 import type { ChatMessage } from '../../types/index.ts';
 import type { ChatMessageRange } from '../../utils/chatHistoryView.ts';
 import type { MessageActionId } from '../../utils/messageActionBar.ts';
+import { computeVarDiff, findPrevVariablesBefore } from '../../utils/varDiff.ts';
 import { Button } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
 import { MessageItem, type BubbleVariant } from './MessageItem.tsx';
@@ -69,6 +70,7 @@ interface MessageListProps {
   onPickOpening?: (text: string) => void;
   /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
   fullWidth?: boolean;
+  onOpenArchive?: () => void;
 }
 
 /** 消息滚动区：分页入口 + 逐条渲染 + 破冰建议 + 回到底部 / 复制提示浮层 */
@@ -107,6 +109,7 @@ export const MessageList: React.FC<MessageListProps> = ({
   onPickOpening,
   /** 只有聊天一列时铺满整列宽度，不再限宽居中 */
   fullWidth = false,
+  onOpenArchive,
 }) => {
   const total = messages.length;
   // 开场白备选：只在本场还没开聊时显示，避免聊到一半的剧情被换掉
@@ -212,6 +215,8 @@ export const MessageList: React.FC<MessageListProps> = ({
                 onSetVisibility={actions.onSetVisibility}
                 onOpenApiSettings={actions.onOpenApiSettings}
                 onOpenTimeoutSettings={actions.onOpenTimeoutSettings}
+                varDiffs={!isUser && msg.variables ? computeVarDiff(findPrevVariablesBefore(messages, index), msg.variables) : undefined}
+                onOpenArchive={onOpenArchive}
               />
             );
           })}

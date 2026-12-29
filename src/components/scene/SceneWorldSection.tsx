@@ -47,6 +47,7 @@ interface SceneWorldSectionProps {
   flagKeys: string[];
   inventoryHolders: string[];
   pendingTasks: PendingWorldTask[];
+  filterQuery?: string;
   canRecall: boolean;
   onTogglePresent: (id: string) => void;
   onCommitLedgerField: (key: 'timeLabel' | 'weather' | 'location', raw: string) => void;
@@ -71,6 +72,7 @@ export const SceneWorldSection: React.FC<SceneWorldSectionProps> = React.memo(({
   flagKeys,
   inventoryHolders,
   pendingTasks,
+  filterQuery = '',
   canRecall,
   onTogglePresent,
   onCommitLedgerField,
@@ -118,6 +120,7 @@ export const SceneWorldSection: React.FC<SceneWorldSectionProps> = React.memo(({
       people={people}
       presentIds={presentIds}
       unknownPresentIds={unknownPresentIds}
+      filterQuery={filterQuery}
       onTogglePresent={onTogglePresent}
     />
 
@@ -144,6 +147,7 @@ export const SceneWorldSection: React.FC<SceneWorldSectionProps> = React.memo(({
       worldState={worldState}
       inventoryHolders={inventoryHolders}
       people={people}
+      filterQuery={filterQuery}
       onMoveHolder={onMoveHolder}
       onMoveInventoryItem={onMoveInventoryItem}
       onAddItem={onAddItem}

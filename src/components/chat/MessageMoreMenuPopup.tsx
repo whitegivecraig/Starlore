@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check, Copy, Edit3, Eye, EyeOff, GitBranch, ImagePlus,
   Loader2, MessageSquarePlus, Play, RefreshCw, Square, Trash2, Volume2,
@@ -14,6 +15,8 @@ export interface MessageMoreMenuPopupProps {
   confirmDelete: boolean;
   actionsDisabled?: boolean;
   onAction: (id: MessageActionId) => void;
+  /** popup = 桌面气泡旁浮层菜单（默认）；sheet = 窄屏底部 Action Sheet */
+  variant?: 'popup' | 'sheet';
 }
 
 const ITEM_ICON_CLASS = 'h-3.5 w-3.5 shrink-0';
@@ -60,12 +63,24 @@ function renderMenuEntry(
 
 export const MessageMoreMenuPopup: React.FC<MessageMoreMenuPopupProps> = ({
   onClose, items, copied, speakState, isPrivate, confirmDelete, actionsDisabled, onAction,
+  variant = 'popup',
 }) => {
   const popupRef = useRef<HTMLDivElement | null>(null);
+  const isSheet = variant === 'sheet';
 
   useEffect(() => {
     const onPointerDown = (e: PointerEvent) => {
-      if (popupRef.current && !popupRef.current.parentElement?.contains(e.target as Node)) onClose();
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popupRef.current?.contains(target)) return;
+      if (isSheet) {
+        // 底部面板挂在 body 上：点「更多」触发器本身交给 onClick 切换，其余外部点击关闭
+        const el = target instanceof Element ? target : null;
+        if (el?.closest('[aria-haspopup="menu"]')) return;
+        onClose();
+        return;
+      }
+      if (popupRef.current && !popupRef.current.parentElement?.contains(target)) onClose();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.stopPropagation(); onClose(); return; }
@@ -89,14 +104,36 @@ export const MessageMoreMenuPopup: React.FC<MessageMoreMenuPopupProps> = ({
       document.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [onClose]);
+  }, [onClose, isSheet]);
 
-  return (
+  const panel = (
     <div
       ref={popupRef}
       role="menu"
-      className="absolute bottom-full right-0 z-30 mb-1.5 min-w-[176px] rounded-xl border border-line bg-raised p-1 shadow-pop ring-1 ring-ink/[0.04]"
+      aria-label={isSheet ? '更多消息操作' : undefined}
+      className={
+        isSheet
+          ? 'fixed inset-x-0 bottom-0 z-[60] max-h-[70vh] overflow-y-auto overscroll-contain rounded-t-2xl border-t border-line bg-raised px-2 pt-2 shadow-pop ring-1 ring-ink/[0.04]'
+          : 'absolute bottom-full right-0 z-30 mb-1.5 min-w-[176px] rounded-xl border border-line bg-raised p-1 shadow-pop ring-1 ring-ink/[0.04]'
+      }
+      style={
+        isSheet
+          ? { paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0px))' }
+          : undefined
+      }
     >
+      {isSheet && (
+        <div className="flex items-center justify-between px-2 pb-1.5 pt-0.5">
+          <span className="text-[11px] font-medium text-fg-muted">更多操作</span>
+          <button
+            type="button"
+            onClick={onClose}
+            className="min-h-8 cursor-pointer rounded-lg px-2.5 text-xs text-fg-muted transition-colors hover:bg-hover hover:text-fg"
+          >
+            取消
+          </button>
+        </div>
+      )}
       {items.map((id) => {
         const entry = renderMenuEntry(id, { copied, speakState, isPrivate, confirmDelete });
         if (!entry) return null;
@@ -109,7 +146,9 @@ export const MessageMoreMenuPopup: React.FC<MessageMoreMenuPopupProps> = ({
             role="menuitem"
             disabled={disabled}
             onClick={() => onAction(id)}
-            className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-45 sm:py-1.5 ${
+            className={`flex w-full cursor-pointer items-center gap-2 rounded-lg px-2.5 text-left transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent/45 disabled:pointer-events-none disabled:opacity-45 ${
+              isSheet ? 'min-h-11 py-2.5 text-sm' : 'py-2 text-xs sm:py-1.5'
+            } ${
               dangerConfirm
                 ? 'bg-danger/10 font-medium text-danger-fg'
                 : entry.danger
@@ -124,4 +163,20 @@ export const MessageMoreMenuPopup: React.FC<MessageMoreMenuPopupProps> = ({
       })}
     </div>
   );
+
+  if (isSheet && typeof document !== 'undefined') {
+    return createPortal(
+      <>
+        <div
+          aria-hidden="true"
+          className="fixed inset-0 z-[55] bg-overlay backdrop-blur-xs"
+          style={{ transform: 'translateZ(0)' }}
+          onClick={onClose}
+        />
+        {panel}
+      </>,
+      document.body
+    );
+  }
+  return panel;
 };

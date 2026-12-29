@@ -18,6 +18,10 @@
           if (saved === 'light' || saved === 'dark') {
             document.documentElement.setAttribute('data-theme', saved);
           }
+          // Android APK 已由 MainActivity 原生消费系统栏/刘海安全区，禁用 CSS 二次 safe-area 叠加
+          if (typeof window.StarloreAndroid !== 'undefined') {
+            document.documentElement.setAttribute('data-android-native-insets', '1');
+          }
         } catch (e) {}
       })();
     </script>

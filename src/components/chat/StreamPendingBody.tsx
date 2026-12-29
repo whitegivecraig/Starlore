@@ -39,7 +39,7 @@ export const StreamPendingBody: React.FC<StreamPendingBodyProps> = ({
           type="button"
           onClick={onOpenTimeoutSettings}
           data-open-wait-timeout
-          className="self-start rounded-lg border border-accent-line bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-fg transition hover:brightness-110 cursor-pointer"
+          className="self-start rounded-lg border border-accent-line bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent transition hover:brightness-110 cursor-pointer"
         >
           去放宽等待上限
         </button>

@@ -59,7 +59,7 @@ const chipClass = (active: boolean) =>
   cn(
     'rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors cursor-pointer',
     active
-      ? 'border-accent bg-accent-soft text-accent-fg'
+      ? 'border-accent bg-accent-soft text-accent'
       : 'border-line bg-raised text-fg-muted hover:border-line-strong hover:text-fg'
   );
 

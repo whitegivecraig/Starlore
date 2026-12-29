@@ -168,7 +168,7 @@ export interface ToggleViewAction {
 export interface CreatePromptPresetAction {
   type: 'create_prompt_preset';
   /** 底座：current 以当前预设为基础（默认），其余以内置模板为基础 */
-  base?: 'current' | 'default' | 'trpg_dm' | 'lite_fast';
+  base?: 'current' | 'default' | 'immersive_strict' | 'trpg_dm' | 'lite_fast';
   /** 这套预设的展示名，只用于变更预览，不落库 */
   name?: string;
   blocks: Array<{
@@ -183,7 +183,7 @@ export interface CreatePromptPresetAction {
 
 export interface ApplyPromptTemplateAction {
   type: 'apply_prompt_template';
-  template: 'default' | 'trpg_dm' | 'lite_fast';
+  template: 'default' | 'immersive_strict' | 'trpg_dm' | 'lite_fast';
 }
 
 export interface CreateCharacterAction {

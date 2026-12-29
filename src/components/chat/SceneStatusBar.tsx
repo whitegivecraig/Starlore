@@ -6,12 +6,17 @@ import {
   Layers,
   MapPin,
   MoreHorizontal,
+  Puzzle,
   UserRound,
   Users,
 } from 'lucide-react';
 import { Badge, cn } from '../ui/index.ts';
+import { useAndroidBack } from '../../hooks/useAndroidBack.ts';
+import { BACK_PRIORITY_SUBMENU } from '../../utils/androidBackStack.ts';
 import type { CharacterAffectionStatus } from '../../utils/affection.ts';
 import type { SceneMode } from '../../utils/promptBuilder.ts';
+import type { VariableMap } from '../../utils/macroRegistry.ts';
+import { parseExtContextChips } from '../../utils/extContextChips.ts';
 import type { Character, WorldLedger } from '../../types/index.ts';
 import {
   FEATURE_VISIBILITY_CHANGE_EVENT,
@@ -48,6 +53,10 @@ interface SceneStatusBarProps {
   onOpenCharacters: () => void;
   /** 打开「本轮上下文透视」 */
   onOpenInspector?: () => void;
+  /** 会话变量：读取扩展面板通过 Bridge v2 回传的 ext_ctx:* 状态（仅窄屏渲染为胶囊条） */
+  variables?: VariableMap;
+  /** 点击扩展状态胶囊：直接打开本场档案并定位到对应 ext_ctx 变量 */
+  onOpenExtCtx?: (key: string) => void;
 }
 
 type MenuTone = 'info' | 'neutral' | 'warn' | 'success' | 'cast';
@@ -110,9 +119,13 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
   onToggleSceneMode,
   onOpenCharacters,
   onOpenInspector,
+  variables,
+  onOpenExtCtx,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const isWide = useIsWide();
+  // 窄屏扩展状态胶囊：只来自 ext_ctx:*，空状态不占任何高度
+  const extChips = React.useMemo(() => parseExtContextChips(variables), [variables]);
   // 渐进式披露：舞台 pill 只在「已展开」或「本角色配过立绘/VRM 舞台」时出现，空闲时不再占位
   const [visibilityPrefs, setVisibilityPrefs] = useState<FeatureVisibilityPrefs>(() =>
     loadFeatureVisibilityPrefs()
@@ -137,6 +150,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
     .join(' · ');
 
   // Esc 关闭：和顶栏「更多」保持同一键位
+  useAndroidBack(menuOpen, () => setMenuOpen(false), true, BACK_PRIORITY_SUBMENU);
   useEffect(() => {
     if (!menuOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -265,7 +279,8 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
       );
 
   return (
-    <div className="relative z-20 flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface/85 px-3 py-1 backdrop-blur-sm">
+    <div className="relative z-20 shrink-0 border-b border-line bg-surface/85 backdrop-blur-sm">
+      <div className="flex items-center justify-between gap-2 px-3 py-1">
       <button
         type="button"
         onClick={onOpenArchive}
@@ -420,6 +435,29 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
           </div>
         )}
       </div>
+      </div>
+
+      {/* 手机端迷你胶囊条：单行横向滚动，点一颗直达本场档案对应扩展变量 */}
+      {extChips.length > 0 && onOpenExtCtx && (
+        <div
+          role="group"
+          aria-label="扩展面板状态速览"
+          className="no-scrollbar flex items-center gap-1.5 overflow-x-auto overscroll-x-contain border-t border-line/60 px-3 py-1 lg:hidden"
+        >
+          {extChips.map((chip) => (
+            <button
+              key={chip.key}
+              type="button"
+              onClick={() => onOpenExtCtx(chip.key)}
+              title={`${chip.label}：${chip.value}（点击打开本场档案并定位）`}
+              className="inline-flex h-6 max-w-[12.5rem] shrink-0 cursor-pointer items-center gap-1 rounded-full border border-line bg-raised px-2 text-[11px] leading-none text-fg-muted transition-colors hover:border-accent/50 hover:text-fg"
+            >
+              <Puzzle className="h-3 w-3 shrink-0 text-accent" />
+              <span className="truncate">{chip.summary}</span>
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 };

@@ -44,8 +44,9 @@ import {
 } from '../../utils/uiSkins.ts';
 import { MessageContent } from '../MessageContent.tsx';
 import { ReadingPrefsSection } from './ReadingPrefsSection.tsx';
+import { CollapsibleCard } from './CollapsibleCard.tsx';
 import { cn } from '../ui/cn.ts';
-import { Alert, Badge, Button, EmptyState, IconButton, Input, SectionCard, Textarea } from '../ui/index.ts';
+import { Alert, Button, EmptyState, IconButton, Input, Textarea } from '../ui/index.ts';
 
 const PREVIEW_TEXT = [
   '*她挑了挑眉*，把杯子推过来。',
@@ -114,20 +115,25 @@ export const TextRulesPanel: React.FC = () => {
   };
   const addRule = () => setTextRules([...textRules, makeRule()]);
 
+  const enabledRuleCount = textRules.filter((r) => r.enabled).length;
+  const skinLabel =
+    activeSkin === 'custom' && customUi
+      ? `自定义：${customUi.name}`
+      : BUILTIN_UI_SKINS.find((s) => s.id === activeSkin)?.name ?? '默认';
+
   return (
-    <div className="space-y-4">
-      {/* ── UI 视觉方案 & 接入现成 UI ────────────────────────── */}
-      <SectionCard
+    <div className="space-y-3">
+      {/* 高频首选：正文阅读排版直接展示 */}
+      <ReadingPrefsSection />
+
+      {/* ── UI 视觉方案 & 接入现成 UI（默认折叠） ──────────────── */}
+      <CollapsibleCard
         title="UI 视觉方案与自定义接入"
-        icon={<Palette className="h-3.5 w-3.5 text-accent" />}
-        aside={
-          activeSkin === 'custom' && customUi ? (
-            <Badge tone="info">自定义：{customUi.name}</Badge>
-          ) : undefined
-        }
-        bodyClassName="space-y-3"
+        icon={<Palette className="h-3.5 w-3.5" />}
+        summary={skinLabel}
+        anchor="ui-skins"
       >
-        <div data-setting-anchor="ui-skins" className="space-y-3">
+        <div className="space-y-3">
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
             {BUILTIN_UI_SKINS.map((skin) => {
               const selected = activeSkin === skin.id;
@@ -253,20 +259,16 @@ export const TextRulesPanel: React.FC = () => {
             </div>
           </div>
         </div>
-      </SectionCard>
+      </CollapsibleCard>
 
-      {/* ── 消息操作条：勾选显隐 + 上下排序 ────────────────────── */}
-      <SectionCard
+      {/* ── 消息操作条：勾选显隐 + 上下排序（默认折叠） ─────────── */}
+      <CollapsibleCard
         title="消息操作条"
-        icon={<ListOrdered className="h-3.5 w-3.5 text-accent" />}
-        aside={
-          <Badge tone="info">
-            {`${DEFAULT_ACTION_ORDER.length - actionPrefs.hidden.length}/${DEFAULT_ACTION_ORDER.length} 项显示`}
-          </Badge>
-        }
-        bodyClassName="space-y-2"
+        icon={<ListOrdered className="h-3.5 w-3.5" />}
+        summary={`${DEFAULT_ACTION_ORDER.length - actionPrefs.hidden.length}/${DEFAULT_ACTION_ORDER.length} 项显示`}
+        anchor="action-bar"
       >
-        <div data-setting-anchor="action-bar" className="space-y-1.5">
+        <div className="space-y-1.5">
           <p className="text-[11px] leading-relaxed text-fg-muted">
             每条 AI 回复下方那一排小按钮：勾选要显示的项，拖动行或按 ↑ ↓ 调整顺序。
             「继续写」「接话选项」也在这里开关，偏好随存档一起保存。
@@ -382,10 +384,13 @@ export const TextRulesPanel: React.FC = () => {
             恢复默认
           </Button>
         </div>
-      </SectionCard>
+      </CollapsibleCard>
 
-      <ReadingPrefsSection />
-
+      <CollapsibleCard
+        title="正文显示清洗正则"
+        icon={<Sparkles className="h-3.5 w-3.5" />}
+        summary={textRules.length > 0 ? `已启用 ${enabledRuleCount}/${textRules.length} 条` : '未配置'}
+      >
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           按顺序执行：先按查找内容替换，再显示出来。只影响界面上的文字，存档与导出保持原文
@@ -519,6 +524,7 @@ export const TextRulesPanel: React.FC = () => {
           <MessageContent content={applyTextRules(preview, textRules)} />
         </div>
       </div>
+      </CollapsibleCard>
     </div>
   );
 };

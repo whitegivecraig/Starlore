@@ -15,14 +15,18 @@ import { downloadTextFile } from '../../utils/fileDownload.ts';
 import {
   BUILTIN_PRESET_TEMPLATES,
   DEFAULT_PROMPT_BLOCKS,
+  QUICK_REINFORCE_BLOCKS,
   buildPresetFromTemplate,
+  createQuickReinforceBlock,
   exportPromptPresetJson,
   normalizePromptBlocks,
   parsePromptPresetJson,
   type BuiltinPresetTemplateId,
   type PromptBlock,
+  type QuickReinforceMeta,
 } from '../../utils/promptPreset.ts';
 import { Alert, Badge, Button, IconButton, Input, Textarea } from '../ui/index.ts';
+import { MobileDesktopHandoffBar } from './MobileDesktopHandoffBar.tsx';
 
 export const PromptPresetPanel: React.FC = () => {
   const { apiConfig, updateApiConfig } = useAppStore();
@@ -107,8 +111,19 @@ export const PromptPresetPanel: React.FC = () => {
     setNotice(`已切换为「${tpl?.name ?? tplId}」预设模板`);
   };
 
+  const appendReinforce = (id: QuickReinforceMeta['id']) => {
+    const blk = createQuickReinforceBlock(id);
+    if (blocks.some((b) => b.kind === 'custom' && b.name === blk.name)) {
+      setNotice(`已存在「${blk.name}」，无需重复追加`);
+      return;
+    }
+    commit([...blocks, blk]);
+    setNotice(`已追加「${blk.name}」（保留原有预设不变）`);
+  };
+
   return (
     <div className="space-y-3">
+      <MobileDesktopHandoffBar />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           拖拽或上下调整提示词拼接顺序；支持导入 SillyTavern 预设 JSON，并在任意位置插入破限词 / CoT 自定义块（支持全部宏变量）。
@@ -156,18 +171,31 @@ export const PromptPresetPanel: React.FC = () => {
           <span className="text-xs font-medium text-fg">场景预设模板（一键切换）</span>
           <span className="text-[11px] text-fg-subtle">支持 @D 深度插队与宏变量</span>
         </div>
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {BUILTIN_PRESET_TEMPLATES.map((tpl) => (
             <button
               key={tpl.id}
               type="button"
               onClick={() => applyTemplate(tpl.id)}
-              className="rounded-lg border border-line bg-surface px-2.5 py-2 text-left transition-colors hover:border-accent/60 hover:bg-raised"
+              className="rounded-lg border border-line bg-surface px-2.5 py-2 text-left transition-colors hover:border-accent/60 hover:bg-raised cursor-pointer"
             >
               <div className="text-xs font-medium text-fg">{tpl.name}</div>
               <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug text-fg-muted">
                 {tpl.description}
               </div>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5 border-t border-line/60 pt-2">
+          <span className="text-[11px] text-fg-subtle">一键追加强化块（不覆盖现有预设）：</span>
+          {QUICK_REINFORCE_BLOCKS.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => appendReinforce(item.id)}
+              className="rounded-full border border-line bg-surface/80 px-2.5 py-0.5 text-[11px] text-fg-muted transition-colors hover:border-accent-line hover:text-fg cursor-pointer"
+            >
+              + {item.label}
             </button>
           ))}
         </div>

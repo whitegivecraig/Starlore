@@ -6,9 +6,11 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.os.Environment
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -27,6 +29,7 @@ class MainActivity : TauriActivity() {
   private var activeDownloadId: Long = -1L
   private var downloadReceiver: BroadcastReceiver? = null
   private var lastBackPressAt: Long = 0L
+  private var webViewRef: WebView? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
     enableEdgeToEdge()
@@ -35,8 +38,27 @@ class MainActivity : TauriActivity() {
     applySystemBarTheme(isLight = false)
     onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
       override fun handleOnBackPressed() {
+        val webView = webViewRef
+        if (webView == null) {
+          handleExitFallback()
+          return
+        }
+        // 先询问 WebView 是否有浮层（子菜单 / 弹窗 / 抽屉）消费本次返回
+        try {
+          webView.evaluateJavascript(
+            "(function(){try{return window.__starloreOnBackPress?window.__starloreOnBackPress()===true:false}catch(e){return false}})()"
+          ) { result ->
+            if (result != "true") handleExitFallback()
+          }
+        } catch (_: Exception) {
+          handleExitFallback()
+        }
+      }
+
+      private fun handleExitFallback() {
         val now = System.currentTimeMillis()
         if (now - lastBackPressAt < 2000L) {
+          lastBackPressAt = 0L
           isEnabled = false
           onBackPressedDispatcher.onBackPressed()
           return
@@ -48,6 +70,7 @@ class MainActivity : TauriActivity() {
   }
 
   override fun onDestroy() {
+    webViewRef = null
     downloadReceiver?.let {
       try {
         unregisterReceiver(it)
@@ -61,6 +84,7 @@ class MainActivity : TauriActivity() {
   @SuppressLint("SetJavaScriptEnabled")
   override fun onWebViewCreate(webView: WebView) {
     super.onWebViewCreate(webView)
+    webViewRef = webView
     webView.addJavascriptInterface(AndroidBridge(), "StarloreAndroid")
     webView.setDownloadListener { url, _, _, _, _ ->
       if (url.endsWith(".apk", ignoreCase = true)) {
@@ -80,14 +104,18 @@ class MainActivity : TauriActivity() {
           WindowInsetsCompat.Type.ime()
       )
       v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
-      insets
+      WindowInsetsCompat.CONSUMED
     }
   }
 
   @Suppress("DEPRECATION")
-  private fun applySystemBarTheme(isLight: Boolean) {
-    val topBg = if (isLight) 0xFFFFFFFF.toInt() else 0xFF141724.toInt()
-    val navBg = if (isLight) 0xFFF1EFE9.toInt() else 0xFF0E1018.toInt()
+  private fun applySystemBarTheme(
+    isLight: Boolean,
+    topColor: Int? = null,
+    navColor: Int? = null
+  ) {
+    val topBg = topColor ?: if (isLight) 0xFFFFFFFF.toInt() else 0xFF141724.toInt()
+    val navBg = navColor ?: if (isLight) 0xFFF1EFE9.toInt() else 0xFF0E1018.toInt()
     val rootBg = if (isLight) 0xFFF1EFE9.toInt() else 0xFF07080D.toInt()
 
     window.decorView.setBackgroundColor(rootBg)
@@ -97,6 +125,16 @@ class MainActivity : TauriActivity() {
     val controller = WindowCompat.getInsetsController(window, window.decorView)
     controller.isAppearanceLightStatusBars = isLight
     controller.isAppearanceLightNavigationBars = isLight
+  }
+
+  private fun parseHexColor(hex: String?): Int? {
+    val raw = hex?.trim().orEmpty()
+    if (raw.isEmpty() || !raw.startsWith("#")) return null
+    return try {
+      Color.parseColor(raw)
+    } catch (_: Exception) {
+      null
+    }
   }
 
   private fun openInBrowser(url: String) {
@@ -193,6 +231,29 @@ class MainActivity : TauriActivity() {
       val isLight = theme == "light"
       runOnUiThread {
         applySystemBarTheme(isLight)
+      }
+    }
+
+    @JavascriptInterface
+    fun setSystemBarTheme(isLight: Boolean, topColorHex: String?, navColorHex: String?) {
+      val topColor = parseHexColor(topColorHex)
+      val navColor = parseHexColor(navColorHex)
+      runOnUiThread {
+        applySystemBarTheme(isLight, topColor, navColor)
+      }
+    }
+
+    @JavascriptInterface
+    fun haptic(kind: String) {
+      val feedback = when (kind) {
+        "medium" -> HapticFeedbackConstants.KEYBOARD_TAP
+        "heavy", "warning" -> HapticFeedbackConstants.LONG_PRESS
+        "success" -> HapticFeedbackConstants.CONTEXT_CLICK
+        else -> HapticFeedbackConstants.CLOCK_TICK
+      }
+      runOnUiThread {
+        val target = webViewRef ?: window.decorView
+        target.performHapticFeedback(feedback)
       }
     }
   }

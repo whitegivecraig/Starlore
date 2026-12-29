@@ -26,6 +26,8 @@ import {
 } from '../../utils/balanceClient.ts';
 import { isTauriOrigin } from '../../utils/syncUrl.ts';
 import { ApiConnectionProbe } from './ApiConnectionProbe.tsx';
+import { ApiSecretField } from './ApiSecretField.tsx';
+import { CollapsibleCard } from './CollapsibleCard.tsx';
 import {
   Alert,
   Button,
@@ -53,6 +55,9 @@ const API_PRESETS: Array<{ label: string; protocol: LlmProtocol; baseUrl: string
   { label: 'LM Studio', protocol: 'openai', baseUrl: 'http://127.0.0.1:1234/v1', model: '' },
   { label: 'Ollama', protocol: 'openai', baseUrl: 'http://127.0.0.1:11434/v1', model: '' },
   { label: 'DeepSeek', protocol: 'openai', baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat' },
+  { label: '智谱 GLM', protocol: 'openai', baseUrl: 'https://open.bigmodel.cn/api/paas/v4', model: 'glm-4-flash' },
+  { label: '通义千问', protocol: 'openai', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', model: 'qwen-plus' },
+  { label: 'OpenRouter', protocol: 'openai', baseUrl: 'https://openrouter.ai/api/v1', model: 'deepseek/deepseek-chat' },
   { label: 'OpenAI', protocol: 'openai', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
   { label: 'Claude 原生', protocol: 'anthropic', baseUrl: 'https://api.anthropic.com/v1', model: 'claude-sonnet-4-20250514' },
   { label: 'Gemini 原生', protocol: 'gemini', baseUrl: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
@@ -313,23 +318,13 @@ export const ApiPanel: React.FC<{ autoProbe?: boolean; autoWizard?: boolean }> =
               label="CORS 代理访问令牌（可选）"
               hint="仅自托管 Worker / 代理要求令牌时填写；直连固定上游 Worker 或使用动态代理时都会通过请求头发送。"
             >
-              <Input
-                type="password"
-                value={apiConfig.proxyToken ?? ''}
-                onChange={(e) => updateApiConfig({ proxyToken: e.target.value })}
-                placeholder="与服务端 PROXY_AUTH_TOKEN 保持一致"
-              />
+              <ApiSecretField value={apiConfig.proxyToken ?? ''} onChange={(v) => updateApiConfig({ proxyToken: v })} placeholder="与服务端 PROXY_AUTH_TOKEN 保持一致" ariaLabel="CORS 代理访问令牌" />
             </Field>
           </>
         )}
 
         <Field label="API Key（仅保存在本地浏览器）">
-          <Input
-            type="password"
-            value={apiConfig.apiKey}
-            onChange={(e) => updateApiConfig({ apiKey: e.target.value })}
-            placeholder="sk-...（留空时可先使用本地演示模式）"
-          />
+          <ApiSecretField value={apiConfig.apiKey} onChange={(v) => updateApiConfig({ apiKey: v })} placeholder="sk-...（留空时可先使用本地演示模式）" ariaLabel="API Key" />
         </Field>
 
         <Field
@@ -393,8 +388,13 @@ export const ApiPanel: React.FC<{ autoProbe?: boolean; autoWizard?: boolean }> =
       </div>
 
       {/* ── 常用生成与预算参数（直接可见） ───────────────────── */}
-      <div data-setting-anchor="api-generation">
-        <SectionCard title="常用生成与上下文预算" icon={<Sliders className="h-3.5 w-3.5 text-accent" />}>
+      <CollapsibleCard
+        title="常用生成与上下文预算"
+        icon={<Sliders className="h-3.5 w-3.5" />}
+        summary={`温度 ${apiConfig.temperature} · 窗口 ${apiConfig.contextWindow} · 上限 ${apiConfig.maxTokens}`}
+        anchor="api-generation"
+        defaultOpenDesktop
+      >
           <div>
             <span className="mb-1.5 block text-[11px] text-fg-muted">采样风格一键预设</span>
             <div className="flex flex-wrap gap-1.5">
@@ -626,8 +626,7 @@ export const ApiPanel: React.FC<{ autoProbe?: boolean; autoWizard?: boolean }> =
               </div>
             )}
           </div>
-        </SectionCard>
-      </div>
+      </CollapsibleCard>
 
       {/* ── 并列：旁路小模型分流 + 进阶参数与自动化 ───────────── */}
       <SidecarConfigSection apiConfig={apiConfig} updateApiConfig={updateApiConfig} />

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type React from 'react';
 import type { MessageActionId } from '../../utils/messageActionBar.ts';
-import { splitActionBar } from '../../utils/messageActionLayout.ts';
+import { splitActionBar, splitCompactActionBar } from '../../utils/messageActionLayout.ts';
+import { useMediaQuery } from '../../hooks/useMediaQuery.ts';
+import { useAndroidBack, BACK_PRIORITY_SUBMENU } from '../../hooks/useAndroidBack.ts';
 import {
   LONG_PRESS_MS,
   exceededPressMoveThreshold,
@@ -23,6 +25,9 @@ interface UseMessageMoreMenuOptions {
   onRunAction: (id: MessageActionId) => void;
 }
 
+/** 与 Tailwind sm 断点对齐：更窄的竖屏手机启用精简操作条 + 底部 Action Sheet */
+export const COMPACT_ACTION_BAR_QUERY = '(max-width: 639px)';
+
 /** 消息操作条分层 + 触屏长按 / 桌面右键唤起「更多」菜单 */
 export function useMessageMoreMenu(opts: UseMessageMoreMenuOptions) {
   const {
@@ -32,6 +37,9 @@ export function useMessageMoreMenu(opts: UseMessageMoreMenuOptions) {
   } = opts;
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  useAndroidBack(moreOpen, () => setMoreOpen(false), true, BACK_PRIORITY_SUBMENU);
+  // 窄屏手机：条上只留 2 个最常用动作 + 更多；更多菜单改为底部 Action Sheet
+  const compact = useMediaQuery(COMPACT_ACTION_BAR_QUERY);
   const pressRef = useRef<{ timer: number | null; x: number; y: number }>({ timer: null, x: 0, y: 0 });
 
   useEffect(() => {
@@ -54,8 +62,11 @@ export function useMessageMoreMenu(opts: UseMessageMoreMenuOptions) {
   }, [actionOrder, isUser, swipeCount, canRegenerate, isPending, canVisibility, canDelete]);
 
   const { primary: primaryActions, overflow: overflowActions } = useMemo(
-    () => splitActionBar(applicableActions, { maxPrimary: 5 }),
-    [applicableActions]
+    () =>
+      compact
+        ? splitCompactActionBar(applicableActions)
+        : splitActionBar(applicableActions, { maxPrimary: 5 }),
+    [applicableActions, compact]
   );
 
   const handleMenuAction = (id: MessageActionId) => {
@@ -122,6 +133,8 @@ export function useMessageMoreMenu(opts: UseMessageMoreMenuOptions) {
   useEffect(() => clearPressTimer, []);
 
   return {
+    compact,
+    menuVariant: compact ? ('sheet' as const) : ('popup' as const),
     confirmDelete,
     setConfirmDelete,
     moreOpen,

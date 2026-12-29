@@ -14,6 +14,15 @@
   /* 安全区兜底：移动端刘海 / 底部手势条 */
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Android APK 已在 MainActivity 原生消费 systemBars/cutout/ime，禁用 CSS 二次叠加（去顶部发际线） */
+:root[data-android-native-insets="1"] {
+  --safe-top: 0px;
+  --safe-bottom: 0px;
+}
+
+:root {
 
   /* 正文阅读偏好缺省值（必须与 v0.6.4 现状一致；由 useReadingPrefs 按用户偏好覆盖） */
   --reading-font-size: 15px;
@@ -504,6 +513,32 @@
   .starlore-touch-target {
     min-width: 36px;
     min-height: 36px;
+  }
+}
+
+/* ── 移动端（< md）弹窗 / 抽屉：贴底 sheet、拇指热区与安全区适配 ──
+   仅移动端生效，桌面端（>= md）居中弹窗 / 侧边抽屉样式保持原样；
+   安全区统一走 var(--safe-bottom)，原生安卓仍由 data-android-native-insets 归零。 */
+@media (max-width: 767px) {
+  .starlore-modal-panel,
+  .starlore-drawer-panel {
+    width: 100% !important;
+    max-width: none !important;
+  }
+
+  /* 关闭 / 返回按钮与底部主操作区保持 ≥ 44px 的拇指热区 */
+  .starlore-sheet-header button,
+  .starlore-sheet-footer button {
+    min-height: 44px;
+  }
+
+  .starlore-sheet-header button {
+    min-width: 44px;
+  }
+
+  /* 无 footer 的弹窗由内容区自行留出底部 Home 条 / 手势区安全距离 */
+  .starlore-sheet-safe-pb {
+    padding-bottom: max(1rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
   }
 }
 

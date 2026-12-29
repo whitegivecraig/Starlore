@@ -24,6 +24,14 @@ const TRPG_CUSTOM_RE = /通用骰子|自由投骰/i;
 const TRPG_OFF_RE = /(关闭|关掉|停用|取消).{0,8}(跑团|规则驱动|trpg)|纯叙事/i;
 const SOLO_RE = /单人|独白|单线|\bsolo\b/i;
 const MULTI_RE = /多人|同场|\bmulti\b/i;
+const ANTI_REPEAT_STRONG_RE = /强.{0,4}(防复读|抗复读)|(防复读|抗复读).{0,4}强/;
+const ANTI_REPEAT_MILD_RE = /(温和|轻度|开启|打开).{0,4}(防复读|抗复读)/;
+const ANTI_REPEAT_OFF_RE = /(关闭|关掉|停用).{0,4}(防复读|抗复读)/;
+const WORLD_LEDGER_ON_RE = /(开启|打开|启用).{0,6}世界账本/;
+const WORLD_LEDGER_OFF_RE = /(关闭|关掉|停用).{0,6}世界账本/;
+const RELAY_ON_RE = /(开启|打开|启用).{0,6}(分角接力|聚光灯)/;
+const RELAY_OFF_RE = /(关闭|关掉|停用).{0,6}(分角接力|聚光灯)/;
+const STRICT_PRESET_RE = /(切换|启用|开启|套用|换成).{0,6}(强遵守|沉浸剧场|防抢戏预设)/;
 const MORE_IMAGINATIVE_RE = /更有(想象力|创意|发散)|脑洞.{0,4}(大|开)|创意.{0,4}(高|拉满)/;
 const MORE_RIGOROUS_RE = /更(严谨|保守|稳定|收敛)|别那么(跳|发散)/;
 /**
@@ -38,12 +46,12 @@ const TAB_KEYWORDS: Array<{ tab: SettingsTabId; re: RegExp }> = [
   { tab: 'personas', re: /面具|身份|persona/i },
   { tab: 'plot', re: /剧情玩法|大纲|阶段目标|跑团设置/ },
   { tab: 'memory', re: /剧情记忆|摘要|总结|rag|embedding/i },
-  { tab: 'preset', re: /预设|编排|提示词预设/ },
-  { tab: 'text', re: /正文|正则|清洗|字号|排版/ },
-  { tab: 'api', re: /接口|模型|旁路|api\s*key|温度|上下文长度|中转|代理|余额/i },
-  { tab: 'media', re: /生图|语音|朗读|tts|画风/i },
-  { tab: 'extensions', re: /扩展|插件|沙盒/ },
-  { tab: 'sync', re: /同步|备份|导入导出/ },
+  { tab: 'preset', re: /预设|编排|提示词预设|强遵守|预填|prefill/i },
+  { tab: 'text', re: /正文|正则|清洗|字号|排版|皮肤|操作条|外观/ },
+  { tab: 'api', re: /接口|模型|旁路|api\s*key|温度|上下文长度|中转|代理|余额|超时|防复读/i },
+  { tab: 'media', re: /生图|语音|朗读|tts|画风|壁纸|背景/i },
+  { tab: 'extensions', re: /扩展|插件|沙盒|ext_ctx/i },
+  { tab: 'sync', re: /同步|备份|导入导出|回车|更新/ },
 ];
 
 /**
@@ -159,6 +167,30 @@ export function planOffline(input: string, ctx: PlanContext = {}): AgentPlan {
     push({ type: 'update_session_settings', patch: { sceneMode: 'multi' } });
   }
 
+  if (wants(normalized, ANTI_REPEAT_STRONG_RE)) {
+    push({ type: 'update_api_config', patch: { antiRepeat: 'strong' } });
+  } else if (wants(normalized, ANTI_REPEAT_OFF_RE)) {
+    push({ type: 'update_api_config', patch: { antiRepeat: 'off' } });
+  } else if (wants(normalized, ANTI_REPEAT_MILD_RE)) {
+    push({ type: 'update_api_config', patch: { antiRepeat: 'mild' } });
+  }
+
+  if (wants(normalized, WORLD_LEDGER_ON_RE)) {
+    push({ type: 'update_api_config', patch: { autoWorldState: true } });
+  } else if (wants(normalized, WORLD_LEDGER_OFF_RE)) {
+    push({ type: 'update_api_config', patch: { autoWorldState: false } });
+  }
+
+  if (wants(normalized, RELAY_ON_RE)) {
+    push({ type: 'update_session_settings', patch: { relayMode: true } });
+  } else if (wants(normalized, RELAY_OFF_RE)) {
+    push({ type: 'update_session_settings', patch: { relayMode: false } });
+  }
+
+  if (wants(normalized, STRICT_PRESET_RE)) {
+    push({ type: 'apply_prompt_template', template: 'immersive_strict' });
+  }
+
   // 相对调整与创作类需求都要模型生成内容，离线只做绝对意图
   if (MORE_IMAGINATIVE_RE.test(normalized) || MORE_RIGOROUS_RE.test(normalized)) {
     plan.reply = '「更发散 / 更严谨」这类相对调整需要读取当前参数，请配置接口后由在线引擎处理。';
@@ -170,7 +202,7 @@ export function planOffline(input: string, ctx: PlanContext = {}): AgentPlan {
 
   if (/故事图|剧情图|关系图/.test(normalized)) {
     push({ type: 'toggle_view', view: 'storyGraph' });
-  } else if (/剧场|舞台/.test(normalized)) {
+  } else if (/剧场|舞台/.test(normalized) && !STRICT_PRESET_RE.test(normalized)) {
     push({ type: 'toggle_view', view: 'theater' });
   } else if (plan.actions.length === 0) {
     const hitTab = TAB_KEYWORDS.find((k) => k.re.test(normalized));

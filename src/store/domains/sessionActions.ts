@@ -458,36 +458,40 @@ export function clearAllImagesInState(prev: PersistedState): PersistedState {
   };
 }
 
-/** 安全更新当前存档的轻量变量表（供沙盒卡片桥接调用，限制类型与键长） */
+/** 安全更新当前存档的轻量变量表（供沙盒卡片桥接与侧栏就地编辑调用；值为 null 表示删除该键） */
 export function updateSessionVariablesInState(
   prev: PersistedState,
   sessionId: string,
-  patch: Record<string, string | number>
+  patch: Record<string, string | number | null>
 ): PersistedState {
   const entries = Object.entries(patch).slice(0, 50);
   if (entries.length === 0) return prev;
   const cleanPatch: Record<string, string | number> = {};
+  const deleteKeys: string[] = [];
   for (const [k, v] of entries) {
     const key = k.trim().slice(0, 64);
     if (!key) continue;
-    if (typeof v === 'number' && Number.isFinite(v)) {
+    if (v === null) {
+      deleteKeys.push(key);
+    } else if (typeof v === 'number' && Number.isFinite(v)) {
       cleanPatch[key] = v;
     } else if (typeof v === 'string') {
       cleanPatch[key] = v.slice(0, 500);
     }
   }
-  if (Object.keys(cleanPatch).length === 0) return prev;
+  if (Object.keys(cleanPatch).length === 0 && deleteKeys.length === 0) return prev;
   return {
     ...prev,
-    sessions: prev.sessions.map((s) =>
-      s.id === sessionId
-        ? {
-            ...s,
-            variables: { ...(s.variables ?? {}), ...cleanPatch },
-            updatedAt: Date.now(),
-          }
-        : s
-    ),
+    sessions: prev.sessions.map((s) => {
+      if (s.id !== sessionId) return s;
+      const nextVars: Record<string, string | number> = { ...(s.variables ?? {}), ...cleanPatch };
+      for (const dk of deleteKeys) delete nextVars[dk];
+      return {
+        ...s,
+        variables: Object.keys(nextVars).length > 0 ? nextVars : undefined,
+        updatedAt: Date.now(),
+      };
+    }),
   };
 }
 

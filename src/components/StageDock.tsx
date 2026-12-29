@@ -231,7 +231,7 @@ export const StageDock: React.FC<StageDockProps> = ({
               )}
             </p>
             <p className="line-clamp-2 text-[11px] leading-relaxed text-fg-muted">
-              {character.tagline || '随剧情对话自动感应角色情绪；可在「角色与面具」导入/AI 生成情绪立绘，或绑定 VRM/Live2D 模型。'}
+              {character.tagline || '随剧情对话自动感应角色情绪；可在「角色与世界」导入/AI 生成情绪立绘，或绑定 VRM/Live2D 模型。'}
             </p>
             <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {emotionCount === 0 && onEditStage && (

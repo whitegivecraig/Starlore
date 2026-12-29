@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { BookOpen, Cloud, Cpu, Loader2, Search, Sparkles, X } from 'lucide-react';
+import { BookOpen, Cpu, Loader2, Palette, Search, Sparkles, X } from 'lucide-react';
 import type { SettingsTab } from './chat/types.ts';
 import { normalizeSettingsAnchor, settingsAnchorSelector } from '../utils/settingsAnchor.ts';
 import { searchSettings, type SettingSearchItem } from '../utils/settingsIndex.ts';
@@ -62,58 +62,49 @@ interface SettingsModalProps {
   onClose: () => void;
 }
 
-type GroupId = 'roles' | 'story' | 'engine' | 'sync';
+type GroupId = 'roles' | 'story' | 'engine' | 'system';
 
 const GROUPS: TabItem<GroupId>[] = [
-  { id: 'roles', label: '角色与面具', shortLabel: '角色', icon: <Sparkles className="h-3.5 w-3.5 shrink-0" /> },
-  { id: 'story', label: '剧本与世界', shortLabel: '剧本', icon: <BookOpen className="h-3.5 w-3.5 shrink-0" /> },
-  { id: 'engine', label: '模型与引擎', shortLabel: '模型', icon: <Cpu className="h-3.5 w-3.5 shrink-0" /> },
-  { id: 'sync', label: '同步与关于', shortLabel: '同步', icon: <Cloud className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'roles', label: '角色与世界', shortLabel: '角色', icon: <Sparkles className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'story', label: '剧场与规则', shortLabel: '剧场', icon: <BookOpen className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'engine', label: '模型与媒体', shortLabel: '模型', icon: <Cpu className="h-3.5 w-3.5 shrink-0" /> },
+  { id: 'system', label: '外观与系统', shortLabel: '系统', icon: <Palette className="h-3.5 w-3.5 shrink-0" /> },
 ];
-
-/**
- * 一级分类的展示层分组标题 / 说明：
- * 一级 Tab 文案保持不变（外部直达入口与既有习惯），这里补一层更直白的分组语义。
- */
-const GROUP_META: Record<GroupId, { title: string; description: string }> = {
-  roles: { title: '基础体验', description: '登场角色、我的面具：角色卡与身份相关的设置' },
-  story: { title: '剧场与记忆', description: '世界书、剧情玩法与长期记忆：故事侧的设定' },
-  engine: { title: '引擎与外观', description: '接口与模型、生图语音、界面与正文：模型与表现层' },
-  sync: { title: '同步与进阶', description: '多端加密同步、导入导出与进阶偏好' },
-};
 
 const SUB_TABS: Record<GroupId, Array<{ id: SettingsTab; label: string }>> = {
   roles: [
     { id: 'characters', label: '登场角色' },
     { id: 'personas', label: '我的面具' },
+    { id: 'worldbooks', label: '世界书' },
   ],
   story: [
-    { id: 'worldbooks', label: '世界书' },
     { id: 'plot', label: '剧情玩法' },
     { id: 'memory', label: '剧情记忆' },
+    { id: 'preset', label: '预设编排' },
   ],
   engine: [
     { id: 'api', label: '接口与模型' },
     { id: 'media', label: '生图与语音' },
-    { id: 'preset', label: '预设编排' },
+  ],
+  system: [
     { id: 'text', label: '界面与正文' },
     { id: 'extensions', label: '扩展面板' },
+    { id: 'sync', label: '同步与关于' },
   ],
-  sync: [],
 };
 
 function groupOfTab(tab: SettingsTab): GroupId {
-  if (tab === 'characters' || tab === 'personas') return 'roles';
-  if (tab === 'worldbooks' || tab === 'plot' || tab === 'memory') return 'story';
-  if (tab === 'sync') return 'sync';
-  return 'engine';
+  if (tab === 'characters' || tab === 'personas' || tab === 'worldbooks') return 'roles';
+  if (tab === 'plot' || tab === 'memory' || tab === 'preset') return 'story';
+  if (tab === 'api' || tab === 'media') return 'engine';
+  return 'system';
 }
 
 const DEFAULT_TAB_FOR_GROUP: Record<GroupId, SettingsTab> = {
   roles: 'characters',
-  story: 'worldbooks',
+  story: 'plot',
   engine: 'api',
-  sync: 'sync',
+  system: 'text',
 };
 
 /**
@@ -132,6 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const activeGroup = groupOfTab(activeTab);
   const subItems = SUB_TABS[activeGroup];
   const [searchQuery, setSearchQuery] = useState('');
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const contentScrollRef = useRef<HTMLDivElement | null>(null);
   const locatedAnchorRef = useRef<string | null>(null);
@@ -147,7 +139,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       const tag = target?.tagName.toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) return;
       e.preventDefault();
-      searchInputRef.current?.focus();
+      setMobileSearchOpen(true);
+      window.setTimeout(() => searchInputRef.current?.focus(), 0);
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
@@ -194,6 +187,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const jumpToSetting = (item: SettingSearchItem) => {
     setSearchQuery('');
+    setMobileSearchOpen(false);
     onChangeTab(item.tab);
     if (item.anchor) locateAnchor(item.anchor);
   };
@@ -215,38 +209,95 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           ariaLabel="设置分类"
         />
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-          {/* 分组标题：点明当前所在分区，11 个子标签不再是一组无名字的按钮 */}
-          <div className="shrink-0 border-b border-line bg-surface/60 px-3 py-1.5 sm:px-4 sm:py-2">
-            <div className="text-xs font-semibold text-fg">{GROUP_META[activeGroup].title}</div>
-            <div className="truncate text-[11px] text-fg-subtle">
-              {GROUP_META[activeGroup].description}
-            </div>
-          </div>
-          <div className="relative shrink-0 border-b border-line bg-surface/80 px-3 py-1.5 sm:px-4 sm:py-2">
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
-              <input
-                ref={searchInputRef}
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="搜索设置项（按 / 聚焦，支持：旁路、超时、音色、壁纸…）"
+          {/* 顶部单行子标签 + 紧凑搜索触发（移动端默认收起搜索框，省出 ~95px 垂直空间） */}
+          <div className="relative shrink-0 border-b border-line bg-surface/75 px-3 py-1.5 sm:px-4 sm:py-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {subItems.map((item) => {
+                  const active = item.id === activeTab;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => onChangeTab(item.id)}
+                      className={cn(
+                        'shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer max-md:inline-flex max-md:min-h-11 max-md:items-center',
+                        active
+                          ? 'bg-accent-solid text-white shadow-sm'
+                          : 'text-fg-muted hover:bg-hover hover:text-fg'
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="hidden w-52 shrink-0 items-center sm:flex md:w-60">
+                <div className="relative flex w-full items-center">
+                  <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="搜索设置（按 /）"
+                    aria-label="搜索设置项"
+                    className="w-full rounded-lg border border-line bg-inset py-1 pl-8 pr-6 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+                  />
+                  {searchQuery && (
+                    <button
+                      type="button"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="清空搜索"
+                      className="absolute right-1.5 rounded p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileSearchOpen((v) => !v);
+                  window.setTimeout(() => searchInputRef.current?.focus(), 20);
+                }}
                 aria-label="搜索设置项"
-                className="w-full rounded-lg border border-line bg-inset py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  aria-label="清空搜索"
-                  className="absolute right-2 rounded p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
+                aria-expanded={mobileSearchOpen}
+                className={cn(
+                  'inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-lg border text-fg-muted transition-colors sm:hidden cursor-pointer',
+                  mobileSearchOpen ? 'border-accent-line bg-accent-soft text-accent' : 'border-line bg-inset hover:text-fg'
+                )}
+              >
+                <Search className="h-3.5 w-3.5" />
+              </button>
             </div>
+            {mobileSearchOpen && (
+              <div className="relative mt-1.5 flex items-center sm:hidden">
+                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-fg-subtle" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="搜索设置项（旁路、超时、音色、壁纸…）"
+                  aria-label="搜索设置项"
+                  autoFocus
+                  className="w-full rounded-lg border border-line bg-inset py-1.5 pl-8 pr-7 text-xs text-fg placeholder:text-fg-subtle focus:border-accent focus:outline-none"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    aria-label="清空搜索"
+                    className="absolute right-2 rounded p-0.5 text-fg-subtle hover:text-fg cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            )}
             {searchQuery.trim() && (
-              <div className="absolute left-4 right-4 top-full z-30 mt-1 rounded-xl border border-line bg-raised p-1 shadow-pop">
+              <div className="absolute left-3 right-3 top-full z-30 mt-1 rounded-xl border border-line bg-raised p-1 shadow-pop sm:left-4 sm:right-4">
                 {searchHits.length > 0 ? (
                   searchHits.map((item) => (
                     <button
@@ -267,29 +318,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
           </div>
-
-          {subItems.length > 0 && (
-            <div className="flex shrink-0 flex-wrap gap-1.5 border-b border-line bg-surface/60 px-3 py-1.5 sm:px-4 sm:py-2">
-              {subItems.map((item) => {
-                const active = item.id === activeTab;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onChangeTab(item.id)}
-                    className={cn(
-                      'shrink-0 whitespace-nowrap rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer',
-                      active
-                        ? 'bg-accent-solid text-white shadow-sm'
-                        : 'text-fg-muted hover:bg-hover hover:text-fg'
-                    )}
-                  >
-                    {item.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
           <div
             ref={contentScrollRef}
             className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-3 sm:p-4"

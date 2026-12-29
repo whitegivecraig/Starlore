@@ -2,7 +2,7 @@ import type { CardRefineMeta, Character, VoiceProfile, Worldbook } from '../../t
 import { markManualEdit } from '../../utils/cardRefineState.ts';
 import type { ImportedCharacter } from '../../utils/cardImport.ts';
 import { uid } from '../../utils/id.ts';
-import { npcToCharacter, type ParsedNpc } from '../../utils/npcCast.ts';
+import { isSameNpcName, npcToCharacter, type ParsedNpc } from '../../utils/npcCast.ts';
 import { uniqueImportedName } from '../stateNormalizer.ts';
 import type { PersistedState } from '../useAppStore.ts';
 
@@ -64,25 +64,25 @@ export function registerStoryCharactersInState(
 
   const persona = prev.personas.find((p) => p.id === session.personaId);
   const mainChar = prev.characters.find((c) => c.id === session.characterId);
-  const knownNames = new Set(prev.characters.map((c) => c.name.trim()).filter(Boolean));
-  for (const p of prev.personas) if (p?.name?.trim()) knownNames.add(p.name.trim());
-  if (persona?.name) knownNames.add(persona.name.trim());
-  if (mainChar?.name) knownNames.add(mainChar.name.trim());
+  const knownNameList: string[] = [];
+  for (const c of prev.characters) if (c.name.trim()) knownNameList.push(c.name.trim());
+  for (const p of prev.personas) if (p?.name?.trim()) knownNameList.push(p.name.trim());
+  if (persona?.name?.trim()) knownNameList.push(persona.name.trim());
+  if (mainChar?.name?.trim()) knownNameList.push(mainChar.name.trim());
 
-  const existingByName = new Map(prev.characters.map((c) => [c.name.trim(), c]));
   const linkedIds: string[] = [];
   const created: Character[] = [];
 
   for (const npc of npcs) {
     const name = npc.name.trim();
     if (!name) continue;
-    const hit = existingByName.get(name);
+    const hit = prev.characters.find((c) => isSameNpcName(c.name, name));
     if (hit) {
       if (hit.id !== session.characterId) linkedIds.push(hit.id);
       continue;
     }
-    if (knownNames.has(name)) continue;
-    knownNames.add(name);
+    if (knownNameList.some((known) => isSameNpcName(known, name))) continue;
+    knownNameList.push(name);
     created.push(
       npcToCharacter(npc, {
         sessionId,

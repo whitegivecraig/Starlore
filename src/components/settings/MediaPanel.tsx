@@ -582,8 +582,9 @@ export const MediaPanel: React.FC = () => {
                   </button>
                 )}
               </div>
-              <div className="flex justify-center rounded-lg border border-dashed border-line bg-surface py-1.5">
-                <div className="relative aspect-[9/20] h-36 overflow-hidden rounded-md border border-line/60 bg-inset">
+              {/* 与左侧 PC 4:3 同高的预览舞台，内部 9:20 竖屏撑满舞台高度，避免手机卡片矮一截 */}
+              <div className="flex aspect-[4/3] w-full items-center justify-center rounded-lg border border-dashed border-line bg-surface p-2">
+                <div className="relative h-full aspect-[9/20] overflow-hidden rounded-md border border-line/60 bg-inset shadow-sm">
                   {backdrop.portraitUrl ? (
                     <img
                       src={backdrop.portraitUrl}

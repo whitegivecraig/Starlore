@@ -69,7 +69,7 @@ test('featureRecommender: 按优先级排序并截断到上限，动作类型正
   assert.ok(wb);
   assert.equal(wb.action.kind, 'settings');
   if (wb.action.kind === 'settings') {
-    assert.equal(wb.action.tab, 'characters');
+    assert.equal(wb.action.tab, 'worldbooks');
   }
 });
 

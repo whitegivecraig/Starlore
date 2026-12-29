@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import type { Character, UserPersona } from '../../types/index.ts';
 import { useEnterBehavior } from '../../hooks/useEnterBehavior.ts';
+import { useAndroidBack } from '../../hooks/useAndroidBack.ts';
+import { BACK_PRIORITY_SUBMENU } from '../../utils/androidBackStack.ts';
 import { AvatarInline } from '../Avatar.tsx';
 import { ExtensionSlot } from '../ExtensionSlot.tsx';
 import { Alert, Button, IconButton } from '../ui/index.ts';
@@ -72,6 +74,7 @@ const Popover: React.FC<{
   title: string;
   children: React.ReactNode;
 }> = ({ open, onClose, title, children }) => {
+  useAndroidBack(open, onClose, true, BACK_PRIORITY_SUBMENU);
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {

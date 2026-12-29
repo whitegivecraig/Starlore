@@ -28,6 +28,8 @@ import {
 import { readUiPref } from '../../utils/uiPrefs.ts';
 import { PanelErrorBoundary } from '../ErrorBoundary.tsx';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
+import { useAndroidBack } from '../../hooks/useAndroidBack.ts';
+import { BACK_PRIORITY_SUBMENU } from '../../utils/androidBackStack.ts';
 import { ImageLightbox } from '../MessageImage.tsx';
 import { ImageJobDock } from '../ImageJobDock.tsx';
 import { NoticeStack, LiveWorldbookStrip } from './Banners.tsx';
@@ -189,6 +191,9 @@ export interface ChatOverlaysProps {
   /** 本场档案：窄屏抽屉 / PC 右侧停靠栏 */
   archiveOpen: boolean;
   toggleArchive: () => void;
+  /** 需要在本场档案中定位的 ext_ctx 变量键（手机端胶囊条点击进入） */
+  archiveFocusKey?: string | null;
+  onArchiveFocusConsumed?: () => void;
   dockSlotEl: HTMLElement | null;
   dockHeaderExtra?: React.ReactNode;
 
@@ -217,7 +222,7 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
   speechError, onDismissSpeechError,
   input, setInput, onSend, directiveMode, onToggleDirective,
   lightbox, onCloseLightbox, onPreviewImage,
-  archiveOpen, toggleArchive, dockSlotEl, dockHeaderExtra,
+  archiveOpen, toggleArchive, archiveFocusKey, onArchiveFocusConsumed, dockSlotEl, dockHeaderExtra,
   storyGraphOpen, onCloseStoryGraph, onJumpToMessage,
   inspectorOpen, onCloseInspector, onOpenInspector,
   paused, isEditing, liveEntries, pinToBottom,
@@ -252,6 +257,8 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
     activeSession, apiConfig,
     input, setInput, paused, isEditing, lightbox, pinToBottom,
   });
+
+  useAndroidBack(diceTrayOpen, () => setDiceTrayOpen(false), true, BACK_PRIORITY_SUBMENU);
 
   const {
     imageTarget, setImageTarget,
@@ -364,7 +371,10 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
 
       {archiveOpen && !dockSlotEl && (
         <OverlayModal>
-          <SceneStatusDrawer open={archiveOpen} matchedEntries={liveEntries} onClose={toggleArchive}
+          <SceneStatusDrawer open={archiveOpen} matchedEntries={liveEntries}
+            onClose={() => { onArchiveFocusConsumed?.(); toggleArchive(); }}
+            focusExtCtxKey={archiveFocusKey}
+            onFocusExtCtxConsumed={onArchiveFocusConsumed}
             onOpenSettings={(tab) => { toggleArchive(); onOpenSettings(tab); }}
             onSendDirective={(text) => { if (gen.isStreaming) return; toggleArchive(); void gen.send(text, true); }} />
         </OverlayModal>
@@ -388,6 +398,8 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
             <div className="min-h-0 flex-1 overflow-y-auto p-4">
               <OverlayModal>
                 <SceneStatusBody matchedEntries={liveEntries}
+                  focusExtCtxKey={archiveFocusKey}
+                  onFocusExtCtxConsumed={onArchiveFocusConsumed}
                   onClose={() => { /* 停靠模式下跳到设置页时保持档案栏打开 */ }}
                   onOpenSettings={(tab) => onOpenSettings(tab)}
                   onSendDirective={(text) => { if (gen.isStreaming) return; void gen.send(text, true); }} />

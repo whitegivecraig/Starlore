@@ -8,7 +8,6 @@ import {
   Link2,
   Loader2,
   RefreshCw,
-  ShieldCheck,
   Unlink,
   Upload,
   Wifi,
@@ -40,6 +39,7 @@ import { copyText } from '../utils/clipboard.ts';
 import { downloadTextFile } from '../utils/fileDownload.ts';
 import { buildSyncShareUrl } from '../utils/syncUrl.ts';
 import { SelfHostRelayGuide } from './sync/SelfHostRelayGuide.tsx';
+import { SyncExportResult } from './sync/SyncExportResult.tsx';
 import { Alert, Badge, Button, Field, Input, Modal, Switch, Textarea } from './ui/index.ts';
 
 export type SyncModalMode = 'export' | 'import';
@@ -51,13 +51,9 @@ interface SyncModalProps {
   initialSyncRelay?: string;
   initialPairInvite?: { code: string; relayUrl?: string } | null;
   onConsumeInitialPair?: () => void;
+  /** 手机 → 电脑接力：打开后自动滚到并聚焦导出操作区（只聚焦，绝不自动导出） */
+  focusExport?: boolean;
   onClose: () => void;
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export const SyncModal: React.FC<SyncModalProps> = ({
@@ -67,6 +63,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
   initialSyncRelay = '',
   initialPairInvite = null,
   onConsumeInitialPair,
+  focusExport = false,
   onClose,
 }) => {
   const config = useAppConfig();
@@ -140,6 +137,8 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     url: '',
   });
   const [usedLanUpload, setUsedLanUpload] = useState(false);
+  const [handoffPulse, setHandoffPulse] = useState(false);
+  const exportActionsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -151,6 +150,20 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       alive = false;
     };
   }, [open]);
+
+  // 手机端「去电脑编辑」接力：只滚动到导出区并把焦点放到生成按钮上，不自动触发任何导出/上传
+  useEffect(() => {
+    if (!open || !focusExport) return;
+    const timer = window.setTimeout(() => {
+      exportActionsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      exportActionsRef.current
+        ?.querySelector<HTMLButtonElement>('button')
+        ?.focus({ preventScroll: true });
+      setHandoffPulse(true);
+      window.setTimeout(() => setHandoffPulse(false), 1600);
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [open, focusExport]);
 
   const handleRelayChange = (val: string) => {
     setRelayUrl(val);
@@ -570,6 +583,15 @@ export const SyncModal: React.FC<SyncModalProps> = ({
 
         {mode === 'export' ? (
           <div className="space-y-3">
+            {focusExport && (
+              <Alert tone="info">
+                {lanInfo.ok
+                  ? '已检测到局域网同步中转：直接点「生成云端加密短码」，同一 Wi-Fi 下在电脑端「导入同步码」接力编辑，改完再同步回手机。'
+                  : '点「生成云端加密短码」或「生成离线压缩码」，在电脑端「导入同步码」接力编辑，改完再同步回手机。'}
+                同步包会自动剥离 API Key 与生图/语音凭据，不会带出密钥。
+              </Alert>
+            )}
+
             <Switch
               checked={includeImages}
               onChange={setIncludeImages}
@@ -584,7 +606,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
               description="默认会在本机已有同步基准时只传变化的会话；勾选后忽略基准，重新上传整包（换设备排障时用）。"
             />
 
-            <div className="flex flex-wrap gap-2">
+            <div
+              ref={exportActionsRef}
+              className={`flex flex-wrap gap-2 rounded-xl transition-shadow ${
+                handoffPulse ? 'ring-2 ring-accent ring-offset-2 ring-offset-surface' : ''
+              }`}
+            >
               <Button
                 variant="primary"
                 size="sm"
@@ -612,86 +639,17 @@ export const SyncModal: React.FC<SyncModalProps> = ({
             </div>
 
             {exportedCode && (
-              <div className="space-y-2 rounded-xl border border-line bg-surface p-3">
-                <div className="flex items-center justify-between text-[11px] text-fg-muted">
-                  <span className="inline-flex items-center gap-1 text-success-fg">
-                    <ShieldCheck className="h-3.5 w-3.5" />
-                    {exportedCode.startsWith('SL-')
-                      ? usedLanUpload
-                        ? '已加密暂存至局域网中转（24 小时有效）'
-                        : '已端到端加密上传（7 天有效）'
-                      : '已生成离线压缩码'}
-                  </span>
-                  {exportedSize !== null && <span>{formatBytes(exportedSize)}</span>}
-                </div>
-                {exportedKind && (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {exportedKind === 'delta' ? (
-                      <Badge tone="success">
-                        增量同步 · 仅传 {exportedChanged} 个变更会话
-                      </Badge>
-                    ) : (
-                      <Badge tone="neutral">全量同步</Badge>
-                    )}
-                    {exportedKind === 'delta' && (
-                      <span className="text-[11px] text-fg-muted">
-                        接收端会按会话 updatedAt 合并，未改动的存档与 API 设置不受影响
-                      </span>
-                    )}
-                  </div>
-                )}
-                <Textarea
-                  rows={exportedCode.length > 120 ? 4 : 2}
-                  readOnly
-                  value={exportedCode}
-                  className="font-mono text-xs"
-                  onFocus={(e) => e.currentTarget.select()}
-                />
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    size="xs"
-                    variant="primary"
-                    icon={
-                      copiedType === 'code' ? (
-                        <Check className="h-3.5 w-3.5" />
-                      ) : (
-                        <Copy className="h-3.5 w-3.5" />
-                      )
-                    }
-                    onClick={() => void copyWithFeedback(exportedCode, 'code')}
-                  >
-                    {copiedType === 'code' ? '已复制' : '复制同步码'}
-                  </Button>
-                  <Button
-                    size="xs"
-                    variant={exportedCode.length > 2900 && !exportedCode.startsWith('SL-') ? 'primary' : undefined}
-                    icon={<Download className="h-3.5 w-3.5" />}
-                    onClick={handleDownloadExportedCode}
-                  >
-                    {exportedCode.length > 2900 && !exportedCode.startsWith('SL-') ? '存为文件（推荐）' : '存为文件'}
-                  </Button>
-                  {shareUrl && (
-                    <Button
-                      size="xs"
-                      icon={
-                        copiedType === 'link' ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Link2 className="h-3.5 w-3.5" />
-                        )
-                      }
-                      onClick={() => void copyWithFeedback(shareUrl, 'link')}
-                    >
-                      {copiedType === 'link' ? '已复制链接' : '复制直达链接'}
-                    </Button>
-                  )}
-                </div>
-                {exportedCode.length > 2900 && !exportedCode.startsWith('SL-') && (
-                  <p className="text-[11px] leading-relaxed text-fg-subtle">
-                    提示：当前离线压缩码共 {exportedCode.length} 字符，已超出二维码物理容量上限（约 2900 字节），跨设备建议直接点「存为文件」发送文件或改用云端加密短码。
-                  </p>
-                )}
-              </div>
+              <SyncExportResult
+                code={exportedCode}
+                sizeBytes={exportedSize}
+                kind={exportedKind}
+                changed={exportedChanged}
+                usedLanUpload={usedLanUpload}
+                copiedType={copiedType}
+                shareUrl={shareUrl}
+                onCopy={(text, type) => void copyWithFeedback(text, type)}
+                onDownload={handleDownloadExportedCode}
+              />
             )}
           </div>
         ) : (

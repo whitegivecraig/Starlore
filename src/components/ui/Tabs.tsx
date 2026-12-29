@@ -51,7 +51,7 @@ export function Tabs<T extends string>({
             aria-label={item.shortLabel ? item.label : undefined}
             onClick={() => onChange(item.id)}
             className={cn(
-              'flex min-w-0 shrink-0 items-center justify-center gap-1 px-1.5 py-2 text-[11px] font-medium transition-colors cursor-pointer sm:justify-start sm:gap-1.5 sm:px-3 sm:text-xs',
+              'flex min-h-11 min-w-0 shrink-0 items-center justify-center gap-1 px-1.5 py-2 text-[11px] font-medium transition-colors cursor-pointer sm:justify-start sm:gap-1.5 sm:px-3 sm:text-xs md:min-h-0',
               'border-b-2 lg:border-b-0 lg:border-l-2 lg:rounded-lg',
               active
                 ? 'border-accent bg-accent-soft text-fg lg:pl-2.5'

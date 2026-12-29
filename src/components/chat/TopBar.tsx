@@ -27,6 +27,7 @@ import { ReadingQuickItem } from './ReadingQuickLazy.tsx';
 import type { SettingsTab } from './types.ts';
 import type { Theme } from '../../hooks/useTheme.ts';
 import { resetRoomUnread, useRoomStatus } from '../../hooks/useRoomStatus.ts';
+import { useAndroidBack, BACK_PRIORITY_SUBMENU } from '../../hooks/useAndroidBack.ts';
 import { useAppSessionMeta } from '../../store/useAppStore.ts';
 import {
   FEATURE_VISIBILITY_CHANGE_EVENT,
@@ -211,7 +212,8 @@ export const TopBar: React.FC<TopBarProps> = ({
         : { text: `${roomStatus.onlineCount} 人`, tone: 'on' }
     : { text: '同房', tone: 'off' };
 
-  // Esc 关闭：和站内其它弹出层保持一致的键位
+  // Esc / Android 返回键关闭：和站内其它弹出层保持一致的键位
+  useAndroidBack(moreOpen, () => setMoreOpen(false), true, BACK_PRIORITY_SUBMENU);
   useEffect(() => {
     if (!moreOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {

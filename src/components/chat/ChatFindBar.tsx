@@ -2,6 +2,8 @@ import React, { useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, Search, X } from 'lucide-react';
 import { IconButton } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
+import { useAndroidBack } from '../../hooks/useAndroidBack.ts';
+import { BACK_PRIORITY_SUBMENU } from '../../utils/androidBackStack.ts';
 
 interface ChatFindBarProps {
   query: string;
@@ -30,6 +32,7 @@ export const ChatFindBar: React.FC<ChatFindBarProps> = ({
   onClose,
 }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
+  useAndroidBack(true, onClose, true, BACK_PRIORITY_SUBMENU);
 
   useEffect(() => {
     inputRef.current?.focus();

@@ -13,7 +13,8 @@ import { useSpeech } from '../hooks/useSpeech.ts';
 import { useVoiceDirector } from '../hooks/useVoiceDirector.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 import { usePricingPhase } from '../hooks/usePricingPhase.ts';
-import { SceneStatusBar } from './chat/SceneStatusBar.tsx';
+import { useEdgeSwipe } from '../hooks/useEdgeSwipe.ts';
+import { useArchiveExtCtxFocus } from '../hooks/useArchiveExtCtxFocus.ts';
 import { DemoBanner } from './chat/Banners.tsx';
 import type { BubbleVariant } from './chat/MessageItem.tsx';
 import { LocationCard } from './chat/LocationCard.tsx';
@@ -48,6 +49,7 @@ const ChatOverlays = lazyWithRetry(() =>
 );
 // 顶栏 / 舞台层 / 底部浮层都属于「首屏之后马上要、但晚几百毫秒也无所谓」的大块，按需加载
 const TopBar = lazyWithRetry(() => import('./chat/TopBar.tsx').then((m) => ({ default: m.TopBar })));
+const SceneStatusBar = lazyWithRetry(() => import('./chat/SceneStatusBar.tsx').then((m) => ({ default: m.SceneStatusBar })));
 
 interface ChatViewProps {
   onOpenSessions: () => void;
@@ -121,6 +123,15 @@ export const ChatView: React.FC<ChatViewProps> = ({
     if (onToggleArchive) onToggleArchive();
     else setInternalArchiveOpen((v) => !v);
   }, [onToggleArchive]);
+  // 点手机端扩展状态胶囊：若档案还关着先打开，再交给抽屉定位到对应 ext_ctx 变量
+  const { extCtxFocusKey, openExtCtx, clearExtCtxFocus } = useArchiveExtCtxFocus(archiveOpen, toggleArchive);
+  // 手机端单手操作：界面任意位置右滑开存档列表，左滑开本场档案（避开系统边缘返回手势）
+  const chatRootRef = useEdgeSwipe<HTMLDivElement>({
+    enabled: !archiveOpen,
+    mode: 'any',
+    onSwipeFromLeft: onOpenSessions,
+    onSwipeFromRight: toggleArchive,
+  });
   const [storyGraphOpen, setStoryGraphOpen] = useState(false);
   const [inspectorOpen, setInspectorOpen] = useState(false);
 
@@ -570,7 +581,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
   );
 
   return (
-    <div className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface" style={{ height: 'var(--app-vv-h, 100dvh)' }}>
+    <div ref={chatRootRef} className="relative flex h-dvh w-full min-w-0 flex-col overflow-x-clip bg-surface" style={{ height: 'var(--app-vv-h, 100dvh)' }}>
       {visibleBackdropUrl && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-0 overflow-hidden">
           <img
@@ -643,7 +654,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         />
       )}
 
-      <SceneStatusBar
+      <Suspense fallback={<div className="h-8 shrink-0 border-b border-line bg-surface/85" />}><SceneStatusBar
         characterName={activeCharacter.name}
         trackAffection={activeSession.trackAffection !== false}
         mainAffection={mainAffection}
@@ -676,7 +687,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
         }
         onOpenCharacters={() => onOpenSettings('characters')}
         onOpenInspector={() => setInspectorOpen(true)}
-      />
+        variables={activeSession.variables} onOpenExtCtx={openExtCtx}
+      /></Suspense>
 
       <Suspense fallback={null}>
       <ChatStageLayer
@@ -752,6 +764,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
           openingGreetings={openingGreetings}
           onPickOpening={handlePickOpening}
           fullWidth={contentFullWidth}
+          onOpenArchive={toggleArchive}
         />
       </div>
 
@@ -773,6 +786,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onPreviewImage={setLightbox}
         archiveOpen={archiveOpen}
         toggleArchive={toggleArchive}
+        archiveFocusKey={extCtxFocusKey} onArchiveFocusConsumed={clearExtCtxFocus}
         dockSlotEl={dockSlotEl}
         dockHeaderExtra={dockHeaderExtra}
         storyGraphOpen={storyGraphOpen}

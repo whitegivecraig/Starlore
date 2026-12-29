@@ -12,6 +12,7 @@ import { Alert, Badge, Button, EmptyState, Field, IconButton, Input, Switch, Tex
 import { CHRONICLE_CHAR_LIMIT } from '../../utils/sessionMemory.ts';
 import { parseWorldbookFromDocument, readImportFile } from '../../utils/importAssets.ts';
 import type { Worldbook, WorldbookEntry } from '../../types/index.ts';
+import { MobileDesktopHandoffBar } from './MobileDesktopHandoffBar.tsx';
 
 type EntryFilter = 'all' | '地点' | '物品' | '势力' | '规则' | 'always';
 
@@ -199,6 +200,7 @@ export const WorldbooksPanel: React.FC = () => {
   if (editing) {
     return (
       <form onSubmit={handleSave} className="space-y-3">
+        <MobileDesktopHandoffBar />
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-semibold text-fg">编辑世界观 / 世界书</h3>
           <Button variant="ghost" size="xs" onClick={() => setEditing(null)}>
@@ -681,6 +683,7 @@ export const WorldbooksPanel: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      <MobileDesktopHandoffBar />
       <div
         data-setting-anchor="wb-toolbar"
         className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"

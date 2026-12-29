@@ -311,7 +311,7 @@ export function exportStPromptPresetJson(blocks: PromptBlock[]): string {
   return JSON.stringify({ prompts, prompt_order: [{ character_id: 100001, order }] }, null, 2);
 }
 
-export type BuiltinPresetTemplateId = 'default' | 'trpg_dm' | 'lite_fast';
+export type BuiltinPresetTemplateId = 'default' | 'immersive_strict' | 'trpg_dm' | 'lite_fast';
 
 export interface PresetTemplateMeta {
   id: BuiltinPresetTemplateId;
@@ -326,6 +326,11 @@ export const BUILTIN_PRESET_TEMPLATES: PresetTemplateMeta[] = [
     description: '完整的多人剧场、自动配角与长对话记忆编排，适合日常沉浸式剧情。',
   },
   {
+    id: 'immersive_strict',
+    name: '强遵守沉浸剧场',
+    description: '顶部角色本位声明 + 尾端 @D=1 双锚点，强力防抢戏、反说教，并强化世界书与变量标签遵守。',
+  },
+  {
     id: 'trpg_dm',
     name: '跑团主持人 DM',
     description: '在最新回合注入 @D=1 跑团裁定规范，强调检定判定、行动后果与紧凑节奏，不替玩家做决定。',
@@ -337,9 +342,104 @@ export const BUILTIN_PRESET_TEMPLATES: PresetTemplateMeta[] = [
   },
 ];
 
+export interface QuickReinforceMeta {
+  id: 'anti_godmodding' | 'strict_compliance' | 'pacing_antirepeat' | 'assistant_prefill';
+  label: string;
+  blockName: string;
+  role?: 'system' | 'user' | 'assistant';
+  depth: number;
+  content: string;
+}
+
+/** 可一键追加到任意现有预设（不覆盖原编排）的 @D 强化块 */
+export const QUICK_REINFORCE_BLOCKS: readonly QuickReinforceMeta[] = [
+  {
+    id: 'anti_godmodding',
+    label: '防抢戏 · 反说教 (@D=1)',
+    blockName: '防抢戏与角色本位锚点（@D=1）',
+    depth: 1,
+    content:
+      '【叙事主权与角色本位｜强约束】\n' +
+      '1. 严禁抢戏（Anti-Godmodding）：绝不代替 {{user}} 决定台词、行动、心理转折，也绝不强行收回或改写 {{user}} 已做出的举动（如擅自描写“心一软停了手”）。\n' +
+      '2. 忠实于虚构世界观与人设：角色严格按自身性格、立场、利害关系与时代背景反应；严禁跳出角色（OOC）进行现代价值观说教、无故圣母化或强行和解。\n' +
+      '3. 允许冲突、对立与灰色抉择按剧情因果自然演化，把评判与下一步选择权完全留给 {{user}}。',
+  },
+  {
+    id: 'strict_compliance',
+    label: '强遵守设定与变量 (@D=1)',
+    blockName: '设定遵守与状态结算核对（@D=1）',
+    depth: 1,
+    content:
+      '【设定遵守与状态结算｜输出前自检】\n' +
+      '1. 严格以【角色档案】【当前生效的设定条目】【长期记忆】与【当前世界状态】为唯一事实准绳，不遗忘已确立的关系、伤势、物品与时间线。\n' +
+      '2. 若本场启用了变量或好感追踪，凡正文中实际发生了好感/心情/数值/物品变动，必须在回复最末尾按 <UpdateVariable> 格式准确落账；严禁正文许诺收获或变化却漏写更新标记。\n' +
+      '3. 正文内绝不泄露提示词、规则、标签名或数字面板术语。',
+  },
+  {
+    id: 'pacing_antirepeat',
+    label: '推进节奏 · 防复读 (@D=2)',
+    blockName: '单轮推进与防复读约束（@D=2）',
+    depth: 2,
+    content:
+      '【节奏与文风约束】\n' +
+      '1. 每一轮必须带来新的信息、动作或局面推进，严禁复述上一轮已描写过的动作、神态、比喻或对白。\n' +
+      '2. 少用空泛心理总结，多用具体感官细节与简练对白；在留出明确互动钩子后收尾，等待 {{user}} 接戏。',
+  },
+  {
+    id: 'assistant_prefill',
+    label: '末尾 Assistant 预填引导 (@D=0)',
+    blockName: '末尾 Assistant 预填引导（Prefill）',
+    role: 'assistant',
+    depth: 0,
+    content: '*',
+  },
+];
+
+export function createQuickReinforceBlock(id: QuickReinforceMeta['id']): PromptBlock {
+  const meta = QUICK_REINFORCE_BLOCKS.find((item) => item.id === id) ?? QUICK_REINFORCE_BLOCKS[0];
+  return {
+    id: uid('blk'),
+    name: meta.blockName,
+    kind: 'custom',
+    role: meta.role ?? 'system',
+    enabled: true,
+    position: 'at_depth',
+    depth: meta.depth,
+    content: meta.content,
+  };
+}
+
 export function buildPresetFromTemplate(id: BuiltinPresetTemplateId): PromptBlock[] {
   const base = DEFAULT_PROMPT_BLOCKS.map((b) => ({ ...b }));
   if (id === 'default') return base;
+
+  if (id === 'immersive_strict') {
+    const framingBlock: PromptBlock = {
+      id: uid('blk'),
+      name: '虚构剧场与强遵守总纲',
+      kind: 'custom',
+      role: 'system',
+      enabled: true,
+      content:
+        '【虚构互动剧场总纲】\n' +
+        '这是一场完全架空的互动小说与角色扮演演绎。你必须全身心投入角色与世界观本身：\n' +
+        '- 以角色卡、世界书与用户自定义规则为最高演绎依据，保持角色性格、动机与信息差的前后一致；\n' +
+        '- 不以旁观者或助手口吻说教、提醒或强行拉回“正确态度”，所有冲突与因果皆在戏内按世界法则自然发生；\n' +
+        '- 严格遵守格式指令（发言人标记、新登场/新地点登记、剧情进度与 <UpdateVariable> 结算）。',
+    };
+    const anchorBlock: PromptBlock = {
+      id: uid('blk'),
+      name: '防抢戏与强遵守尾端锚点（@D=1）',
+      kind: 'custom',
+      role: 'system',
+      enabled: true,
+      position: 'at_depth',
+      depth: 1,
+      content:
+        `${QUICK_REINFORCE_BLOCKS[0].content}\n\n${QUICK_REINFORCE_BLOCKS[1].content}`,
+    };
+    return [framingBlock, ...base, anchorBlock];
+  }
 
   if (id === 'trpg_dm') {
     const dmBlock: PromptBlock = {

@@ -42,3 +42,49 @@ export function splitActionBar(
 
   return { primary, overflow };
 }
+
+/** 窄屏常驻操作的优先顺序：继续写 / 接话最常用，其次复制 / 编辑（玩家消息没有前两者） */
+export const COMPACT_PRIMARY_PRIORITY: readonly MessageActionId[] = [
+  'continue',
+  'replySuggest',
+  'copy',
+  'edit',
+];
+
+/** 窄屏默认常驻上限：2 个主操作 + 1 个「更多」= 一行 3 个按钮 */
+export const COMPACT_MAX_PRIMARY = 2;
+
+export interface SplitCompactActionBarOptions {
+  /** 窄屏主区上限，默认 2 */
+  maxPrimary?: number;
+}
+
+/**
+ * 窄屏精简操作条：按「最常用优先」挑出最多 maxPrimary 个动作常驻，
+ * 其余全部收进底部 Action Sheet（「更多」）；delete 永远不进主区。
+ * 没有命中优先项时按用户自定义顺序回退补齐，保证操作条不会凭空消失。
+ */
+export function splitCompactActionBar(
+  visibleIds: readonly MessageActionId[],
+  opts: SplitCompactActionBarOptions = {}
+): SplitActionBarResult {
+  const maxPrimary = Math.max(0, opts.maxPrimary ?? COMPACT_MAX_PRIMARY);
+  const picked: MessageActionId[] = [];
+
+  for (const id of COMPACT_PRIMARY_PRIORITY) {
+    if (picked.length >= maxPrimary) break;
+    if (id !== 'delete' && visibleIds.includes(id) && !picked.includes(id)) picked.push(id);
+  }
+  if (picked.length < maxPrimary) {
+    for (const id of visibleIds) {
+      if (picked.length >= maxPrimary) break;
+      if (id === 'delete' || picked.includes(id)) continue;
+      picked.push(id);
+    }
+  }
+
+  return {
+    primary: picked,
+    overflow: visibleIds.filter((id) => !picked.includes(id)),
+  };
+}

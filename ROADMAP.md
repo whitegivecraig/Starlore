@@ -170,9 +170,9 @@ AIGC:
 
 ### 待办（后续版本评估）
 
-- [ ] **v0.6.6（M3 操作效率 + M4 无障碍与感知性能，待推进）**：消息操作条「主操作 + 更多」分层与长按 / 右键菜单、全局快捷键与速查弹窗、设置搜索全量化与锚点补齐、弹窗焦点圈闭 / 归还、`aria-live` 播报、全局减少动效、触控目标放大、懒加载骨架与悬停预取；详见 [`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)。
-- [ ] **v0.7.0（记忆引擎 3.0 + 持久化减层 + 生态兼容，规划中）**：增量检索索引（千轮 `buildPromptMessages` P95 ≤ 60 ms）、剧情弧分层归档、语义/别名深层召回接棒、分项硬预算、53 处 `localStorage` 收敛、`data/tideBelow` 异步 hydrate（目标主包 ≤ 100 KB）、ST V3 扩展字段往返、RisuAI `.charx` 迁移评估与联机断线重连；详见 [`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)。
-- [ ] **新手演示包剥离首屏与三端体积基线**：并入 v0.7.0 M2，将 `data/tideBelow` 改为异步 hydrate（目标主包 ≤ 100 KB），并在 CI 发版链路记录 Windows 安装包与 Android APK 体积降幅。
+- [x] **v0.6.6（M3 操作效率 + M4 无障碍与感知性能，已并入 v0.7.0 落地）**：消息操作条「主操作 + 更多」分层与长按 / 右键菜单、全局快捷键与速查弹窗、设置搜索全量化与锚点补齐、弹窗焦点圈闭 / 归还、`aria-live` 播报、全局减少动效、触控目标放大、懒加载骨架与悬停预取；详见 [`docs/archive/v0.6.6-plan.md`](docs/archive/v0.6.6-plan.md)。
+- [x] **v0.7.0（记忆引擎 3.0 + 持久化减层 + 生态兼容，已落地，细项见 `CHANGELOG.md`）**：增量检索索引（千轮 `buildPromptMessages` P95 ≤ 60 ms）、剧情弧分层归档、语义/别名深层召回接棒、分项硬预算、`uiPrefs` 统一收口、ST V3 扩展字段往返、RisuAI `.charx` 导入与联机断线退避重连；详见 [`docs/archive/v0.7.0-plan.md`](docs/archive/v0.7.0-plan.md)。
+- [ ] **新手演示包剥离首屏与三端体积基线**：将 `data/tideBelow` 剩余同步引用彻底清理，并在 CI 发版链路记录 Windows 安装包与 Android APK 体积降幅。
 
 ### 打磨窗口的长期议题（已归入 v0.7.0 评估）
 

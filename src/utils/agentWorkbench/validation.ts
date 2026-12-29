@@ -231,8 +231,8 @@ function validateCreateWorldbookEntry(raw: unknown): ValidationResult {
   return { ok: true, action: { type: 'create_worldbook_entry', worldbookId, entries } };
 }
 
-const PRESET_BASES = ['current', 'default', 'trpg_dm', 'lite_fast'] as const;
-const PRESET_TEMPLATES = ['default', 'trpg_dm', 'lite_fast'] as const;
+const PRESET_BASES = ['current', 'default', 'immersive_strict', 'trpg_dm', 'lite_fast'] as const;
+const PRESET_TEMPLATES = ['default', 'immersive_strict', 'trpg_dm', 'lite_fast'] as const;
 
 function validateCreatePromptPreset(raw: unknown): ValidationResult {
   if (!isPlainObject(raw)) return fail('malformed_action', 'create_prompt_preset 必须是对象');

@@ -196,9 +196,17 @@ function buildOpenAiPayload(
   if (apiConfig.apiKey.trim()) {
     headers['Authorization'] = `Bearer ${apiConfig.apiKey.trim()}`;
   }
+  // DeepSeek /beta 前缀续写接口要求在末尾 assistant 消息上显式携带 prefix: true
+  const isDeepSeekBeta = /deepseek\.com\/beta(?:\/|$)/i.test(apiConfig.baseUrl || '');
+  const formattedMessages =
+    isDeepSeekBeta && messages.length > 0 && messages[messages.length - 1]?.role === 'assistant'
+      ? messages.map((m, idx) =>
+          idx === messages.length - 1 ? { ...m, prefix: true } : m
+        )
+      : messages;
   const body: Record<string, unknown> = {
     model: apiConfig.model || 'gpt-4o-mini',
-    messages,
+    messages: formattedMessages,
     temperature: overrides?.temperature ?? apiConfig.temperature ?? 0.75,
     max_tokens: overrides?.maxTokens ?? apiConfig.maxTokens ?? 1024,
     stream,

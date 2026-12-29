@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useAppStore } from '../../store/useAppStore.ts';
 import { buildPromptMessages, resolveSceneMode, type Responder } from '../../utils/promptBuilder.ts';
 import { formatApiError, isLocalBaseUrl, resolveLocalModel, streamChatCompletion, streamDemoReply } from '../../utils/llmClient.ts';
+import { runStreamWithEmptyRetry } from '../../utils/emptyReplyGuard.ts';
 import { stripPlotProgress } from '../../utils/plotPlan.ts';
 import { stripStreamingVariableTags } from '../../utils/macroEngine.ts';
 import { worldMemoryText } from '../../utils/sessionMemory.ts';
@@ -27,6 +28,7 @@ import {
 import type { SpeechProfile } from '../../hooks/useSpeech.ts';
 import { AUTO_REPLY, type GenerationAttempt } from './types.ts';
 import { settleTurn, type TurnPostHookDeps } from './turnPipeline.ts';
+import { haptic } from '../../utils/haptics.ts';
 
 type Speak = (params: {
   id: string;
@@ -320,36 +322,30 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           updateMessageContent(activeSession.id, targetAssistantMsgId, frame.text, false, frame.speaker);
         });
         try {
-          finalContent = await streamChatCompletion({
-            apiConfig: effectiveApiConfig,
-            messages,
-            signal: controller.signal,
-            onToken: (partial) => {
-              if (!gotFirstToken) {
-                gotFirstToken = true;
-                stopWaitTimer();
-              }
-              setThinkingChars(0);
-              // 自动判断模式下首行是【发言人：X】，流式期间藏住，不要闪进气泡
-              const shown = stripSpeakerMarker(partial, false);
-              // 进度标记与 <UpdateVariable> 是给程序看的，流式期间也别在气泡里闪出来
-              const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
-              const picked = shown.name ? resolveResponderByName(shown.name) : null;
-              // 续写时边生成边剥掉对 prefix 的复述，避免正文里出现重复段落
-              const piece = dedupeContinuation(prefix, shownBody);
-              buffer.push({
-                text: prefix + piece,
-                speaker:
-                  picked && picked.kind !== 'main'
-                    ? { speakerId: picked.id, speakerName: picked.name }
-                    : undefined,
+          finalContent = await runStreamWithEmptyRetry(
+            async () => {
+              let attemptReasoning = 0;
+              const text = await streamChatCompletion({
+                apiConfig: effectiveApiConfig, messages, signal: controller.signal,
+                onToken: (partial) => {
+                  if (!gotFirstToken) { gotFirstToken = true; stopWaitTimer(); }
+                  setThinkingChars(0);
+                  const shown = stripSpeakerMarker(partial, false);
+                  const shownBody = stripStreamingVariableTags(stripPlotProgress(shown.clean));
+                  const picked = shown.name ? resolveResponderByName(shown.name) : null;
+                  const piece = dedupeContinuation(prefix, shownBody);
+                  buffer.push({
+                    text: prefix + piece,
+                    speaker: picked && picked.kind !== 'main' ? { speakerId: picked.id, speakerName: picked.name } : undefined,
+                  });
+                },
+                onReasoning: (full) => { attemptReasoning = full.length; setThinkingChars(full.length); },
+                onFinishReason: (reason) => { setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason })); },
               });
+              return { text, reasoningChars: attemptReasoning };
             },
-            onReasoning: (full) => { setThinkingChars(full.length); },
-            onFinishReason: (reason) => {
-              setFinishReasons((prev) => ({ ...prev, [targetAssistantMsgId]: reason }));
-            },
-          });
+            { signal: controller.signal }
+          );
         } finally {
           buffer.flush();
         }
@@ -382,7 +378,7 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           setPlaceNotice,
           setPlotNotice,
         };
-        await settleTurn({
+        const settlement = await settleTurn({
           messageId: targetAssistantMsgId,
           raw: finalContent,
           prefix,
@@ -399,6 +395,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
           updateMessageContent,
           onFinalText: opts?.onFinalText,
         });
+        // 好感 / 变量变动提示：轻触觉回执
+        if (settlement.variablesChanged) haptic('success');
       }
       return true;
     } catch (err) {
@@ -455,6 +453,8 @@ export const useChatGeneration = ({ speak, resolveVoice }: UseChatGenerationOpti
   const send = async (text: string, directive = false) => {
     const trimmed = text.trim();
     if (!trimmed || isStreaming) return false;
+    // 发送消息 / 投骰结果：发送瞬间轻触觉回执（骰子结果用中等力度）
+    haptic(trimmed.includes('🎲') ? 'medium' : 'light');
 
     if (!apiConfig.model.trim() && !demoMode) {
       setErrorMsg({

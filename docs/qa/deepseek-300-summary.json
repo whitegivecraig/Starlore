@@ -1,0 +1,296 @@
+{
+  "model": "deepseek-ai/DeepSeek-V4.1-Flash",
+  "provider": "SiliconFlow (OpenAI-compatible)",
+  "preset": "immersive_strict",
+  "totalTurns": 300,
+  "completedTurns": 299,
+  "totalMessages": 599,
+  "durationSec": 1888,
+  "assembleMs": {
+    "mean": 8.33,
+    "p95": 15.98,
+    "max": 22.28
+  },
+  "ttftMs": {
+    "mean": 1431,
+    "p95": 2126
+  },
+  "turnMs": {
+    "mean": 4978,
+    "p95": 8034
+  },
+  "promptChars": {
+    "peak": 18390,
+    "last": 17538
+  },
+  "memoryChars": {
+    "peak": 2300,
+    "last": 2300
+  },
+  "episodesSealed": 37,
+  "storyArcsFinal": 4,
+  "factsFinal": 167,
+  "varUpdatesCount": 6,
+  "varClampedCount": 0,
+  "sidecarSyncRuns": 12,
+  "sidecarSyncRescues": 3,
+  "npcMarkersTotal": 2,
+  "npcCreatedTotal": 2,
+  "npcDedupedTotal": 0,
+  "emptyRetries": 0,
+  "httpErrors": 5,
+  "tagLeaks": 4,
+  "highRepetitionTurns": 0,
+  "truncatedTurns": 147,
+  "recallResults": [
+    {
+      "turn": 120,
+      "anchor": "青铜密钥·零七",
+      "inPrompt": true,
+      "inReply": false
+    },
+    {
+      "turn": 190,
+      "anchor": "白盐钟楼",
+      "inPrompt": true,
+      "inReply": true
+    },
+    {
+      "turn": 260,
+      "anchor": "霜痕协议",
+      "inPrompt": false,
+      "inReply": false
+    },
+    {
+      "turn": 295,
+      "anchor": "深潮回声号",
+      "inPrompt": true,
+      "inReply": true
+    }
+  ],
+  "samples": [
+    {
+      "turn": 1,
+      "assembleMs": 4.53,
+      "promptChars": 7585,
+      "memoryChars": 0,
+      "episodes": 0,
+      "arcs": 0,
+      "facts": 0,
+      "ttftMs": 738,
+      "turnMs": 3203,
+      "varDiffs": 0
+    },
+    {
+      "turn": 25,
+      "assembleMs": 2.25,
+      "promptChars": 15897,
+      "memoryChars": 1775,
+      "episodes": 3,
+      "arcs": 0,
+      "facts": 22,
+      "ttftMs": 759,
+      "turnMs": 4959,
+      "varDiffs": 0
+    },
+    {
+      "turn": 50,
+      "assembleMs": 2.81,
+      "promptChars": 15826,
+      "memoryChars": 1934,
+      "episodes": 6,
+      "arcs": 0,
+      "facts": 36,
+      "ttftMs": 649,
+      "turnMs": 3407,
+      "varDiffs": 0
+    },
+    {
+      "turn": 75,
+      "assembleMs": 4.05,
+      "promptChars": 15834,
+      "memoryChars": 2300,
+      "episodes": 9,
+      "arcs": 1,
+      "facts": 64,
+      "ttftMs": 729,
+      "turnMs": 5843,
+      "varDiffs": 0
+    },
+    {
+      "turn": 100,
+      "assembleMs": 5,
+      "promptChars": 16323,
+      "memoryChars": 2166,
+      "episodes": 12,
+      "arcs": 1,
+      "facts": 82,
+      "ttftMs": 1866,
+      "turnMs": 4249,
+      "varDiffs": 0
+    },
+    {
+      "turn": 125,
+      "assembleMs": 7.03,
+      "promptChars": 17571,
+      "memoryChars": 2288,
+      "episodes": 15,
+      "arcs": 1,
+      "facts": 92,
+      "ttftMs": 890,
+      "turnMs": 8486,
+      "varDiffs": 0
+    },
+    {
+      "turn": 150,
+      "assembleMs": 7.65,
+      "promptChars": 16642,
+      "memoryChars": 2300,
+      "episodes": 18,
+      "arcs": 2,
+      "facts": 102,
+      "ttftMs": 828,
+      "turnMs": 3660,
+      "varDiffs": 0
+    },
+    {
+      "turn": 175,
+      "assembleMs": 9.59,
+      "promptChars": 17789,
+      "memoryChars": 2300,
+      "episodes": 21,
+      "arcs": 2,
+      "facts": 120,
+      "ttftMs": 818,
+      "turnMs": 7817,
+      "varDiffs": 0
+    },
+    {
+      "turn": 200,
+      "assembleMs": 11.07,
+      "promptChars": 17576,
+      "memoryChars": 2300,
+      "episodes": 24,
+      "arcs": 3,
+      "facts": 143,
+      "ttftMs": 727,
+      "turnMs": 3255,
+      "varDiffs": 0
+    },
+    {
+      "turn": 225,
+      "assembleMs": 12.82,
+      "promptChars": 18126,
+      "memoryChars": 2300,
+      "episodes": 28,
+      "arcs": 3,
+      "facts": 168,
+      "ttftMs": 858,
+      "turnMs": 7580,
+      "varDiffs": 0
+    },
+    {
+      "turn": 250,
+      "assembleMs": 12.83,
+      "promptChars": 18141,
+      "memoryChars": 2300,
+      "episodes": 31,
+      "arcs": 3,
+      "facts": 160,
+      "ttftMs": 2384,
+      "turnMs": 5183,
+      "varDiffs": 0
+    },
+    {
+      "turn": 275,
+      "assembleMs": 13.86,
+      "promptChars": 18075,
+      "memoryChars": 2300,
+      "episodes": 34,
+      "arcs": 4,
+      "facts": 160,
+      "ttftMs": 834,
+      "turnMs": 7153,
+      "varDiffs": 0
+    },
+    {
+      "turn": 300,
+      "assembleMs": 16.33,
+      "promptChars": 17538,
+      "memoryChars": 2300,
+      "episodes": 37,
+      "arcs": 4,
+      "facts": 167,
+      "ttftMs": 877,
+      "turnMs": 3610,
+      "varDiffs": 0
+    }
+  ],
+  "issues": [
+    {
+      "turn": 61,
+      "kind": "api_error",
+      "detail": "fetch failed"
+    },
+    {
+      "turn": 61,
+      "kind": "turn_failed",
+      "detail": "TypeError: fetch failed"
+    },
+    {
+      "turn": 93,
+      "kind": "api_error",
+      "detail": "fetch failed"
+    },
+    {
+      "turn": 153,
+      "kind": "tag_leak",
+      "detail": "外，那敲电杆的声音停了，停得干净。巷子里静了一静，远处有脚步开始往这边来。*\n\n*阿砾低声：*“脚步近了。”*他那只盐白的手按在裹样本的布包上*“你问的这些话，问出来了。问出来，屋里就有人心里有数了。”*\n\n<UpdateVariable>"
+    },
+    {
+      "turn": 157,
+      "kind": "tag_leak",
+      "detail": "道底下，念话的声音忽然断了，断得干净。*\n\n*阿砾低声：*“停了。”*他那只盐白的手还搭在闸柄上*“他停，是被人按住了，还是自己停了？”*\n\n<UpdateVariable>\n_.add('潮汐之下 · 导演_好感', 2)\n_.set('"
+    },
+    {
+      "turn": 165,
+      "kind": "tag_leak",
+      "detail": "是死胡同。”*他停了停，声音低下去*“这话，我本不该说。”*\n\n*顾衍把底稿往你那边偏了偏，声音低：*“门后头的人，也动了一下。”*他看你*“动，是听见了。”*\n\n<UpdateVariable>\n_.add('潮汐之下 · 导演_好感',"
+    },
+    {
+      "turn": 188,
+      "kind": "api_error",
+      "detail": "fetch failed"
+    },
+    {
+      "turn": 235,
+      "kind": "api_error",
+      "detail": "fetch failed"
+    },
+    {
+      "turn": 245,
+      "kind": "tag_leak",
+      "detail": "”*他停了停*“知道，就会抢在你们前头去封缝。”*他抬眼看你*“封缝，得填人。”*他顿了顿*“填的人，先找盐民。”\n\n*屋外，巷口那盏路灯底下，影子退回了电线杆旁，没再敲。*\n\n<UpdateVariable>\n_.add('阿砾_好感',"
+    },
+    {
+      "turn": 273,
+      "kind": "seal_error",
+      "detail": "TypeError: fetch failed"
+    },
+    {
+      "turn": 274,
+      "kind": "seal_error",
+      "detail": "TypeError: fetch failed"
+    },
+    {
+      "turn": 281,
+      "kind": "seal_error",
+      "detail": "TypeError: fetch failed"
+    },
+    {
+      "turn": 292,
+      "kind": "api_error",
+      "detail": "fetch failed"
+    }
+  ]
+}

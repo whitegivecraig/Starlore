@@ -338,25 +338,67 @@ pub(crate) fn webpki_root_certificates() -> Vec<reqwest::Certificate> {
     .clone()
 }
 
-/// 非流式客户端：总超时 + 连接超时 + 受限重定向 + 纯 WebPKI 根证书。
+/// 展开 reqwest 错误链（含底层 TCP/TLS/DNS 根因），避免只剩一句笼统的 "error sending request"。
+pub(crate) fn format_reqwest_error(err: &reqwest::Error) -> String {
+  use std::error::Error as _;
+  let mut parts = vec![err.to_string()];
+  let mut cur = err.source();
+  while let Some(src) = cur {
+    let text = src.to_string();
+    if !text.is_empty() && parts.last().map(|p| p.as_str()) != Some(text.as_str()) {
+      parts.push(text);
+    }
+    cur = src.source();
+  }
+  parts.join(": ")
+}
+
+/// 将解析到的地址按「IPv4 在前、IPv6 在后」稳定排序，兼顾纯 IPv6 环境与双栈 IPv6 黑洞场景。
+pub(crate) fn sort_addrs_ipv4_first(addrs: &mut [std::net::SocketAddr]) {
+  addrs.sort_by_key(|a| if a.is_ipv4() { 0u8 } else { 1u8 });
+}
+
+/// 双栈 IPv4 优先 DNS 解析器：保留全部 AAAA 记录不破坏纯 IPv6 网络，同时规避国内/VPN 环境下
+/// 阿里云/CDN 多条黑洞 AAAA 拖垮 reqwest 连接超时的问题。
+struct Ipv4FirstResolver;
+
+impl reqwest::dns::Resolve for Ipv4FirstResolver {
+  fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
+    let host = name.as_str().to_string();
+    Box::pin(async move {
+      let mut addrs: Vec<std::net::SocketAddr> = tauri::async_runtime::spawn_blocking(move || {
+        std::net::ToSocketAddrs::to_socket_addrs(&(host.as_str(), 0)).map(|iter| iter.collect())
+      })
+      .await
+      .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?
+      .map_err(|e| Box::new(e) as Box<dyn std::error::Error + Send + Sync>)?;
+      sort_addrs_ipv4_first(&mut addrs);
+      Ok(Box::new(addrs.into_iter()) as reqwest::dns::Addrs)
+    })
+  }
+}
+
+/// 非流式客户端：总超时 + 连接超时 + 受限重定向 + 纯 WebPKI 根证书 + IPv4 优先双栈解析。
 fn build_client(total_timeout: Duration) -> Result<reqwest::Client, String> {
   reqwest::Client::builder()
+    .dns_resolver(std::sync::Arc::new(Ipv4FirstResolver))
     .tls_certs_only(webpki_root_certificates())
     .redirect(redirect_policy())
     .timeout(total_timeout)
     .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
     .build()
-    .map_err(|e| e.to_string())
+    .map_err(|e| format_reqwest_error(&e))
 }
 
-/// 流式客户端：不设置总超时（SSE 可能长时间存活），仅限制连接建立 + 纯 WebPKI 根证书。
+/// 流式客户端：不设置总超时（SSE 可能长时间存活），仅限制连接建立 + 纯 WebPKI 根证书 + IPv4 优先双栈解析。
 fn build_stream_client() -> Result<reqwest::Client, String> {
   reqwest::Client::builder()
+    .dns_resolver(std::sync::Arc::new(Ipv4FirstResolver))
     .tls_certs_only(webpki_root_certificates())
     .redirect(redirect_policy())
     .connect_timeout(Duration::from_secs(CONNECT_TIMEOUT_SECS))
     .build()
-    .map_err(|e| e.to_string())
+    .map_err(|e| format_reqwest_error(&e))
 }
 
 /* --------------------------------- Tauri 命令 --------------------------------- */
@@ -381,7 +423,7 @@ pub(crate) async fn native_http_fetch(req: NativeHttpRequest) -> Result<NativeHt
   if let Some(bytes) = body {
     builder = builder.body(bytes);
   }
-  let response = builder.send().await.map_err(|e| e.to_string())?;
+  let response = builder.send().await.map_err(|e| format_reqwest_error(&e))?;
   let status = response.status();
   let headers = header_map_to_hashmap(response.headers());
   let content_type = response
@@ -512,7 +554,7 @@ pub(crate) async fn native_http_stream_start(
               &app,
               &request_id,
               StreamEvent::Error {
-                message: err.to_string(),
+                message: format_reqwest_error(&err),
               },
             );
             return;
@@ -860,5 +902,22 @@ mod tests {
     assert!(certs.len() > 50, "webpki root bundle should contain CA certs");
     assert!(build_client(Duration::from_secs(10)).is_ok());
     assert!(build_stream_client().is_ok());
+  }
+
+  #[test]
+  fn sort_addrs_places_ipv4_before_ipv6_while_preserving_both() {
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+    let mut addrs = vec![
+      SocketAddr::new(IpAddr::V6(Ipv6Addr::LOCALHOST), 443),
+      SocketAddr::new(IpAddr::V4(Ipv4Addr::new(47, 117, 173, 229)), 443),
+      SocketAddr::new(IpAddr::V6(Ipv6Addr::new(0x2408, 0x4002, 0, 0, 0, 0, 0, 1)), 443),
+      SocketAddr::new(IpAddr::V4(Ipv4Addr::new(8, 133, 255, 105)), 443),
+    ];
+    sort_addrs_ipv4_first(&mut addrs);
+    assert_eq!(addrs.len(), 4);
+    assert!(addrs[0].is_ipv4());
+    assert!(addrs[1].is_ipv4());
+    assert!(addrs[2].is_ipv6());
+    assert!(addrs[3].is_ipv6());
   }
 }

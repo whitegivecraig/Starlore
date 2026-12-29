@@ -728,11 +728,11 @@ try {
     `const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
      if (!btn) return false;
      btn.click();
-     return document.body.innerText.includes('角色与面具');`,
+     return document.body.innerText.includes('角色与世界');`,
     'settings opened for director binding'
   );
   await cdp.eval(`(() => {
-    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '角色与面具');
+    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '角色与世界');
     group?.click();
   })()`);
   await waitForExpr(
@@ -996,17 +996,17 @@ try {
     `const btn = [...document.querySelectorAll('button[aria-label^="接口与模型设置"]')].find(b => b.getBoundingClientRect().width > 0);
      if (!btn) return false;
      btn.click();
-     return document.body.innerText.includes('角色与面具');`,
+     return document.body.innerText.includes('外观与系统');`,
     'settings opened for action bar prefs'
   );
   await cdp.eval(`(() => {
-    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '模型与引擎');
+    const group = [...document.querySelectorAll('button')].find(b => b.innerText?.trim() === '外观与系统');
     group?.click();
   })()`);
   const engineGroupOpened = await waitForExpr(
     cdp,
     `return [...document.querySelectorAll('button')].some(b => b.textContent?.trim() === '界面与正文');`,
-    'engine group opened'
+    'system group opened'
   );
   assert(engineGroupOpened, '设置里找不到「界面与正文」分组');
   await cdp.eval(`(() => {
@@ -1015,7 +1015,9 @@ try {
   })()`);
   await waitForExpr(
     cdp,
-    `return !!document.querySelector('[data-action-item="edit"] input[type="checkbox"]');`,
+    `const d = document.querySelector('[data-setting-anchor="action-bar"]');
+     if (d && d.tagName === 'DETAILS' && !d.open) d.open = true;
+     return !!document.querySelector('[data-action-item="edit"] input[type="checkbox"]');`,
     'action bar preference list rendered'
   );
   const hiddenToggled = await cdp.eval(`(() => {

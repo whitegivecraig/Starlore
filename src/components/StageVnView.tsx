@@ -6,6 +6,7 @@ import { mapEmotionToStageParams } from '../utils/stageBridge.ts';
 import { MAX_ON_STAGE, resolveStageSlotMaxWidth } from '../utils/vnStageLayout.ts';
 import { Badge, Button, IconButton, type Tone } from './ui/index.ts';
 import { cn } from './ui/cn.ts';
+import { useAndroidBack } from '../hooks/useAndroidBack.ts';
 
 const EMOTION_TONE: Record<EmotionTag, Tone> = {
   neutral: 'neutral',
@@ -75,7 +76,8 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
     (latestMessage?.role === 'user' ? '你' : latestMessage ? '旁白' : '等待开场');
   const dialogue = latestMessage?.content?.trim() || '';
 
-  // Esc 快速退回对话模式，跟主流桌面端剧场一致
+  // Esc / Android 返回键快速退回对话模式，跟主流桌面端剧场一致
+  useAndroidBack(true, onSwitchToChat);
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onSwitchToChat();
@@ -105,7 +107,7 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
 
       <header
         className="relative z-10 flex items-center justify-between gap-2 px-3 pt-3 sm:px-6 sm:pt-4"
-        style={{ paddingTop: 'max(0.75rem, env(safe-area-inset-top))' }}
+        style={{ paddingTop: 'max(0.75rem, var(--safe-top, env(safe-area-inset-top, 0px)))' }}
       >
         <div className="flex min-w-0 items-center gap-2">
           <Badge tone="art">视觉小说</Badge>
@@ -190,7 +192,7 @@ export const StageVnView: React.FC<StageVnViewProps> = ({
 
       <div
         className="relative z-10 mx-auto w-full max-w-4xl px-3 sm:px-6 sm:pb-5"
-        style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}
+        style={{ paddingBottom: 'max(0.75rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
       >
         <div className="rounded-2xl border border-line/60 bg-overlay/90 p-3 shadow-2xl backdrop-blur-md sm:p-5">
           <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">

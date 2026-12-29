@@ -13,6 +13,7 @@ interface SceneInventorySectionProps {
   worldState: WorldLedger;
   inventoryHolders: string[];
   people: Character[];
+  filterQuery?: string;
   onMoveHolder: (fromId: string, toId: string) => void;
   onMoveInventoryItem: (fromId: string, toId: string) => void;
   onAddItem: (holder: string, item: string) => void;
@@ -23,6 +24,7 @@ export const SceneInventorySection: React.FC<SceneInventorySectionProps> = React
   worldState,
   inventoryHolders,
   people,
+  filterQuery = '',
   onMoveHolder,
   onMoveInventoryItem,
   onAddItem,
@@ -48,11 +50,16 @@ export const SceneInventorySection: React.FC<SceneInventorySectionProps> = React
       ) : (
         <div className="space-y-1.5">
           {inventoryHolders.map((holder) => {
-            const items = worldState.inventory?.[holder] ?? [];
+            const rawItems = worldState.inventory?.[holder] ?? [];
             const holderName =
               holder === 'player'
                 ? '我（player）'
                 : people.find((p) => p.id === holder || p.name === holder)?.name ?? holder;
+            const holderHit = !filterQuery || holderName.toLowerCase().includes(filterQuery);
+            const items = holderHit
+              ? rawItems
+              : rawItems.filter((it) => it.toLowerCase().includes(filterQuery));
+            if (filterQuery && !holderHit && items.length === 0) return null;
             const holderId = `holder:${holder}`;
             return (
               <div

@@ -63,6 +63,7 @@ import { readImportFile } from '../../utils/importAssets.ts';
 import { lazyWithRetry } from '../ui/lazyRetry.ts';
 import { Alert, Badge, Button, SectionCard } from '../ui/index.ts';
 import { StorageHealthCard } from './StorageHealthCard.tsx';
+import { CollapsibleCard } from './CollapsibleCard.tsx';
 import { PrevVersionCard } from './PrevVersionCard.tsx';
 
 const SyncModal = lazyWithRetry(() =>
@@ -302,11 +303,10 @@ export const SyncAndAboutPanel: React.FC = () => {
         </div>
       </SectionCard>
 
-      <SectionCard
+      <CollapsibleCard
         title="模组包（.starlorepack）"
-        icon={<Package className="h-3.5 w-3.5 text-accent" />}
-        aside={<Badge tone="neutral">角色 / 世界书 / 规则 / 皮肤一键带走</Badge>}
-        bodyClassName="space-y-2.5"
+        icon={<Package className="h-3.5 w-3.5" />}
+        summary="角色 / 世界书 / 规则 / 皮肤一键带走"
       >
         <p className="text-xs leading-relaxed text-fg-muted">
           把多个角色卡、世界书、替换规则与扩展打成一个包，媒体按内容哈希去重；导入前先看清单，再决定是否一并还原皮肤与 TRPG 规则。
@@ -327,7 +327,7 @@ export const SyncAndAboutPanel: React.FC = () => {
             导入模组包
           </Button>
         </div>
-      </SectionCard>
+      </CollapsibleCard>
 
       <SectionCard
         title="整包数据备份"
@@ -568,56 +568,51 @@ export const SyncAndAboutPanel: React.FC = () => {
         {statusMsg && <Alert tone="info">{statusMsg}</Alert>}
       </SectionCard>
 
-      <div data-setting-anchor="enter-key">
-        <SectionCard
-          title="输入与快捷键"
-          icon={<CornerDownLeft className="h-3.5 w-3.5 text-accent" />}
-          aside={<Badge tone="neutral">{enterKeyMode === 'send' ? 'Enter 发送' : 'Enter 换行'}</Badge>}
-          bodyClassName="space-y-2.5"
-        >
-          <p className="text-xs leading-relaxed text-fg-muted">
-            设置聊天输入框按下回车键（Enter）时的默认行为，仅保存在当前设备。
-          </p>
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-            <button
-              type="button"
-              onClick={() => setEnterKeyMode('send')}
-              aria-pressed={enterKeyMode === 'send'}
-              className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
-                enterKeyMode === 'send'
-                  ? 'border-accent-line bg-accent-soft text-fg'
-                  : 'border-line bg-inset text-fg-muted hover:text-fg'
-              }`}
-            >
-              <div className="text-xs font-medium">Enter 发送消息</div>
-              <div className="mt-0.5 text-[11px] text-fg-subtle">Shift + Enter 换行</div>
-            </button>
-            <button
-              type="button"
-              onClick={() => setEnterKeyMode('newline')}
-              aria-pressed={enterKeyMode === 'newline'}
-              className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
-                enterKeyMode === 'newline'
-                  ? 'border-accent-line bg-accent-soft text-fg'
-                  : 'border-line bg-inset text-fg-muted hover:text-fg'
-              }`}
-            >
-              <div className="text-xs font-medium">Enter 插入换行</div>
-              <div className="mt-0.5 text-[11px] text-fg-subtle">Ctrl / Cmd + Enter 或点按钮发送</div>
-            </button>
-          </div>
-        </SectionCard>
-      </div>
-
-      <SectionCard
-        title="新手教程"
-        icon={<GraduationCap className="h-3.5 w-3.5 text-accent" />}
-        bodyClassName="space-y-2.5"
+      <CollapsibleCard
+        title="输入与快捷键"
+        icon={<CornerDownLeft className="h-3.5 w-3.5" />}
+        summary={enterKeyMode === 'send' ? 'Enter 发送' : 'Enter 换行'}
+        anchor="enter-key"
       >
         <p className="text-xs leading-relaxed text-fg-muted">
-          第一次使用建议跟着新手教程走一遍：接模型、选角色、认识世界书与长期记忆、学会导入导出，最后让 AI 管家帮你体检。任何时候都可以重看。
+          设置聊天输入框按下回车键（Enter）时的默认行为，仅保存在当前设备。
         </p>
-        <div>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={() => setEnterKeyMode('send')}
+            aria-pressed={enterKeyMode === 'send'}
+            className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+              enterKeyMode === 'send'
+                ? 'border-accent-line bg-accent-soft text-fg'
+                : 'border-line bg-inset text-fg-muted hover:text-fg'
+            }`}
+          >
+            <div className="text-xs font-medium">Enter 发送消息</div>
+            <div className="mt-0.5 text-[11px] text-fg-subtle">Shift + Enter 换行</div>
+          </button>
+          <button
+            type="button"
+            onClick={() => setEnterKeyMode('newline')}
+            aria-pressed={enterKeyMode === 'newline'}
+            className={`rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+              enterKeyMode === 'newline'
+                ? 'border-accent-line bg-accent-soft text-fg'
+                : 'border-line bg-inset text-fg-muted hover:text-fg'
+            }`}
+          >
+            <div className="text-xs font-medium">Enter 插入换行</div>
+            <div className="mt-0.5 text-[11px] text-fg-subtle">Ctrl / Cmd + Enter 或点按钮发送</div>
+          </button>
+        </div>
+      </CollapsibleCard>
+
+      <CollapsibleCard
+        title="教程、版本与诊断"
+        icon={<Sparkles className="h-3.5 w-3.5" />}
+        summary={`v${getAppVersion()} · 教程 / 检查更新 / 反馈`}
+      >
+        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             icon={<GraduationCap className="h-3.5 w-3.5" />}
@@ -625,26 +620,13 @@ export const SyncAndAboutPanel: React.FC = () => {
           >
             重看新手教程
           </Button>
-        </div>
-      </SectionCard>
-
-      <SectionCard
-        title="版本与更新"
-        icon={<Sparkles className="h-3.5 w-3.5 text-accent" />}
-        aside={<Badge tone="neutral">v{getAppVersion()}</Badge>}
-        bodyClassName="space-y-2.5"
-      >
-        <p className="text-xs leading-relaxed text-fg-muted">
-          星语剧场（Starlore）采用本地优先架构，数据只存在你自己的设备中。发现新版本时仅提示一次，不会静默覆盖。
-        </p>
-        <div className="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             icon={<RefreshCw className={`h-3.5 w-3.5 ${checkingUpdate ? 'animate-spin' : ''}`} />}
             disabled={checkingUpdate}
             onClick={() => void handleCheckUpdate()}
           >
-            {checkingUpdate ? '正在检查…' : `检查更新（当前 v${getAppVersion()}）`}
+            {checkingUpdate ? '正在检查…' : `检查更新（v${getAppVersion()}）`}
           </Button>
           <Button
             size="sm"
@@ -657,23 +639,24 @@ export const SyncAndAboutPanel: React.FC = () => {
           </Button>
         </div>
         {updateMsg && <Alert tone="info">{updateMsg}</Alert>}
-      </SectionCard>
 
-      <SectionCard
-        title="反馈与诊断"
-        icon={<MessageSquare className="h-3.5 w-3.5 text-accent" />}
-        aside={<Badge tone="neutral">不采集聊天内容</Badge>}
-        bodyClassName="space-y-2.5"
-      >
-        <p className="text-xs leading-relaxed text-fg-muted">
-          遇到问题或想提建议，可一键跳到 GitHub（标题自动带上版本号与平台）。排错信息只包含版本、平台、协议、模型名与几个开关状态，<strong className="text-fg">不含 API Key、接口地址和任何聊天内容</strong>。
-        </p>
-        {!online && (
-          <Alert tone="warn">
-            当前没有外网：GitHub 打不开也没关系。点「反馈问题 / 提建议」会改为复制完整反馈模板，
-            也可以用「导出反馈文件」存成 .md，等能上网时再贴进 Issue。
-          </Alert>
-        )}
+        <div className="border-t border-line/70 pt-3 space-y-2">
+          <div className="flex items-center justify-between gap-2 text-xs font-medium text-fg">
+            <span className="inline-flex items-center gap-1.5">
+              <MessageSquare className="h-3.5 w-3.5 text-accent" />
+              反馈与诊断
+            </span>
+            <Badge tone="neutral">不采集聊天内容</Badge>
+          </div>
+          <p className="text-xs leading-relaxed text-fg-muted">
+            遇到问题或想提建议，可一键跳到 GitHub（标题自动带上版本号与平台）。排错信息只包含版本、平台、协议、模型名与几个开关状态，<strong className="text-fg">不含 API Key、接口地址和任何聊天内容</strong>。
+          </p>
+          {!online && (
+            <Alert tone="warn">
+              当前没有外网：GitHub 打不开也没关系。点「反馈问题 / 提建议」会改为复制完整反馈模板，
+              也可以用「导出反馈文件」存成 .md，等能上网时再贴进 Issue。
+            </Alert>
+          )}
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
@@ -712,7 +695,8 @@ export const SyncAndAboutPanel: React.FC = () => {
             {diagnosticsPreview}
           </pre>
         )}
-      </SectionCard>
+        </div>
+      </CollapsibleCard>
 
       {syncModalMode && (
         <Suspense fallback={null}>

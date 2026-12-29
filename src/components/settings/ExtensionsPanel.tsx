@@ -33,6 +33,7 @@ import {
 } from '../../utils/extensionRegistry.ts';
 import { SandboxFrame } from '../SandboxFrame.tsx';
 import { Alert, Badge, Button, EmptyState, IconButton, Input, Modal, Switch, Textarea } from '../ui/index.ts';
+import { MobileDesktopHandoffBar } from './MobileDesktopHandoffBar.tsx';
 
 const EXTENSION_PRESETS = [
   'TRPG 状态卡：显示 HP/SAN/金币 与常用 1d20/1d100 检定快捷按钮',
@@ -183,6 +184,7 @@ export const ExtensionsPanel: React.FC = () => {
 
   return (
     <div className="space-y-3">
+      <MobileDesktopHandoffBar />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs leading-relaxed text-fg-muted">
           在「本场档案」侧栏挂载自定义 HTML/JS 扩展面板（如行囊、属性表、地图）；所有扩展均在无同源权限的沙盒中运行。

@@ -69,6 +69,18 @@ v2 Manifest 向后兼容 v1 `StarloreExtension`，可通过 `normalizeExtensionM
 - 单扩展总容量上限 **256 KB**（UTF-8 字节计，超限抛 `ExtensionKvQuotaError`）。
 - **绝不写入 `PersistedState`，绝不注入 LLM 上下文**。
 
+### 2.5 轻量状态回传主上下文（`ext_ctx:<模块名>`）
+
+扩展面板里的复杂结构化状态（背包、属性表、地图等）应存于私有 KV `extensionKv`；若希望用户的 0 Token 本地操作在下一轮主对话中自动对 AI 可见，可将精简摘要写入以 `ext_ctx:` 为前缀的会话变量：
+
+```js
+window.Starlore.setVar('ext_ctx:行囊', '持有：火折子x2、银两 35 两；状态：轻伤');
+```
+
+- **最小权限**：Manifest v2 只需声明 `vars:write:ext_ctx:`（无需放开全局 `vars:write`）。
+- **硬预算护栏**：`buildExtContextSection()` 自动收集非空 `ext_ctx:*` 条目并注入场景规则区，最多 6 条、单条上限 120 字、总预算上限 480 字；未写入时 0 开销。
+- **防噪音**：`ext_ctx:*` 键不会出现在聊天气泡底部的变量微回执（`VarDiffChips`）中，在「本场档案」侧栏会以 `面板同步 · <模块名>` 展示并支持点击就地编辑或删除。
+
 ---
 
 ## 3. 核心内部扩展点

@@ -4,6 +4,8 @@ import { X } from 'lucide-react';
 import { cn } from './cn.ts';
 import { IconButton } from './Button.tsx';
 import { getFocusableElements, nextFocusIndex } from '../../utils/focusTrap.ts';
+import { BACK_PRIORITY_DRAWER } from '../../utils/androidBackStack.ts';
+import { useAndroidBack } from '../../hooks/useAndroidBack.ts';
 
 /**
  * 浮层统一挂到 body：设置里再开「模组包」这类嵌套弹窗时，
@@ -24,6 +26,132 @@ const overlayRoot = () => {
 const mountOverlay = (node: React.ReactNode) => {
   const root = overlayRoot();
   return root ? createPortal(node, root) : null;
+};
+
+/** 移动端断点：与 Tailwind 的 md（768px）保持一致，桌面端保持居中弹窗不变 */
+const MOBILE_SHEET_QUERY = '(max-width: 767px)';
+const BASE_TRANSFORM = 'translateZ(0)';
+/** 下拉超过该距离（原始手指位移，px）松手即关闭，形成「轻度下拉」手感 */
+const SHEET_CLOSE_DISTANCE = 72;
+/** 下拉阻尼：手指移动 1px，面板跟 0.55px */
+const SHEET_DRAG_DAMPING = 0.55;
+
+const isMobileSheetViewport = () =>
+  typeof window !== 'undefined' &&
+  typeof window.matchMedia === 'function' &&
+  window.matchMedia(MOBILE_SHEET_QUERY).matches;
+
+/**
+ * 内部滚动容器是否已离开顶部：不仅查主滚动区，也查弹窗内嵌套的滚动区
+ * （设置面板 / 管家对话区这类 body 本身 overflow-hidden、内部另有滚动容器的结构）。
+ */
+const hasScrolledContent = (root: HTMLElement | null, scrollRef: React.RefObject<HTMLElement | null>) => {
+  if (scrollRef.current && scrollRef.current.scrollTop > 0) return true;
+  if (!root) return false;
+  const nodes = root.querySelectorAll<HTMLElement>('*');
+  for (const el of nodes) {
+    if (el.scrollTop > 0) return true;
+  }
+  return false;
+};
+
+/**
+ * 顶部区域轻度下拉手势关闭：
+ * - 仅移动端（< md）生效，桌面端鼠标/触控板完全不介入；
+ * - 仅当内部滚动容器 scrollTop === 0 时接管，避免和内容滚动抢手势；
+ * - 只挂在拖拽指示条 + 页头区域，不干扰正文滚动。
+ */
+const useSheetDrag = (
+  open: boolean,
+  containerRef: React.RefObject<HTMLElement | null>,
+  scrollRef: React.RefObject<HTMLElement | null>,
+  onClose?: () => void
+) => {
+  const dragRef = useRef<{ id: number; startY: number; dy: number } | null>(null);
+
+  const resetTransform = (animate: boolean) => {
+    const el = containerRef.current;
+    if (!el) return;
+    el.style.transition = animate ? 'transform 180ms ease-out' : '';
+    el.style.transform = BASE_TRANSFORM;
+  };
+
+  useEffect(() => {
+    if (open) return;
+    dragRef.current = null;
+    resetTransform(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  const onPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    if (!onClose || !isMobileSheetViewport()) return;
+    if (e.pointerType === 'mouse' || !e.isPrimary || e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, a, input, textarea, select, [role="button"]')) return;
+    if (hasScrolledContent(containerRef.current, scrollRef)) return;
+    dragRef.current = { id: e.pointerId, startY: e.clientY, dy: 0 };
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // 某些 WebView 不支持指针捕获：仍可通过冒泡接收移动事件
+    }
+  };
+
+  const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    // 拖拽区已禁用 touch-action，正文不会在本次手势中滚动；仍兜底检查主滚动容器
+    if (scrollRef.current && scrollRef.current.scrollTop > 0) {
+      dragRef.current = null;
+      resetTransform(true);
+      return;
+    }
+    const dy = e.clientY - drag.startY;
+    drag.dy = dy;
+    const el = containerRef.current;
+    if (!el) return;
+    if (dy <= 0) {
+      el.style.transition = 'none';
+      el.style.transform = BASE_TRANSFORM;
+      return;
+    }
+    el.style.transition = 'none';
+    el.style.transform = `translate3d(0, ${Math.min(dy * SHEET_DRAG_DAMPING, 240)}px, 0)`;
+  };
+
+  const finish = (e: React.PointerEvent<HTMLElement>) => {
+    const drag = dragRef.current;
+    if (!drag || drag.id !== e.pointerId) return;
+    dragRef.current = null;
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // 指针捕获已释放时忽略
+    }
+    if (drag.dy >= SHEET_CLOSE_DISTANCE) {
+      const el = containerRef.current;
+      if (el) {
+        el.style.transition = 'transform 140ms ease-in';
+        el.style.transform = 'translate3d(0, 100%, 0)';
+      }
+      window.setTimeout(() => {
+        onClose?.();
+        // 若父级未真正关闭弹窗，稍后把面板复位，避免停留在屏外
+        window.setTimeout(() => {
+          if (containerRef.current?.isConnected) resetTransform(false);
+        }, 180);
+      }, 130);
+      return;
+    }
+    resetTransform(true);
+  };
+
+  return {
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: finish,
+    onPointerCancel: finish,
+  };
 };
 
 /** Esc 关闭：所有浮层共用，避免每个弹窗各写一遍 */
@@ -174,13 +302,16 @@ export const Modal: React.FC<ModalProps> = ({
   const { covered, isTop } = useModalStack(open, z);
   const titleId = useId();
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const dragHandlers = useSheetDrag(open, dialogRef, bodyRef, closable ? onClose : undefined);
   useEscape(open, onClose, closable && isTop);
+  useAndroidBack(open, onClose, closable && isTop);
   useFocusTrap(open, dialogRef, isTop && !covered);
   if (!open) return null;
 
   return mountOverlay(
     <div
-      className="fixed inset-x-0 top-0 flex items-end justify-center sm:items-center"
+      className="fixed inset-x-0 top-0 flex items-end justify-center md:items-center"
       aria-hidden={covered || undefined}
       // 按可视视口定位：软键盘弹出时整体抬到键盘之上，桌面端变量等于窗口高度
       style={{
@@ -202,35 +333,49 @@ export const Modal: React.FC<ModalProps> = ({
         ref={dialogRef}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex max-h-[94%] sm:max-h-[90%] w-full flex-col overflow-hidden outline-none',
-          'bg-surface border border-line rounded-t-2xl sm:rounded-2xl shadow-pop',
+          'starlore-modal-panel relative z-10 flex max-h-[92%] md:max-h-[90%] w-full flex-col overflow-hidden outline-none',
+          'bg-surface border border-line rounded-t-2xl md:rounded-2xl shadow-pop',
           maxWidthClass
         )}
-        style={{ contain: 'layout paint', transform: 'translateZ(0)' }}
+        style={{ contain: 'layout paint', transform: BASE_TRANSFORM }}
       >
-        {(title || closable) && (
-          <header className="flex shrink-0 items-start justify-between gap-2 border-b border-line px-3.5 py-2.5 sm:px-4 sm:py-3">
-            <div className="min-w-0">
-              {title && (
-                <h2 id={titleId} className="flex items-center gap-1.5 text-sm font-semibold text-fg">
-                  {icon}
-                  {title}
-                </h2>
+        <div
+          className="shrink-0 touch-none md:touch-auto"
+          {...dragHandlers}
+        >
+          {/* 移动端贴底 sheet 的拖拽指示条：桌面端隐藏，不改变居中弹窗外观 */}
+          <div className="flex justify-center pb-0.5 pt-2 md:hidden" aria-hidden="true">
+            <span className="h-1.5 w-10 rounded-full bg-fg-subtle/50" />
+          </div>
+          {(title || closable) && (
+            <header className="starlore-sheet-header flex shrink-0 items-start justify-between gap-2 border-b border-line px-4 py-2.5 md:px-4 md:py-3">
+              <div className="min-w-0">
+                {title && (
+                  <h2 id={titleId} className="flex items-center gap-1.5 text-sm font-semibold text-fg">
+                    {icon}
+                    {title}
+                  </h2>
+                )}
+                {subtitle && (
+                  <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">{subtitle}</p>
+                )}
+              </div>
+              {closable && (
+                <IconButton label={closeLabel} onClick={onClose} className="-mr-1 -mt-1">
+                  <X className="w-4 h-4" />
+                </IconButton>
               )}
-              {subtitle && (
-                <p className="mt-0.5 text-[11px] leading-relaxed text-fg-subtle">{subtitle}</p>
-              )}
-            </div>
-            {closable && (
-              <IconButton label={closeLabel} onClick={onClose} className="-mr-1 -mt-1">
-                <X className="w-4 h-4" />
-              </IconButton>
-            )}
-          </header>
-        )}
+            </header>
+          )}
+        </div>
 
         <div
-          className={cn('min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4', bodyClassName)}
+          ref={bodyRef}
+          className={cn(
+            'min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-4',
+            !footer && 'starlore-sheet-safe-pb',
+            bodyClassName
+          )}
           style={{ contain: 'layout paint', willChange: 'scroll-position' }}
         >
           {children}
@@ -238,7 +383,7 @@ export const Modal: React.FC<ModalProps> = ({
 
         {footer && (
           <footer
-            className="flex shrink-0 items-center justify-between gap-2 border-t border-line bg-raised px-4 pt-3"
+            className="starlore-sheet-footer flex shrink-0 items-center justify-between gap-2 border-t border-line bg-raised px-4 pt-3"
             style={{ paddingBottom: 'max(0.75rem, var(--safe-bottom, env(safe-area-inset-bottom, 0px)))' }}
           >
             {footer}
@@ -277,13 +422,16 @@ export const Drawer: React.FC<DrawerProps> = ({
 }) => {
   const titleId = useId();
   const drawerRef = useRef<HTMLElement | null>(null);
+  const drawerBodyRef = useRef<HTMLDivElement | null>(null);
+  const dragHandlers = useSheetDrag(open, drawerRef, drawerBodyRef, onClose);
   useEscape(open, onClose);
+  useAndroidBack(open, onClose, true, BACK_PRIORITY_DRAWER);
   useFocusTrap(open, drawerRef, true);
   if (!open) return null;
 
   return mountOverlay(
     <div
-      className="fixed inset-x-0 top-0 z-50 flex"
+      className="fixed inset-x-0 top-0 z-50 flex items-end justify-center md:items-stretch md:justify-start"
       // 抽屉同样跟随可视视口：编辑世界账本时软键盘不会把底部字段顶出屏幕
       style={{ top: 'var(--app-vv-top, 0px)', height: 'var(--app-vv-h, 100dvh)' }}
       role="dialog"
@@ -292,31 +440,38 @@ export const Drawer: React.FC<DrawerProps> = ({
     >
       <div
         className="fixed inset-0 bg-overlay backdrop-blur-xs"
-        style={{ transform: 'translateZ(0)' }}
+        style={{ transform: BASE_TRANSFORM }}
         onClick={onClose}
       />
       <aside
         ref={drawerRef}
         tabIndex={-1}
         className={cn(
-          'relative z-10 flex h-full min-h-0 flex-col bg-surface border-r border-line shadow-pop outline-none',
+          'starlore-drawer-panel relative z-10 flex min-h-0 max-h-[92%] flex-col overflow-hidden rounded-t-2xl border-t border-line bg-surface shadow-pop outline-none',
+          'md:h-full md:max-h-none md:rounded-none md:border-r md:border-t-0',
           widthClass
         )}
-        style={{ contain: 'layout paint', transform: 'translateZ(0)' }}
+        style={{ contain: 'layout paint', transform: BASE_TRANSFORM }}
       >
-        {!hideHeader && (
-          <header className="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
-            <h2 id={titleId} className="text-sm font-semibold text-fg">{title}</h2>
-            <div className="flex items-center gap-1">
-              {actions}
-              <IconButton label={closeLabel} onClick={onClose}>
-                <X className="w-4 h-4" />
-              </IconButton>
-            </div>
-          </header>
-        )}
+        <div className="shrink-0 touch-none md:touch-auto" {...dragHandlers}>
+          <div className="flex justify-center pb-0.5 pt-2 md:hidden" aria-hidden="true">
+            <span className="h-1.5 w-10 rounded-full bg-fg-subtle/50" />
+          </div>
+          {!hideHeader && (
+            <header className="starlore-sheet-header flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-3">
+              <h2 id={titleId} className="text-sm font-semibold text-fg">{title}</h2>
+              <div className="flex items-center gap-1">
+                {actions}
+                <IconButton label={closeLabel} onClick={onClose}>
+                  <X className="w-4 h-4" />
+                </IconButton>
+              </div>
+            </header>
+          )}
+        </div>
         {/* min-h-0 + overflow-y-auto：内容比屏幕高时抽屉主体自己滚，底部的按钮才拖得出来 */}
         <div
+          ref={drawerBodyRef}
           className={cn(
             'min-h-0 flex-1 overflow-y-auto overscroll-y-contain',
             bodyClassName
