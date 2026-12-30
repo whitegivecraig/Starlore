@@ -76,7 +76,7 @@ docker run -d --name starlore-relay --restart unless-stopped \
 
 ```bash
 git clone https://github.com/whitegivecraig/Starlore.git
-cd textai/server
+cd Starlore/server
 
 # 按需修改 docker-compose.yml 中的环境变量（如 SYNC_ALLOWED_ORIGIN）
 docker compose up -d

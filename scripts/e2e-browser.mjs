@@ -199,11 +199,18 @@ class CdpClient {
   }
 }
 
+const TRANSIENT_EVAL_ERR_RE =
+  /Inspected target navigated or closed|Execution context was destroyed|Cannot find context with specified id/i;
+
 async function waitForExpr(cdp, fnBody, label, timeoutMs = 10_000) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    const val = await cdp.eval(`(() => { ${fnBody} })()`);
-    if (val) return val;
+    try {
+      const val = await cdp.eval(`(() => { ${fnBody} })()`);
+      if (val) return val;
+    } catch (err) {
+      if (!TRANSIENT_EVAL_ERR_RE.test(String(err?.message || err))) throw err;
+    }
     await sleep(120);
   }
   const snapshot = await cdp.eval(`document.body.innerText.slice(-500)`).catch(() => '');

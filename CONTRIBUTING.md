@@ -1,6 +1,6 @@
 # 参与贡献（Contributing）
 
-感谢你关注并愿意参与 **星语剧场（Starlore / textai）** 的开发！无论是修一个错别字、反馈 Bug、完善文档，还是提交新功能 PR，都非常欢迎。
+感谢你关注并愿意参与 **星语剧场（Starlore）** 的开发！无论是修一个错别字、反馈 Bug、完善文档，还是提交新功能 PR，都非常欢迎。
 
 ---
 
@@ -10,7 +10,7 @@
 
 ```bash
 git clone https://github.com/whitegivecraig/Starlore.git
-cd textai
+cd Starlore
 npm install
 npm run dev        # 启动本地开发服务，默认 http://localhost:5173
 ```

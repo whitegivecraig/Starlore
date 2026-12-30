@@ -1,11 +1,25 @@
-# 星语剧场（Starlore / textai）
+# 星语剧场（Starlore）
 
 [![CI](https://github.com/whitegivecraig/Starlore/actions/workflows/ci.yml/badge.svg)](https://github.com/whitegivecraig/Starlore/actions/workflows/ci.yml)
+[![Web Demo](https://img.shields.io/badge/▶_在线试玩-GitHub_Pages-7b6cf6)](https://whitegivecraig.github.io/Starlore/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/whitegivecraig/Starlore?label=Download)](https://github.com/whitegivecraig/Starlore/releases/latest)
 
 > **一个本地优先、隐私安全的多角色 AI 互动剧场与角色扮演应用（Web / Windows / Android）。**
-> 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；原生兼容本地推理（LM Studio / Ollama）与 OpenAI / Claude / Gemini 协议，提供 **Web 静态包 / Windows 安装包与绿色单文件版 / Android APK** 全端交付。
+> 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；原生兼容本地推理（LM Studio / Ollama）与 OpenAI / Claude / Gemini 协议，提供 **在线 Web 版 / Windows 安装包与绿色单文件版 / Android APK** 全端交付。
+>
+> **▶ [在线试玩（免安装，打开即用）](https://whitegivecraig.github.io/Starlore/)** ｜ **[下载桌面端 / Android APK](https://github.com/whitegivecraig/Starlore/releases/latest)**
+> *(Web 版支持自带 DeepSeek / 硅基流动 / Gemini / OpenRouter 等允许 CORS 的接口直接体验；如需无 CORS 限制直连任意中转站或使用本地模型，推荐下载 Windows / Android 原生版。)*
+
+---
+
+## 🖼️ 界面预览
+
+| 多角色同场剧场主界面 | 角色卡工坊与导演 2.0 |
+| :---: | :---: |
+| ![多角色同场剧场主界面](docs/screenshots/main-theater.png) | ![角色卡工坊与导演 2.0](docs/screenshots/character-editor.png) |
+| **世界书管理与无损 / AI 提炼** | **上下文透视与花费省流诊断** |
+| ![世界书管理与提炼](docs/screenshots/worldbook.png) | ![上下文透视与花费诊断](docs/screenshots/context-inspector.png) |
 
 ---
 
@@ -35,13 +49,14 @@
 
 ## 🚀 快速开始
 
-### 方式一：直接下载安装包（开箱即用）
+### 方式一：在线试玩或下载安装包（开箱即用）
 
-前往 [GitHub Releases](https://github.com/whitegivecraig/Starlore/releases/latest) 下载：
-- **Windows 绿色单文件版**：`Starlore-Portable-x64.exe`（免安装，双击即用）
-- **Windows 安装版**：`Starlore-Setup-x64.exe` / `Starlore-x64.msi`
-- **Android 手机端**：`Starlore-Android-arm64.apk`
-- **Web 静态包**：`starlore-v<version>-web.zip`
+- **在线 Web 试玩（免安装）**：直接打开 [https://whitegivecraig.github.io/Starlore/](https://whitegivecraig.github.io/Starlore/)
+- 前往 [GitHub Releases](https://github.com/whitegivecraig/Starlore/releases/latest) 下载原生客户端（免 CORS 限制，支持本地模型与全量持久化）：
+  - **Windows 绿色单文件版**：`Starlore-Portable-x64.exe`（免安装，双击即用）
+  - **Windows 安装版**：`Starlore-Setup-x64.exe` / `Starlore-x64.msi`
+  - **Android 手机端**：`Starlore-Android-arm64.apk`
+  - **Web 静态包**：`starlore-v<version>-web.zip`
 
 ### 方式二：本地开发运行
 
@@ -49,7 +64,7 @@
 
 ```bash
 git clone https://github.com/whitegivecraig/Starlore.git
-cd textai
+cd Starlore
 npm install
 npm run dev        # 默认 http://localhost:5173（仅本机；内置跨域代理与同步中转）
 # 手机局域网同步：VITE_LAN_SYNC=1 npm run dev
