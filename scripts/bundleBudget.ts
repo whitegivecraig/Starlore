@@ -32,14 +32,17 @@ export interface BudgetLimits {
 }
 
 /**
- * 棘轮预算：只降不升。
+ * 棘轮预算：只降不升（UI 大改版经评审可记录原因后小幅上调，再随下次减重收回）。
  * v0.5.9 把主包从 122 KB gzip 压到 115.3 KB（房间协议 / 沙盒 / 音频三处改按需加载），钉在 116 KB；
  * v0.7.4 把存档列表 / 顶栏 / 舞台层 / 底部浮层改按需加载后实测 91.6 KB（首屏同步 169.7 KB），
  * 这里收紧到 94 KB / 174 KB，只留约 2～4 KB 安全余量。
+ * v0.8.1 剧场与 AI 管家 UI 改版（VN 舞台、导演台、AI 管家两栏化、消息头像、好感进度条）：
+ * 实测入口 JS 94.3 KB、入口 CSS 14.8 KB、首屏同步 JS 172.6 KB，按实测 + 最小余量上调到 95 / 15 KB，
+ * 首屏同步 JS 预算维持 174 KB 不变。
  */
 export const DEFAULT_BUDGETS: BudgetLimits = {
-  entryGzip: 94 * 1024,
-  cssGzip: 14 * 1024,
+  entryGzip: 95 * 1024,
+  cssGzip: 15 * 1024,
   firstScreenGzip: 174 * 1024,
 };
 

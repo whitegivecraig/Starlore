@@ -222,7 +222,7 @@ export const Composer: React.FC<ComposerProps> = ({
 
   return (
     <footer className="relative z-10 shrink-0 border-t border-line bg-raised/90 backdrop-blur-xs px-2.5 pt-2.5 pb-[max(0.625rem,var(--safe-bottom))] sm:px-3">
-      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
+      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,68rem)]')}>
       <ExtensionSlot slot="composer-bar" onSendDirective={onSendDirective} />
       {directiveMode && (
         <p className="px-1 pb-1.5 text-[11px] leading-relaxed text-success-fg">
@@ -277,10 +277,10 @@ export const Composer: React.FC<ComposerProps> = ({
 
       <div
         className={cn(
-          'rounded-2xl border bg-inset px-3 py-2 transition-colors',
+          'rounded-3xl border bg-inset px-3.5 py-2.5 shadow-soft transition-colors',
           directiveMode
             ? 'border-success-line focus-within:border-success'
-            : 'border-line focus-within:border-accent'
+            : 'border-line focus-within:border-accent-line'
         )}
       >
         <textarea
@@ -349,7 +349,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 'flex h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors cursor-pointer',
                 directiveMode || diceTrayOpen
                   ? 'border-success-line bg-success-soft text-success-fg'
-                  : 'border-line bg-hover text-fg-muted hover:text-fg'
+                  : 'border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg'
               )}
             >
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -433,7 +433,7 @@ export const Composer: React.FC<ComposerProps> = ({
               'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
               directiveMode
                 ? 'border-success-line bg-success-soft text-success-fg'
-                : 'border-line bg-hover text-fg-muted hover:text-fg'
+                : 'border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg'
             )}
           >
             <FastForward className="h-3.5 w-3.5" />
@@ -450,7 +450,7 @@ export const Composer: React.FC<ComposerProps> = ({
               'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
               privateMode
                 ? 'border-cast-line bg-cast-soft text-cast-fg'
-                : 'border-line bg-hover text-fg-muted hover:text-fg'
+                : 'border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg'
             )}
           >
             <EyeOff className="h-3.5 w-3.5" />
@@ -468,7 +468,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 'hidden h-8 shrink-0 items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:flex cursor-pointer',
                 diceTrayOpen
                   ? 'border-accent-line bg-accent-soft text-accent'
-                  : 'border-line bg-hover text-fg-muted hover:text-fg'
+                  : 'border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg'
               )}
             >
               <Dices className="h-3.5 w-3.5" />
@@ -488,7 +488,7 @@ export const Composer: React.FC<ComposerProps> = ({
                 'flex h-8 max-w-[132px] items-center gap-1 rounded-lg border px-2 text-[11px] transition-colors sm:max-w-[170px] cursor-pointer',
                 replyAsId
                   ? 'border-cast-line bg-cast-soft text-cast-fg'
-                  : 'border-line bg-hover text-fg-muted hover:text-fg'
+                  : 'border-transparent bg-transparent text-fg-muted hover:bg-hover hover:text-fg'
               )}
             >
               <Mic2 className="h-3.5 w-3.5 shrink-0" />
@@ -540,7 +540,7 @@ export const Composer: React.FC<ComposerProps> = ({
               onClick={() => (voiceInput.recording ? voiceInput.stop() : voiceInput.start())}
               disabled={isStreaming || voiceInput.transcribing}
               variant={voiceInput.recording ? 'danger' : 'secondary'}
-              className="h-8 w-8"
+              className="h-8 w-8 rounded-full"
             >
               {voiceInput.transcribing ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -572,7 +572,7 @@ export const Composer: React.FC<ComposerProps> = ({
                     : '发送（Ctrl/Cmd+Enter 发送，Enter 换行）'
                 }
                 aria-label="发送"
-                className="h-8 w-8 p-0"
+                className="h-8 w-8 rounded-full p-0 shadow-soft"
               >
                 <Send className="h-4 w-4" />
               </Button>

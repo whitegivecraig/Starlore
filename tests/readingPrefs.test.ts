@@ -47,8 +47,8 @@ test('默认阅读偏好与 v0.6.4 现状一致', () => {
   const vars = readingPrefsToCssVars(DEFAULT_READING_PREFS);
   assert.equal(vars['--reading-font-size'], '15px');
   assert.equal(vars['--reading-line-height'], '1.82');
-  assert.equal(vars['--reading-bubble-max'], 'min(92%, 46rem)');
-  assert.equal(vars['--reading-column-max'], '56rem');
+  assert.equal(vars['--reading-bubble-max'], 'min(92%, 58rem)');
+  assert.equal(vars['--reading-column-max'], '68rem');
   assert.equal(vars['--reading-font-family'], 'inherit');
 });
 
@@ -104,8 +104,8 @@ test('readingPrefsToCssVars：宽 / 铺满 / 衬线档位输出正确', () => {
   });
   assert.equal(wide['--reading-font-size'], '18px');
   assert.equal(wide['--reading-line-height'], '2.05');
-  assert.equal(wide['--reading-bubble-max'], 'min(94%, 54rem)');
-  assert.equal(wide['--reading-column-max'], '64rem');
+  assert.equal(wide['--reading-bubble-max'], 'min(94%, 66rem)');
+  assert.equal(wide['--reading-column-max'], '76rem');
   assert.match(wide['--reading-font-family'], /serif/);
 
   const full = readingPrefsToCssVars({

@@ -168,7 +168,8 @@ export const ChatView: React.FC<ChatViewProps> = ({
     }
     if (lastAssistantMsg.speakerName) {
       const lower = lastAssistantMsg.speakerName.trim().toLowerCase();
-      const byName = activeSessionCast.find((c) => c.name.trim().toLowerCase() === lower);
+      // 同名导入的配角会被重命名为「林小满（2）」，比对时兼容（N）后缀
+      const byName = activeSessionCast.find((c) => { const n = c.name.trim().toLowerCase(); return n === lower || n.replace(/（\d+）$/, '') === lower; });
       if (byName) return byName;
     }
     return activeCharacter;
@@ -621,9 +622,7 @@ export const ChatView: React.FC<ChatViewProps> = ({
         }
         pricing={pricingChip}
         autoRead={mediaConfig.voice.autoRead}
-        onToggleAutoRead={() =>
-          updateMediaConfig({ voice: { autoRead: !mediaConfig.voice.autoRead } })
-        }
+        onToggleAutoRead={() => updateMediaConfig({ voice: { autoRead: !mediaConfig.voice.autoRead } })}
         bgmOn={bgmOn}
         onToggleBgm={toggleBgm}
         demoMode={gen.demoMode}
@@ -633,8 +632,10 @@ export const ChatView: React.FC<ChatViewProps> = ({
         onOpenSettings={(tab) => onOpenSettings(tab)}
         onOpenStoryGraph={() => setStoryGraphOpen(true)}
         onOpenRoom={onOpenRoom}
-        theaterActive={theater.remaining !== 0}
+        theaterActive={theater.remaining !== 0 || theater.open}
         onToggleTheater={() => theater.setOpen((v) => !v)}
+        vnMode={activeSession.stageMode === 'vn'}
+        onToggleVnMode={() => updateSessionMeta(activeSession.id, { stageMode: activeSession.stageMode === 'vn' ? 'chat' : 'vn' })}
         onOpenWorkbench={onOpenWorkbench}
         onOpenChatFind={() => setFindOpen((v) => !v)}
         showMenuButton={showMenuButton}

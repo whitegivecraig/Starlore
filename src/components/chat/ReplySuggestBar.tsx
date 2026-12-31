@@ -39,7 +39,7 @@ export const ReplySuggestBar: React.FC<ReplySuggestBarProps> = ({
       data-reply-suggest="open"
       className="relative z-10 shrink-0 border-t border-line bg-raised/85 px-2.5 py-2 backdrop-blur-xs sm:px-3"
     >
-      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-4xl')}>
+      <div className={cn('mx-auto w-full', fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,68rem)]')}>
         <div className="mb-1.5 flex items-center gap-1.5 px-0.5">
           <Sparkles className="h-3 w-3 text-accent" />
           <span className="text-[11px] font-medium text-fg">接话选项</span>

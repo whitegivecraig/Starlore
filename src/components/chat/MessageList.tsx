@@ -8,6 +8,7 @@ import { Button } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
 import { MessageItem, type BubbleVariant } from './MessageItem.tsx';
 import type { useMessageActions } from './useMessageActions.ts';
+import { useAppEntities } from '../../store/useAppStore.ts';
 
 /** 生成流程里与单条消息展示相关的状态子集 */
 export interface MessageStreamState {
@@ -112,6 +113,24 @@ export const MessageList: React.FC<MessageListProps> = ({
   onOpenArchive,
 }) => {
   const total = messages.length;
+  const { activeCharacter, activeSessionCast } = useAppEntities();
+  /** 角色/配角消息左侧头像：先按 speakerId / speakerName 找在场配角，找不到就算主角 */
+  const avatarOf = (msg: ChatMessage): string | undefined => {
+    if (msg.kind === 'directive' || msg.role !== 'assistant') return undefined;
+    const name = msg.speakerName?.trim();
+    // 同名导入会被重命名为「沈默（2）」，比对时去掉尾部的（N）后缀
+    const base = (s: string) => s.trim().replace(/（\d+）$/, '').trim();
+    const hit = activeSessionCast.find(
+      (c) =>
+        (!!msg.speakerId && c.id === msg.speakerId) ||
+        (!!name && (c.name.trim() === name || base(c.name) === name))
+    );
+    if (hit) return hit.avatar || '';
+    if (name && name !== activeCharacter.name.trim() && name !== base(activeCharacter.name)) {
+      return '';
+    }
+    return activeCharacter.avatar || '';
+  };
   // 开场白备选：只在本场还没开聊时显示，避免聊到一半的剧情被换掉
   const showOpeningPicker =
     !!onPickOpening && openingGreetings.length > 1 && total === 1 && messages[0]?.role === 'assistant';
@@ -127,7 +146,7 @@ export const MessageList: React.FC<MessageListProps> = ({
         <div
           className={cn(
             'mx-auto flex w-full flex-col space-y-4',
-            fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,56rem)]'
+            fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,68rem)]'
           )}
         >
           {(messageRange.start > 0 || historyMode === 'anchor') && (
@@ -175,6 +194,7 @@ export const MessageList: React.FC<MessageListProps> = ({
                       ? msg.personaName || personaName
                       : msg.speakerName || characterName
                 }
+                speakerAvatar={avatarOf(msg)}
                 isolated={isIsolated(msg)}
                 isOpening={messageRange.start === 0 && index === 0 && msg.role === 'assistant'}
                 isLastAi={isLastAi}

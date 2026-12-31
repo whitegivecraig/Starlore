@@ -181,8 +181,9 @@ const useFocusTrap = (
     if (!active) return;
     const container = containerRef.current;
     if (container && !container.contains(document.activeElement)) {
-      const focusables = getFocusableElements(container);
-      (focusables[0] ?? container).focus({ preventScroll: true });
+      // 打开时把焦点放到浮层容器本身（tabIndex=-1，outline-none），而不是第一个按钮：
+      // 既保留键盘可达性（Tab 仍循环在浮层内），又不会一打开就出现粗蓝焦点环抢视线。
+      container.focus({ preventScroll: true });
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== 'Tab' || !containerRef.current) return;

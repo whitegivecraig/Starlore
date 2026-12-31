@@ -75,7 +75,7 @@ interface SecondaryItem {
 const PILL =
   'inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2 text-[11px] leading-none transition-colors cursor-pointer';
 const PILL_BORDER = `${PILL} border border-line bg-raised text-fg-muted hover:border-accent/50 hover:text-fg`;
-const PILL_GHOST = `${PILL} text-fg-muted hover:bg-ink/[0.06] hover:text-fg`;
+const PILL_GHOST = `${PILL} text-fg-muted hover:bg-hover hover:text-fg`;
 
 /** md 以上把舞台/地点留在状态栏，窄屏一律收进「更多」，避免挤成一排 */
 function useIsWide(query = '(min-width: 768px)') {
@@ -212,11 +212,11 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
       ? {
           key: 'stage',
           icon: <Clapperboard className="h-4 w-4" />,
-          label: '舞台',
+          label: '立绘舞台',
           badge: stageOpen
             ? { text: '展开中', tone: 'info' }
             : { text: '收起', tone: 'neutral' },
-          title: stageOpen ? '收起舞台视图' : '展开舞台视图',
+          title: stageOpen ? '收起立绘舞台窗口' : '展开立绘舞台窗口（角色动态立绘 / 3D / Live2D）',
           onSelect: act(onToggleStage),
         }
       : null;
@@ -241,7 +241,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
         label: 'VN 剧场模式',
         badge: vnMode
           ? { text: '开启中', tone: 'info' }
-          : { text: '对话流', tone: 'neutral' },
+          : { text: '未开启', tone: 'neutral' },
         title: vnMode ? '切回气泡对话流' : '切换到全屏视觉小说（VN）舞台',
         onSelect: act(onToggleVnMode),
       }
@@ -278,30 +278,55 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
         (x): x is SecondaryItem => x !== null
       );
 
+  const affectionPct = Math.min(100, Math.max(0, Math.round(mainAffection.score)));
+
   return (
     <div className="relative z-20 shrink-0 border-b border-line bg-surface/85 backdrop-blur-sm">
       <div className="flex items-center justify-between gap-2 px-3 py-1">
       <button
         type="button"
         onClick={onOpenArchive}
-        className="flex min-w-0 items-center gap-1.5 rounded-full bg-ink/[0.04] px-2 py-1 text-left transition-colors hover:bg-ink/[0.08] cursor-pointer"
+        className="flex min-w-0 items-center gap-2 rounded-xl px-1.5 py-1 text-left transition-colors hover:bg-hover cursor-pointer"
         title="查看本场剧场档案与好感度"
       >
-        <Heart className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+        <Heart className="h-3.5 w-3.5 shrink-0 fill-rose-500/80 text-rose-500" />
         {trackAffection ? (
           <>
-            <span className="truncate text-[11px] font-medium text-fg">{characterName}</span>
-            <Badge tone={mainAffection.tier.tone}>
-              {mainAffection.tier.label} · {mainAffection.score}
-            </Badge>
+            {/* 单行紧凑：角色名 · 好感进度条 · 数值 · 阶段 · 心情，低分时也留可见轨道与最小色点 */}
+            <span className="min-w-[2.25rem] max-w-[5.5rem] truncate text-[11px] font-medium text-fg sm:max-w-[10rem]">
+              {characterName}
+            </span>
+            <span
+              className="flex shrink-0 items-center gap-1.5"
+              title={`好感度 ${mainAffection.score} / 100 · ${mainAffection.tier.label}`}
+            >
+              <span className="relative h-1.5 w-10 shrink-0 overflow-hidden rounded-full bg-inset sm:w-20">
+                {affectionPct > 0 && (
+                  <span
+                    className="affection-bar-fill block h-full rounded-full transition-[width] duration-500"
+                    style={{ width: `max(${affectionPct}%, 4px)` }}
+                  />
+                )}
+              </span>
+              <span className="text-[11px] font-semibold leading-none tabular-nums text-fg">
+                {mainAffection.score}
+              </span>
+              <span className="text-[10px] leading-none text-fg-subtle">/100</span>
+              <span className="hidden max-w-[4.5rem] truncate text-[10px] leading-none text-fg-subtle sm:inline">
+                {mainAffection.tier.label}
+              </span>
+            </span>
             {mainAffection.mood && (
-              <span className="hidden truncate text-[11px] text-fg-subtle md:inline">
-                心情：{mainAffection.mood}
+              <span
+                className="hidden shrink-0 items-center rounded-full border border-line bg-raised px-2 py-0.5 text-[10px] leading-none text-fg-muted sm:inline-flex"
+                title={`当前心情：${mainAffection.mood}`}
+              >
+                心情 · {mainAffection.mood}
               </span>
             )}
             {ledgerLabel && (
               <span
-                className="hidden min-w-0 truncate text-[11px] text-fg-subtle md:inline"
+                className="hidden min-w-0 truncate text-[11px] text-fg-subtle lg:inline"
                 title={`当前世界状态：${ledgerLabel}`}
               >
                 {ledgerLabel}
@@ -327,7 +352,7 @@ export const SceneStatusBar: React.FC<SceneStatusBarProps> = ({
                 : `${PILL_GHOST}`
             }
           >
-            舞台
+            立绘舞台
           </button>
         )}
         {isWide && locationItem && locationCardOpen && (

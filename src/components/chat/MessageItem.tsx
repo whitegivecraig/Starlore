@@ -23,6 +23,7 @@ import type { ChatMessage, MessageImage } from '../../types/index.ts';
 import type { MessageActionId } from '../../utils/messageActionBar.ts';
 import { MessageContent } from '../MessageContent.tsx';
 import { MessageImageCard } from '../MessageImage.tsx';
+import { AvatarInline } from '../Avatar.tsx';
 import { Badge, Button, IconButton, Textarea } from '../ui/index.ts';
 import { cn } from '../ui/cn.ts';
 import { MessageMoreMenu } from './MessageMoreMenu.tsx';
@@ -47,6 +48,8 @@ interface MessageItemProps {
   /** 本条消息是否为检索跳转目标（命中标记加粗一档） */
   highlightActive?: boolean;
   speakerLabel: string;
+  /** 说话人头像（emoji 或图片 URL）：角色/配角消息左侧显示圆形头像，用户与旁白不显示 */
+  speakerAvatar?: string;
   isolated?: boolean;
   isOpening?: boolean; isLastAi?: boolean;
   /** 流式占位（内容还是「...」） */
@@ -122,6 +125,7 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
   highlightQuery,
   highlightActive = false,
   speakerLabel,
+  speakerAvatar,
   isolated,
   isOpening = false, isLastAi = false,
   isPending,
@@ -209,6 +213,19 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
     },
   });
 
+  /** 操作条图标按钮简写：key/label/图标/回调/可选禁用与附加类 */
+  const act = (
+    key: string,
+    label: string,
+    icon: React.ReactNode,
+    run: () => void,
+    opt?: { disabled?: boolean; cls?: string }
+  ) => (
+    <IconButton key={key} size="icon-sm" label={label} onClick={run} disabled={opt?.disabled} className={opt?.cls}>
+      {icon}
+    </IconButton>
+  );
+
   /**
    * 操作条按钮按用户偏好（显隐 + 顺序）渲染。
    * 返回 null 表示这条消息不适用该操作（例如主角发言没有「重新生成」）。
@@ -218,152 +235,54 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
       case 'swipe':
         if (isUser || swipeCount <= 1) return null;
         return (
-          <div
-            key="swipe"
-            className="mr-1 flex items-center gap-0.5 rounded-lg bg-hover px-1 py-0.5 text-[11px] text-fg-muted"
-          >
-            <IconButton size="icon-sm" label="上一版本" onClick={() => onSwitchSwipe(msg.id, -1)}>
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </IconButton>
-            <span className="px-1 tabular-nums">
-              {swipeIndex + 1}/{swipeCount}
-            </span>
-            <IconButton size="icon-sm" label="下一版本" onClick={() => onSwitchSwipe(msg.id, 1)}>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </IconButton>
+          <div key="swipe" className="mr-1 flex items-center gap-0.5 rounded-lg bg-hover px-1 py-0.5 text-[11px] text-fg-muted">
+            <IconButton size="icon-sm" label="上一版本" onClick={() => onSwitchSwipe(msg.id, -1)}><ChevronLeft className="h-3.5 w-3.5" /></IconButton>
+            <span className="px-1 tabular-nums">{swipeIndex + 1}/{swipeCount}</span>
+            <IconButton size="icon-sm" label="下一版本" onClick={() => onSwitchSwipe(msg.id, 1)}><ChevronRight className="h-3.5 w-3.5" /></IconButton>
           </div>
         );
       case 'regenerate':
         if (isUser || !canRegenerate) return null;
-        return (
-          <IconButton
-            key="regenerate"
-            size="icon-sm"
-            label="重新生成回复"
-            onClick={() => onRegenerate(msg.id)}
-            disabled={actionsDisabled}
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('regenerate', '重新生成回复', <RefreshCw className="h-3.5 w-3.5" />, () => onRegenerate(msg.id), { disabled: actionsDisabled });
       case 'continue':
         if (isUser || isPending) return null;
-        return (
-          <IconButton
-            key="continue"
-            size="icon-sm"
-            label="继续写下去"
-            onClick={() => onContinue(msg.id)}
-            disabled={actionsDisabled}
-          >
-            <Play className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('continue', '继续写下去', <Play className="h-3.5 w-3.5" />, () => onContinue(msg.id), { disabled: actionsDisabled });
       case 'replySuggest':
         if (isUser || isPending) return null;
-        return (
-          <IconButton
-            key="replySuggest"
-            size="icon-sm"
-            label="帮我想几条接话"
-            onClick={onSuggestReplies}
-            disabled={actionsDisabled}
-          >
-            <MessageSquarePlus className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('replySuggest', '帮我想几条接话', <MessageSquarePlus className="h-3.5 w-3.5" />, onSuggestReplies, { disabled: actionsDisabled });
       case 'speak':
         if (isUser || isPending) return null;
-        return (
-          <IconButton
-            key="speak"
-            size="icon-sm"
-            label={speakState === 'speaking' ? '停止朗读' : '朗读这段回复'}
-            onClick={() => onSpeak(msg, displayContent)}
-            className={speakState === 'speaking' ? 'text-info' : undefined}
-          >
-            {speakState === 'loading' ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : speakState === 'speaking' ? (
-              <Square className="h-3.5 w-3.5 fill-current" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5" />
-            )}
-          </IconButton>
+        return act(
+          'speak',
+          speakState === 'speaking' ? '停止朗读' : '朗读这段回复',
+          speakState === 'loading'
+            ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            : speakState === 'speaking'
+              ? <Square className="h-3.5 w-3.5 fill-current" />
+              : <Volume2 className="h-3.5 w-3.5" />,
+          () => onSpeak(msg, displayContent),
+          { cls: speakState === 'speaking' ? 'text-info' : undefined }
         );
       case 'image':
         if (isUser || isPending) return null;
-        return (
-          <IconButton
-            key="image"
-            size="icon-sm"
-            label="为这段剧情配图"
-            onClick={() => onOpenImageStudio(msg, displayContent)}
-          >
-            <ImagePlus className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('image', '为这段剧情配图', <ImagePlus className="h-3.5 w-3.5" />, () => onOpenImageStudio(msg, displayContent));
       case 'visibility':
         if (!onToggleVisibility && !canPick) return null;
-        return (
-          <IconButton
-            key="visibility"
-            size="icon-sm"
-            label={isPrivate ? '调整知情角色' : '仅对在场角色可见'}
-            onClick={openPicker}
-            className={isPrivate ? 'text-cast-fg' : undefined}
-          >
-            {isPrivate ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-          </IconButton>
-        );
+        return act('visibility', isPrivate ? '调整知情角色' : '仅对在场角色可见', isPrivate ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />, openPicker, { cls: isPrivate ? 'text-cast-fg' : undefined });
       case 'edit':
-        return (
-          <IconButton
-            key="edit"
-            size="icon-sm"
-            label="编辑消息"
-            onClick={() => onStartEdit(msg, displayContent)}
-          >
-            <Edit3 className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('edit', '编辑消息', <Edit3 className="h-3.5 w-3.5" />, () => onStartEdit(msg, displayContent));
       case 'copy':
-        return (
-          <IconButton key="copy" size="icon-sm" label="复制" onClick={() => onCopy(msg.id, displayContent)}>
-            {copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />}
-          </IconButton>
-        );
+        return act('copy', '复制', copied ? <Check className="h-3.5 w-3.5 text-success" /> : <Copy className="h-3.5 w-3.5" />, () => onCopy(msg.id, displayContent));
       case 'branch':
-        return (
-          <IconButton
-            key="branch"
-            size="icon-sm"
-            label="从此处分叉新剧情线"
-            onClick={() => onBranch(msg.id)}
-            className="px-1.5"
-          >
-            <GitBranch className="h-3.5 w-3.5" />
-          </IconButton>
-        );
+        return act('branch', '从此处分叉新剧情线', <GitBranch className="h-3.5 w-3.5" />, () => onBranch(msg.id), { cls: 'px-1.5' });
       case 'delete':
         if (!canDelete) return null;
         return (
           <span key="delete" className="ml-1.5">
             {confirmDelete ? (
-              <Button
-                size="xs"
-                variant="danger"
-                onClick={() => {
-                  setConfirmDelete(false);
-                  onDelete(msg.id);
-                }}
-              >
-                确认删除
-              </Button>
+              <Button size="xs" variant="danger" onClick={() => { setConfirmDelete(false); onDelete(msg.id); }}>确认删除</Button>
             ) : (
-              <IconButton size="icon-sm" label="删除消息" onClick={() => setConfirmDelete(true)}>
-                <Trash2 className="h-3.5 w-3.5" />
-              </IconButton>
+              <IconButton size="icon-sm" label="删除消息" onClick={() => setConfirmDelete(true)}><Trash2 className="h-3.5 w-3.5" /></IconButton>
             )}
           </span>
         );
@@ -371,6 +290,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         return null;
     }
   };
+
+  const showAvatar = !isUser && variant !== 'directive' && !!speakerAvatar;
 
   return (
     <div
@@ -381,6 +302,25 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
         isolated && 'opacity-45 transition-opacity hover:opacity-85'
       )}
     >
+      {/* 角色/配角气泡左侧：圆形头像（emoji 或图片），名字行与气泡在右侧内容列 */}
+      <div className={cn('flex w-full min-w-0', isUser ? 'justify-end' : 'items-start gap-2.5')}>
+        {showAvatar && (
+          <span
+            aria-hidden="true"
+            className="mt-0.5 hidden h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-line bg-raised text-base shadow-soft sm:flex"
+          >
+            <AvatarInline
+              value={speakerAvatar || ''}
+              className="flex h-full w-full items-center justify-center text-base leading-none"
+            />
+          </span>
+        )}
+        <div
+          className={cn(
+            'flex min-w-0 flex-1 flex-col',
+            isUser ? 'items-end' : 'items-start'
+          )}
+        >
       {/* 说话人 */}
       <div className="mb-1 flex items-center gap-1.5 px-1">
         <span className="text-[11px] font-medium text-fg-muted">{speakerLabel}</span>
@@ -466,6 +406,8 @@ export const MessageItem: React.FC<MessageItemProps> = React.memo(({
             </div>
           </>
         )}
+      </div>
+        </div>
       </div>
 
       {/* 导演 2.0：私密内心独白，默认折叠，不与正文抢注意力 */}

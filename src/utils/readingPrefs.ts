@@ -2,7 +2,7 @@
  * 正文阅读偏好（字号 / 行高 / 阅读宽度 / 字体）。
  *
  * 设计约定：
- * - 默认值与 v0.6.4 现状逐像素一致（15px、行高 1.82、气泡上限 min(92%, 46rem)、消息列 56rem、系统字体）；
+ * - 默认值为 15px、行高 1.82、气泡上限 min(92%, 58rem)、消息列 68rem、系统字体（大屏宽中间列两侧少留白）；
  * - 纯本地展示层偏好，只存 localStorage，不进 PersistedState、不随存档导出或同步；
  * - 纯逻辑模块：不 import React、不直接操作 DOM（CSS 应用在 hook 里做），便于单测。
  */
@@ -37,10 +37,10 @@ export const DEFAULT_READING_PREFS: ReadingPrefs = {
   fontFamily: 'system',
 };
 
-/** 各阅读宽度档位对应的气泡上限与消息列上限（standard 与现状完全一致） */
+/** 各阅读宽度档位对应的气泡上限与消息列上限 */
 export const READING_WIDTH_PRESETS: Record<ReadingWidth, { bubbleMax: string; columnMax: string }> = {
-  standard: { bubbleMax: 'min(92%, 46rem)', columnMax: '56rem' },
-  wide: { bubbleMax: 'min(94%, 54rem)', columnMax: '64rem' },
+  standard: { bubbleMax: 'min(92%, 58rem)', columnMax: '68rem' },
+  wide: { bubbleMax: 'min(94%, 66rem)', columnMax: '76rem' },
   full: { bubbleMax: '100%', columnMax: 'none' },
 };
 

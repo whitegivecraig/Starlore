@@ -78,6 +78,9 @@ interface TopBarProps {
   onOpenRoom?: () => void;
   theaterActive?: boolean;
   onToggleTheater?: () => void;
+  /** 当前是否处于 VN 全屏舞台（宽屏顶栏「对话流 | 舞台 | 挂机剧场」三段切换） */
+  vnMode?: boolean;
+  onToggleVnMode?: () => void;
   /** 打开 AI 管家 / 内置手册工作台（Ctrl/Cmd + K） */
   onOpenWorkbench?: () => void;
   /** 打开当前存档的聊天记录检索 */
@@ -143,6 +146,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onOpenRoom,
   theaterActive = false,
   onToggleTheater,
+  vnMode = false,
+  onToggleVnMode,
   onOpenWorkbench,
   onOpenChatFind,
   showMenuButton = true,
@@ -282,15 +287,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       }
     : null;
   const theaterItem: MoreItem | null = onToggleTheater
-    ? {
-        key: 'theater',
-        icon: <Clapperboard className="h-4 w-4" />,
-        label: 'AI 自主演戏（挂机剧场）',
-        badge: theaterActive
-          ? { text: '演戏中', tone: 'warn' }
-          : { text: '待机', tone: 'off' },
-        onSelect: runItem(onToggleTheater),
-      }
+    ? { key: 'theater', icon: <Clapperboard className="h-4 w-4" />, label: 'AI 自主演戏（挂机剧场）', badge: theaterActive ? { text: '演戏中', tone: 'warn' } : { text: '待机', tone: 'off' }, onSelect: runItem(onToggleTheater) }
     : null;
   const autoReadItem: MoreItem = {
     key: 'auto-read',
@@ -342,7 +339,7 @@ export const TopBar: React.FC<TopBarProps> = ({
     key: 'density-toggle',
     icon: <SlidersHorizontal className="h-4 w-4" />,
     label:
-      visibility.density === 'clean' ? '显示全部工具（完整顶栏）' : '精简顶栏（只看核心入口）',
+      visibility.density === 'clean' ? '显示全部工具' : '精简顶栏（只看核心）',
     badge: {
       text: visibility.density === 'clean' ? '精简中' : '完整',
       tone: visibility.density === 'clean' ? 'off' : 'on',
@@ -385,7 +382,6 @@ export const TopBar: React.FC<TopBarProps> = ({
       ? [
           ...(surfaceFeature('personas') ? [] : [personasItem]),
           ...(surfaceFeature('plot') ? [] : [plotItem]),
-          ...(!surfaceFeature('theater') ? optionalItem(theaterItem) : []),
           ...(surfaceFeature('media') ? [] : [autoReadItem, ...optionalItem(bgmItem)]),
           ...(!surfaceFeature('media') ? [themeItem] : []),
         ]
@@ -447,12 +443,27 @@ export const TopBar: React.FC<TopBarProps> = ({
     </>
   );
 
+  /** 顶栏三段切换按钮：选中态浅紫底 + 紫描边 */
+  const segCls = (active: boolean) =>
+    cn('inline-flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] leading-none transition-colors', active ? 'bg-accent-soft font-medium text-accent seg-active-ring' : 'text-fg-muted hover:bg-hover hover:text-fg');
+  const chatViewActive = !vnMode && !theaterActive;
+  /** 分组下拉菜单（窄屏「更多操作」/ 宽屏「更多玩法」共用同一套弹层结构） */
+  const renderDropdown = (label: string, sections: MoreSection[]) =>
+    moreOpen && (
+      <>
+        <div className="fixed inset-0 z-20" onClick={() => setMoreOpen(false)} aria-hidden="true" />
+        <div role="menu" aria-label={label} className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop">
+          {renderMoreSections(sections)}
+        </div>
+      </>
+    );
+
   return (
     <header
-      className="relative z-30 flex shrink-0 items-center justify-between gap-1 border-b border-line bg-raised/90 px-2 pb-2 backdrop-blur-md sm:gap-2 sm:px-2.5"
+      className="@container relative z-30 flex shrink-0 flex-wrap items-center justify-between gap-1 border-b border-line bg-raised/90 px-2 pb-2 backdrop-blur-md sm:gap-2 sm:px-2.5"
       style={{ paddingTop: 'max(0.5rem, var(--safe-top, env(safe-area-inset-top, 0px)))' }}
     >
-      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-1 sm:gap-2 sm:@max-[1080px]:basis-full">
         {leadingExtra}
         {showMenuButton && (
           <IconButton
@@ -467,20 +478,20 @@ export const TopBar: React.FC<TopBarProps> = ({
         <button
           type="button"
           onClick={() => onOpenSettings('characters')}
-          className="group flex min-w-0 items-center gap-2 rounded-xl px-0.5 py-0.5 text-left transition-colors hover:bg-hover cursor-pointer sm:gap-2.5 sm:px-1"
+          className="group flex min-w-0 items-center gap-2 overflow-hidden rounded-xl px-0.5 py-0.5 text-left transition-colors hover:bg-hover cursor-pointer sm:gap-2.5 sm:px-1"
         >
           <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full border border-accent-line bg-accent-soft text-base sm:h-9 sm:w-9 sm:text-lg">
             <AvatarInline value={avatarOverride || character.avatar} className="h-full w-full text-lg flex items-center justify-center" />
           </span>
-          <span className="min-w-0">
-            <span className="flex items-center gap-1.5">
+          <span className="min-w-0 overflow-hidden">
+            <span className="flex min-w-0 items-center gap-1.5">
               <span className="truncate text-sm font-semibold text-fg transition-colors group-hover:text-accent">
                 {character.name}
               </span>
               {worldbookName && (
-                <span className="hidden shrink-0 items-center gap-1 rounded-md border border-warn-line bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-fg sm:inline-flex">
-                  <BookOpen className="h-3 w-3" />
-                  {worldbookName}
+                <span className="hidden max-w-[11rem] shrink-0 items-center gap-1 rounded-md border border-warn-line bg-warn-soft px-1.5 py-0.5 text-[11px] text-warn-fg sm:inline-flex">
+                  <BookOpen className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{worldbookName}</span>
                 </span>
               )}
             </span>
@@ -491,28 +502,30 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      <div className="flex shrink-0 items-center gap-0.5">
-        {/* 峰谷价：宽屏独立胶囊；窄屏并入余额胶囊的短后缀，峰时不占位 */}
+      <div className="flex shrink-0 items-center gap-0.5 sm:@max-[1080px]:w-full sm:@max-[1080px]:justify-end sm:@max-[1080px]:border-t sm:@max-[1080px]:border-line/60 sm:@max-[1080px]:pt-1.5">
+        {/* 峰谷价：宽屏独立胶囊；窄屏并入余额胶囊的短后缀，峰时不占位；中间列很窄时先收起来 */}
         {pricing && (
-          <button
-            type="button"
-            onClick={() => onOpenSettings('api')}
-            title={pricing.title}
-            aria-label={`峰谷定价 ${pricing.label}`}
-            className={cn(
-              'shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:brightness-110 cursor-pointer sm:px-2 sm:py-1',
-              pricing.offPeak
-                ? 'border-success-line bg-success-soft text-success-fg'
-                : 'border-line bg-hover text-fg-subtle',
-              balanceLabel ? 'hidden sm:inline-flex' : 'inline-flex'
-            )}
-          >
-            <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
-            <span className="hidden whitespace-nowrap leading-none sm:inline">{pricing.label}</span>
-            {pricing.shortLabel && (
-              <span className="whitespace-nowrap leading-none sm:hidden">{pricing.shortLabel}</span>
-            )}
-          </button>
+          <span className="inline-flex sm:@max-[700px]:hidden">
+            <button
+              type="button"
+              onClick={() => onOpenSettings('api')}
+              title={pricing.title}
+              aria-label={`峰谷定价 ${pricing.label}`}
+              className={cn(
+                'shrink-0 items-center gap-1 rounded-full border px-1.5 py-0.5 text-[11px] tabular-nums transition-colors hover:brightness-110 cursor-pointer sm:px-2 sm:py-1',
+                pricing.offPeak
+                  ? 'border-success-line bg-success-soft text-success-fg'
+                  : 'border-line bg-hover text-fg-subtle',
+                balanceLabel ? 'hidden sm:inline-flex' : 'inline-flex'
+              )}
+            >
+              <Clock className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
+              <span className="hidden whitespace-nowrap leading-none sm:inline">{pricing.label}</span>
+              {pricing.shortLabel && (
+                <span className="whitespace-nowrap leading-none sm:hidden">{pricing.shortLabel}</span>
+              )}
+            </button>
+          </span>
         )}
 
         {/* 余额：全端可见（没有值就整块不渲染、不占位），窄屏走短胶囊，点进设置-接口页 */}
@@ -536,17 +549,9 @@ export const TopBar: React.FC<TopBarProps> = ({
         {/* 窄屏紧凑栏：管家（带文字）/ 设置 / 更多 */}
         <div className="flex items-center gap-0.5 sm:hidden">
           {onOpenWorkbench && (
-            <button
-              type="button"
-              onClick={onOpenWorkbench}
-              title="AI 管家 / 内置手册（Ctrl + K）"
-              aria-label="AI 管家 / 内置手册"
-              className="flex shrink-0 items-center gap-1 rounded-xl border border-accent-line bg-accent-soft px-2 py-1.5 text-[11px] font-medium text-fg transition-colors hover:brightness-110 cursor-pointer"
-            >
+            <button type="button" onClick={onOpenWorkbench} title="AI 管家 / 内置手册（Ctrl + K）" aria-label="AI 管家 / 内置手册" className="flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-accent-line bg-accent-soft px-2 py-1.5 text-[11px] font-medium text-fg transition-colors hover:brightness-110">
               <Sparkles className="h-4 w-4 text-accent" />
-              <span className="whitespace-nowrap">
-                <span className="hidden min-[390px]:inline">AI </span>管家
-              </span>
+              <span className="whitespace-nowrap"><span className="hidden min-[390px]:inline">AI </span>管家</span>
             </button>
           )}
 
@@ -569,22 +574,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               <EllipsisVertical className="h-4 w-4" />
             </IconButton>
 
-            {moreOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20"
-                  onClick={() => setMoreOpen(false)}
-                  aria-hidden="true"
-                />
-                <div
-                  role="menu"
-                  aria-label="更多操作"
-                  className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
-                >
-                  {renderMoreSections(narrowSections)}
-                </div>
-              </>
-            )}
+            {renderDropdown('更多操作', narrowSections)}
           </div>
         </div>
 
@@ -593,6 +583,23 @@ export const TopBar: React.FC<TopBarProps> = ({
           次级入口按「用到过才显现」自动展开，其余收进「更多玩法」，一键仍可达。
         */}
         <div className="hidden items-center gap-0.5 sm:flex">
+          {/* 剧场视图三段切换：对话流 | 舞台（VN）| 挂机剧场（导演台） */}
+          <div role="group" aria-label="剧场视图" className="mr-1 flex shrink-0 items-center gap-0.5 rounded-xl border border-line bg-inset/70 p-0.5">
+            <button type="button" aria-pressed={chatViewActive} onClick={() => { if (vnMode) onToggleVnMode?.(); if (theaterActive) onToggleTheater?.(); }} className={segCls(chatViewActive)}>
+              对话流
+            </button>
+            {onToggleVnMode && (
+              <button type="button" aria-pressed={vnMode} onClick={onToggleVnMode} className={segCls(vnMode)}>
+                舞台
+              </button>
+            )}
+            {onToggleTheater && (
+              <button type="button" aria-pressed={theaterActive} onClick={onToggleTheater} className={segCls(theaterActive)}>
+                {theaterActive && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-success" />}
+                挂机剧场
+              </button>
+            )}
+          </div>
           <IconButton label="世界观 / 世界书" onClick={() => onOpenSettings('worldbooks')}>
             <BookOpen className="h-4 w-4" />
           </IconButton>
@@ -618,16 +625,6 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenStoryGraph}
             >
               <GitBranch className="h-4 w-4" />
-            </IconButton>
-          )}
-          {onToggleTheater && surfaceFeature('theater') && (
-            <IconButton
-              label={theaterActive ? 'AI 自主演戏中（点击打开导演台）' : 'AI 自主演戏（挂机剧场）'}
-              aria-pressed={theaterActive}
-              onClick={onToggleTheater}
-              variant={theaterActive ? 'info' : 'ghost'}
-            >
-              <Clapperboard className="h-4 w-4" />
             </IconButton>
           )}
           {onOpenRoom && (
@@ -700,28 +697,14 @@ export const TopBar: React.FC<TopBarProps> = ({
               <SlidersHorizontal className="h-4 w-4" />
             </IconButton>
 
-            {moreOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20"
-                  onClick={() => setMoreOpen(false)}
-                  aria-hidden="true"
-                />
-                <div
-                  role="menu"
-                  aria-label="更多玩法"
-                  className="absolute right-0 top-full z-30 mt-1 max-h-[70vh] w-60 overflow-y-auto rounded-xl border border-line bg-raised p-1 shadow-pop"
-                >
-                  {renderMoreSections(wideOverflowSections)}
-                </div>
-              </>
-            )}
+            {renderDropdown('更多玩法', wideOverflowSections)}
           </div>
           {settingsButton}
           {onOpenWorkbench && (
-            <IconButton label="AI 管家 / 内置手册（Ctrl + K）" onClick={onOpenWorkbench}>
-              <Sparkles className="h-4 w-4" />
-            </IconButton>
+            <button type="button" onClick={onOpenWorkbench} title="AI 管家 / 内置手册（Ctrl + K）" aria-label="AI 管家 / 内置手册（Ctrl + K）" className="ml-0.5 flex shrink-0 cursor-pointer items-center gap-1 rounded-xl border border-accent-line bg-accent-soft px-2.5 py-1.5 text-[11px] font-medium text-fg transition-colors hover:brightness-110 sm:@max-[700px]:px-1.5">
+              <Sparkles className="h-3.5 w-3.5 text-accent" />
+              <span className="whitespace-nowrap sm:@max-[700px]:hidden">AI 管家</span>
+            </button>
           )}
         </div>
       </div>

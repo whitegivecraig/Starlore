@@ -309,7 +309,7 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
 
       {(liveEntries.length > 0 || gen.omittedCount > 0) && (
         <LiveWorldbookStrip titles={liveEntries} omittedCount={gen.omittedCount}
-          onOpenInspector={onOpenInspector} />
+          onOpenInspector={onOpenInspector} fullWidth={contentFullWidth} />
       )}
 
       {(pendingChecks.length > 0 || diceTrayOpen) && (
@@ -328,7 +328,8 @@ export const ChatOverlays: React.FC<ChatOverlaysProps> = ({
             isStreaming={gen.isStreaming} mainCharacter={activeCharacter} cast={activeSessionCast}
             onChangeGoal={theater.setGoal} onChangeTotal={theater.setTotal} onChangeDelaySec={theater.setDelaySec}
             onChangeSpeakerId={theater.setSpeakerId} onStart={theater.start}
-            onStop={() => { theater.stop(); gen.stop(); }} onClose={() => theater.setOpen(false)} />
+            onStop={() => { theater.stop(); gen.stop(); }} onClose={() => theater.setOpen(false)}
+            onOpen={() => theater.setOpen(true)} />
         </OverlayPanel>
       )}
 

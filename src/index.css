@@ -24,11 +24,11 @@
 
 :root {
 
-  /* 正文阅读偏好缺省值（必须与 v0.6.4 现状一致；由 useReadingPrefs 按用户偏好覆盖） */
+  /* 正文阅读偏好缺省值（由 useReadingPrefs 按用户偏好覆盖） */
   --reading-font-size: 15px;
   --reading-line-height: 1.82;
-  --reading-bubble-max: min(92%, 46rem);
-  --reading-column-max: 56rem;
+  --reading-bubble-max: min(92%, 58rem);
+  --reading-column-max: 68rem;
   --reading-font-family: inherit;
 
   /* 层级：app 页面底 → surface 主容器 → raised 卡片/顶底栏 → inset 输入框内壁 */
@@ -418,7 +418,7 @@
 /* ── 复用样式：气泡与卡片 ─────────────────────────────────── */
 
 .bubble {
-  max-width: var(--reading-bubble-max, min(92%, 46rem));
+  max-width: var(--reading-bubble-max, min(92%, 58rem));
   border-radius: 1.125rem;
   padding: 0.625rem 0.875rem;
   line-height: 1.7;
@@ -433,6 +433,9 @@
   color: var(--bubble-user-fg);
   border-top-right-radius: 0.3rem;
   box-shadow: var(--shadow-soft);
+  /* 用户气泡略收窄，长发言不把整行占满，与角色气泡形成节奏 */
+  max-width: min(88%, 38rem);
+  padding: 0.7rem 0.95rem;
 }
 
 .bubble-other {
@@ -547,4 +550,88 @@
   /* 长对话里屏幕外的消息跳过排版与绘制；记住上次渲染高度，滚动时不会来回跳 */
   content-visibility: auto;
   contain-intrinsic-size: auto 120px;
+}
+
+/* ── 视觉小说舞台（VN）：夜色舞台底、聚光暗角、毛玻璃对话框 ── */
+/* VN 舞台恒为夜色底：把组件用到的主题令牌锁回深色值，浅色主题/皮肤下文字与按钮仍可读 */
+.vn-stage {
+  color-scheme: dark;
+  --fg: #e9ebf4;
+  --fg-muted: #a3abbf;
+  --fg-subtle: #7d8599;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --bg-raised: #161926;
+  --bg-hover: rgba(255, 255, 255, 0.08);
+  --accent: #8577f8;
+  --accent-soft: rgba(133, 119, 248, 0.16);
+  --accent-line: rgba(133, 119, 248, 0.42);
+  --art: #e879f9;
+  --art-soft: rgba(232, 121, 249, 0.14);
+  --art-line: rgba(232, 121, 249, 0.3);
+  --art-fg: #f5d0fe;
+  --success-soft: rgba(52, 211, 153, 0.12);
+  --success-line: rgba(52, 211, 153, 0.28);
+  --success-fg: #a7f3d0;
+  --warn-soft: rgba(251, 191, 36, 0.12);
+  --warn-line: rgba(251, 191, 36, 0.28);
+  --warn-fg: #fde3a1;
+  --danger-soft: rgba(251, 113, 133, 0.14);
+  --danger-line: rgba(251, 113, 133, 0.3);
+  --danger-fg: #fecdd3;
+  --info-soft: rgba(56, 189, 248, 0.12);
+  --info-line: rgba(56, 189, 248, 0.28);
+  --info-fg: #bae6fd;
+}
+
+.vn-stage-fallback {
+  background:
+    radial-gradient(110% 70% at 50% 105%, rgba(133, 119, 248, 0.28) 0%, transparent 62%),
+    radial-gradient(60% 45% at 50% 36%, rgba(120, 142, 255, 0.18) 0%, transparent 72%),
+    linear-gradient(180deg, #0c1022 0%, #070913 55%, #04050a 100%);
+}
+
+.vn-stage-vignette {
+  background: radial-gradient(115% 90% at 50% 42%, transparent 52%, rgba(0, 0, 0, 0.62) 100%);
+  pointer-events: none;
+}
+
+/* 当前发言者的圆形立绘徽章：径向高光底 + 紫色外圈 + 柔光 */
+.vn-portrait-active {
+  background: radial-gradient(circle at 30% 25%, rgba(232, 121, 249, 0.32), rgba(18, 20, 38, 0.78) 72%);
+  box-shadow: 0 0 0 4px rgba(240, 171, 252, 0.15), 0 0 64px -14px rgba(232, 121, 249, 0.7);
+}
+
+/* 当前发言者立绘/徽章呼吸光晕 */
+.vn-speaker-glow {
+  animation: vn-glow 2.8s ease-in-out infinite;
+}
+
+@keyframes vn-glow {
+  0%,
+  100% {
+    opacity: 0.65;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+}
+
+/* 挂机剧场导演台：浮在输入区上方时的一点顶部高光 */
+.theater-director-card {
+  background:
+    linear-gradient(180deg, rgba(133, 119, 248, 0.1) 0%, transparent 42%),
+    var(--bg-raised);
+}
+
+/* 顶栏「对话流 | 舞台 | 挂机剧场」选中的内描边 */
+.seg-active-ring {
+  box-shadow: inset 0 0 0 1px var(--accent-line);
+}
+
+/* 好感度进度条：玫粉到主题紫的渐变填充 */
+.affection-bar-fill {
+  background: linear-gradient(90deg, #fb7185, var(--accent));
 }

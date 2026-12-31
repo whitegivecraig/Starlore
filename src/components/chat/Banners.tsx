@@ -18,7 +18,7 @@ import type { Character } from '../../types/index.ts';
 import { shouldOfferConnectionCheck } from '../../utils/connectionError.ts';
 import { isLocalBaseUrl } from '../../utils/llmClient.ts';
 import { AvatarInline } from '../Avatar.tsx';
-import { Alert, Button, IconButton } from '../ui/index.ts';
+import { Alert, Button, IconButton, cn } from '../ui/index.ts';
 import type { SidecarHintReason } from '../../utils/sidecarHint.ts';
 import type { SettingsTab } from './types.ts';
 import { useAppConfig, useAppSessionMeta } from '../../store/useAppStore.ts';
@@ -41,17 +41,15 @@ export const DemoBanner: React.FC<{
   <button
     type="button"
     onClick={() => onOpenSettings('api', 'api-connection', { openWizard: true })}
-    className="relative z-10 flex shrink-0 items-center justify-between gap-2 border-b border-warn-line bg-warn-soft px-3 py-1.5 text-left transition-colors hover:brightness-110 cursor-pointer"
+    className="relative z-10 flex shrink-0 items-center justify-center gap-2 border-b border-warn-line/40 bg-warn-soft/40 px-3 py-1 text-[11px] text-warn-fg/90 transition-colors hover:bg-warn-soft/70 cursor-pointer"
   >
-    <span className="flex min-w-0 items-center gap-1.5 text-xs text-warn-fg">
-      <Sparkles className="h-3.5 w-3.5 shrink-0" />
-      <span className="truncate">
-        {isLocalBaseUrl(baseUrl)
-          ? `还没连上本地服务（${baseUrl.replace(/^https?:\/\//, '')}）：启动后自动识别模型`
-          : '当前为离线演示模式，可先体验界面'}
-      </span>
+    <Sparkles className="h-3 w-3 shrink-0 opacity-80" />
+    <span className="truncate">
+      {isLocalBaseUrl(baseUrl)
+        ? `还没连上本地服务（${baseUrl.replace(/^https?:\/\//, '')}）：启动后自动识别模型`
+        : '当前为离线演示模式，可先体验界面'}
     </span>
-    <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-warn-line bg-raised/70 px-2 py-0.5 text-[11px] font-medium text-warn-fg">
+    <span className="inline-flex shrink-0 items-center gap-0.5 font-medium underline underline-offset-2">
       {isLocalBaseUrl(baseUrl) ? '检查连接' : '30 秒接入'}
       <ChevronRight className="h-3 w-3" />
     </span>
@@ -159,47 +157,46 @@ export const LiveWorldbookStrip: React.FC<{
   titles: string[];
   omittedCount?: number;
   onOpenInspector?: () => void;
-}> = ({ titles, omittedCount = 0, onOpenInspector }) => {
-  // 激活条目过多时只露前 3 个，其余收敛成「+N」，避免长串标签把输入区上方撑满
-  const shownTitles = titles.slice(0, 3);
-  const hiddenTitleCount = Math.max(0, titles.length - shownTitles.length);
+  fullWidth?: boolean; // 与输入区对齐：默认居中 max-w-4xl，全宽模式跟随输入区铺满
+}> = ({ titles, omittedCount = 0, onOpenInspector, fullWidth = false }) => {
+  // 输入区上方只留一个「已激活世界书 · N」折叠入口，点开才展开条目，不再把上方撑成一排标签
+  const [expanded, setExpanded] = useState(false);
+  if (titles.length === 0 && omittedCount <= 0) return null;
   return (
-  <div className="no-scrollbar relative z-10 flex items-center gap-1.5 overflow-x-auto px-3 pb-1.5">
-    {shownTitles.length > 0 && (
-      <>
-        <span className="flex shrink-0 items-center gap-1 text-[11px] text-warn-fg">
+    <div className={cn('relative z-10 mx-auto flex w-full flex-wrap items-center gap-1.5 px-3 pb-1.5', fullWidth ? 'max-w-none' : 'max-w-[var(--reading-column-max,68rem)]')}>
+      {titles.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+          title={titles.join('、')}
+          className="inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-warn-line/70 bg-warn-soft/60 px-2 text-[11px] leading-none text-warn-fg transition-colors hover:bg-warn-soft"
+        >
           <BookOpen className="h-3 w-3" />
-          已激活世界书:
-        </span>
-        {shownTitles.map((title) => (
+          已激活世界书 · {titles.length}
+          <ChevronRight className={cn('h-3 w-3 transition-transform', expanded && 'rotate-90')} />
+        </button>
+      )}
+      {expanded &&
+        titles.map((title) => (
           <span
             key={title}
-            className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
+            className="shrink-0 rounded-full border border-warn-line/70 bg-warn-soft/60 px-2 py-0.5 text-[11px] text-warn-fg"
           >
             {title}
           </span>
         ))}
-        {hiddenTitleCount > 0 && (
-          <span
-            title={titles.slice(3).join('、')}
-            className="shrink-0 rounded-full border border-warn-line bg-warn-soft px-2 py-0.5 text-[11px] text-warn-fg"
-          >
-            +{hiddenTitleCount}
-          </span>
-        )}
-      </>
-    )}
-    {omittedCount > 0 && onOpenInspector && (
-      <button
-        type="button"
-        onClick={onOpenInspector}
-        title="查看本轮上下文透视与被摘要/RAG 接力的历史片段"
-        className="ml-auto flex shrink-0 items-center gap-1 rounded-full border border-info-line bg-info-soft px-2 py-0.5 text-[11px] text-info-fg transition-colors hover:brightness-110 cursor-pointer"
-      >
-        <Layers className="h-3 w-3" />
-        记忆接力 +{omittedCount}
-      </button>
-    )}
+      {omittedCount > 0 && onOpenInspector && (
+        <button
+          type="button"
+          onClick={onOpenInspector}
+          title="查看本轮上下文透视与被摘要/RAG 接力的历史片段"
+          className="ml-auto flex shrink-0 cursor-pointer items-center gap-1 rounded-full border border-info-line bg-info-soft px-2 py-0.5 text-[11px] text-info-fg transition-colors hover:brightness-110"
+        >
+          <Layers className="h-3 w-3" />
+          记忆接力 +{omittedCount}
+        </button>
+      )}
     </div>
   );
 };
