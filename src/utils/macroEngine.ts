@@ -114,6 +114,8 @@ export function extractVariableUpdates(
     }
     cleaned = cleaned.slice(0, unclosedMatch.index);
   }
+  // 截断在开标签本身（如 `<UpdateVar`）时同样剥离，避免半截标签泄漏到正文
+  cleaned = cleaned.replace(/<UpdateV[a-zA-Z]*$/i, '');
 
   const guarded = changed ? guardVariableUpdates(baseVars, nextVars).variables : nextVars;
   return {

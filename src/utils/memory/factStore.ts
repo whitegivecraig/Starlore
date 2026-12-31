@@ -10,6 +10,14 @@ import type {
   SessionFactOrigin,
   SessionFactStatus,
 } from '../../types/memory.ts';
+import { isAffectionVarKey, isExtContextVarKey, isMoodVarKey } from '../varDiff.ts';
+
+/** 过滤被模型误抽成事实的内部变量键（如 `角色_好感`、`角色_心情`、`ext_ctx:*`、`__global__:*`） */
+function isInternalVarFactSubject(subject: string): boolean {
+  const s = subject.trim();
+  if (isExtContextVarKey(s) || s.startsWith('__global__:')) return true;
+  return s.includes('_') && (isAffectionVarKey(s) || isMoodVarKey(s));
+}
 
 /** 单个会话最多保留的事实条数 */
 export const MAX_SESSION_FACTS = 160;
@@ -77,7 +85,7 @@ export function normalizeSessionFact(raw: unknown): SessionFact | null {
   const record = asRecord(raw);
   if (!record) return null;
   const subject = clipCodePoints(text(record.subject), 24);
-  if ([...subject].length < 2) return null;
+  if ([...subject].length < 2 || isInternalVarFactSubject(subject)) return null;
 
   const kind = KINDS.includes(record.kind as SessionFactKind) ? (record.kind as SessionFactKind) : 'clue';
   const status = STATUSES.includes(record.status as SessionFactStatus)

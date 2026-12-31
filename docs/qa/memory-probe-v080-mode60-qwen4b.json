@@ -1,0 +1,575 @@
+{
+  "generatedAt": "2026-12-31T04:08:12.353Z",
+  "tool": "dogfood-memory-probe",
+  "version": "0.7.6",
+  "mode": "60",
+  "backend": "live",
+  "model": "qwen/qwen3-vl-4b",
+  "baseUrl": "http://127.0.0.1:1234/v1",
+  "turns": 60,
+  "episodeChunk": 16,
+  "episodesSealed": 8,
+  "guardCapturedFacts": 0,
+  "factsLedger": [
+    {
+      "subject": "青雀",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "静坐区",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "霜盐",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "星语向导",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "酒杯",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "账簿",
+      "kind": "item",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "后门",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "母亲遗言",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "铁锚客栈",
+      "kind": "entity",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "子时三刻",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "灰鲸号",
+      "kind": "place",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "星语向导_心情",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    },
+    {
+      "subject": "星语向导_好感",
+      "kind": "promise",
+      "status": "active",
+      "origin": "llm"
+    }
+  ],
+  "samples": [
+    {
+      "turn": 20,
+      "chars": 5287,
+      "buildMs": 0.64
+    },
+    {
+      "turn": 40,
+      "chars": 5704,
+      "buildMs": 0.56
+    },
+    {
+      "turn": 60,
+      "chars": 5817,
+      "buildMs": 1.11
+    }
+  ],
+  "paraphrases": [],
+  "lastMemoryStats": {
+    "episodeCount": 7,
+    "injectedEpisodes": 2,
+    "activeFactCount": 13,
+    "pinnedFactCount": 0,
+    "triggeredFactCount": 8,
+    "legacyIncluded": false,
+    "totalChars": 1312
+  },
+  "buildTiming": {
+    "sampleEvery": 20,
+    "samples": [
+      {
+        "turn": 20,
+        "chars": 5287,
+        "buildMs": 0.64
+      },
+      {
+        "turn": 40,
+        "chars": 5704,
+        "buildMs": 0.56
+      },
+      {
+        "turn": 60,
+        "chars": 5817,
+        "buildMs": 1.11
+      }
+    ],
+    "avgTailBuildMs": 0,
+    "p95TailBuildMs": 0,
+    "lastBuildMs": 1.11
+  },
+  "rows": [
+    {
+      "turn": 1,
+      "promptChars": 1584,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 203
+    },
+    {
+      "turn": 2,
+      "promptChars": 1809,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 3,
+      "promptChars": 2069,
+      "ragHits": 0,
+      "seed": "青雀",
+      "replyChars": 229
+    },
+    {
+      "turn": 4,
+      "promptChars": 2313,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 252
+    },
+    {
+      "turn": 5,
+      "promptChars": 2586,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 262
+    },
+    {
+      "turn": 6,
+      "promptChars": 2869,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 232
+    },
+    {
+      "turn": 7,
+      "promptChars": 3118,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 8,
+      "promptChars": 3365,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 230
+    },
+    {
+      "turn": 9,
+      "promptChars": 3935,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 173
+    },
+    {
+      "turn": 10,
+      "promptChars": 4130,
+      "ragHits": 0,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 11,
+      "promptChars": 4446,
+      "ragHits": 2,
+      "seed": null,
+      "replyChars": 225
+    },
+    {
+      "turn": 12,
+      "promptChars": 4674,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 249
+    },
+    {
+      "turn": 13,
+      "promptChars": 4963,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 0
+    },
+    {
+      "turn": 14,
+      "promptChars": 4962,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 232
+    },
+    {
+      "turn": 15,
+      "promptChars": 4935,
+      "ragHits": 3,
+      "seed": "霜盐",
+      "replyChars": 238
+    },
+    {
+      "turn": 16,
+      "promptChars": 4860,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 216
+    },
+    {
+      "turn": 17,
+      "promptChars": 4657,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 173
+    },
+    {
+      "turn": 18,
+      "promptChars": 4657,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 19,
+      "promptChars": 4901,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 225
+    },
+    {
+      "turn": 20,
+      "promptChars": 5287,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    },
+    {
+      "turn": 21,
+      "promptChars": 4878,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 262
+    },
+    {
+      "turn": 22,
+      "promptChars": 4701,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 221
+    },
+    {
+      "turn": 23,
+      "promptChars": 5065,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 24,
+      "promptChars": 5181,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 216
+    },
+    {
+      "turn": 25,
+      "promptChars": 5159,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 206
+    },
+    {
+      "turn": 26,
+      "promptChars": 5068,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 219
+    },
+    {
+      "turn": 27,
+      "promptChars": 5156,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 225
+    },
+    {
+      "turn": 28,
+      "promptChars": 5198,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 220
+    },
+    {
+      "turn": 29,
+      "promptChars": 5455,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 262
+    },
+    {
+      "turn": 30,
+      "promptChars": 5170,
+      "ragHits": 3,
+      "seed": "铁锚客栈",
+      "replyChars": 227
+    },
+    {
+      "turn": 31,
+      "promptChars": 5831,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 32,
+      "promptChars": 5681,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 216
+    },
+    {
+      "turn": 33,
+      "promptChars": 5623,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 206
+    },
+    {
+      "turn": 34,
+      "promptChars": 5540,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 219
+    },
+    {
+      "turn": 35,
+      "promptChars": 5682,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 225
+    },
+    {
+      "turn": 36,
+      "promptChars": 5479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 220
+    },
+    {
+      "turn": 37,
+      "promptChars": 5721,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 262
+    },
+    {
+      "turn": 38,
+      "promptChars": 5740,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 207
+    },
+    {
+      "turn": 39,
+      "promptChars": 5904,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 40,
+      "promptChars": 5704,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    },
+    {
+      "turn": 41,
+      "promptChars": 5056,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 206
+    },
+    {
+      "turn": 42,
+      "promptChars": 5431,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 219
+    },
+    {
+      "turn": 43,
+      "promptChars": 5561,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 225
+    },
+    {
+      "turn": 44,
+      "promptChars": 5573,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 220
+    },
+    {
+      "turn": 45,
+      "promptChars": 5559,
+      "ragHits": 3,
+      "seed": "灰鲸号",
+      "replyChars": 213
+    },
+    {
+      "turn": 46,
+      "promptChars": 5057,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 207
+    },
+    {
+      "turn": 47,
+      "promptChars": 5499,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 228
+    },
+    {
+      "turn": 48,
+      "promptChars": 5585,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 205
+    },
+    {
+      "turn": 49,
+      "promptChars": 5598,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 196
+    },
+    {
+      "turn": 50,
+      "promptChars": 5366,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    },
+    {
+      "turn": 51,
+      "promptChars": 5326,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 229
+    },
+    {
+      "turn": 52,
+      "promptChars": 5741,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 220
+    },
+    {
+      "turn": 53,
+      "promptChars": 5771,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 202
+    },
+    {
+      "turn": 54,
+      "promptChars": 5263,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 207
+    },
+    {
+      "turn": 55,
+      "promptChars": 5479,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 220
+    },
+    {
+      "turn": 56,
+      "promptChars": 5763,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 203
+    },
+    {
+      "turn": 57,
+      "promptChars": 5774,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 196
+    },
+    {
+      "turn": 58,
+      "promptChars": 5216,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 213
+    },
+    {
+      "turn": 59,
+      "promptChars": 5270,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 229
+    },
+    {
+      "turn": 60,
+      "promptChars": 5817,
+      "ragHits": 3,
+      "seed": null,
+      "replyChars": 3
+    }
+  ],
+  "verdicts": {
+    "mode60": true,
+    "mode200": null,
+    "retention": null,
+    "overturnedStatus": null,
+    "platformPeak": 0,
+    "platformMin": 0,
+    "platformDelta": 0,
+    "tail200Delta": 0
+  }
+}

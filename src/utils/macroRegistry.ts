@@ -459,7 +459,8 @@ export function createReplyDirectiveRegistry(initial: readonly ReplyDirective[] 
 
 export const UPDATE_VARIABLE_DIRECTIVE: ReplyDirective<VariableDirectiveOp[]> = {
   id: BUILTIN_VARIABLE_DIRECTIVE_ID,
-  pattern: /<UpdateVariable>([\s\S]*?)<\/UpdateVariable>/gi,
+  pattern: /<UpdateVariable(?:\s[^>]*)?>([\s\S]*?)<\/UpdateVariable>/gi,
+  streamingPrefixRe: /<UpdateVariable(?:\s[^>]*)?>[\s\S]*$/i,
   order: -20,
   parse: (match) => parseUpdateVariableBlock(match[1] ?? ''),
 };

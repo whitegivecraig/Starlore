@@ -49,7 +49,8 @@ const EXCERPT_LIMIT = 64;
 function excerptOf(content: string | undefined): string {
   if (!content) return '（无正文）';
   const cleaned = content
-    .replace(/<UpdateVariable>[\s\S]*?<\/UpdateVariable>/gi, ' ')
+    .replace(/<UpdateVariable(?:\s[^>]*)?>[\s\S]*?<\/UpdateVariable>/gi, ' ')
+    .replace(/<UpdateVariable(?:\s[^>]*)?>[\s\S]*$/gi, ' ')
     .replace(/```[\s\S]*?```/g, ' ')
     .replace(/[#*`>[\]]/g, ' ')
     .replace(/\s+/g, ' ')

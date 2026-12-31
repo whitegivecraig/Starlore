@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 2,
+  "name": "Starlore 官方示范源（Feed v2）",
+  "license": "MIT",
+  "description": "包含《潮汐之下》完整跑团预设包，供 Feed v2 订阅与 SHA-256 完整性校验验证。",
+  "homepage": "https://github.com/whitegivecraig/Starlore",
+  "generatedAt": "2026-12-31T03:40:48.532Z",
+  "items": [],
+  "packs": [
+    {
+      "id": "tide-below",
+      "name": "潮汐之下 · 跑团预设包",
+      "version": "1.0.0",
+      "description": "现代超自然跑团完整预设：潮汐世界观世界书 + 7 张关键 NPC 卡 + 分层真相 + 导演手册（三幕大纲 / 第一场逐场脚本 / 随机表），附只读潮汐状态栏与正文清洗规则。",
+      "license": "MIT",
+      "tags": [],
+      "sizeBytes": 58836,
+      "sha256": "9abf154d82822df0393378409099a58062170f7a90c791986a9c94c693ca7ece",
+      "downloadUrl": "https://whitegivecraig.github.io/Starlore/packs/tide-below.starlorepack.json",
+      "summary": {
+        "characters": 8,
+        "worldbooks": 1,
+        "textRules": 3,
+        "extensions": 1,
+        "promptBlocks": 0,
+        "hasPlot": true
+      },
+      "updatedAt": "2026-12-13T12:04:08.910Z"
+    }
+  ]
+}

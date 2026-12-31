@@ -135,11 +135,14 @@ export function buildEverMemorySection(params: BuildEverMemorySectionParams): { 
     }
   }
 
-  // 3) 常驻事实索引段：pinned → 非 guard → 最近命中，每条压成单行
-  const sorted = [...activeFacts].sort((a, b) =>
+  const compareFacts = (a: SessionFact, b: SessionFact): number =>
     (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0)
+    || (a.status === 'active' ? 0 : 1) - (b.status === 'active' ? 0 : 1)
     || (b.origin !== 'guard' ? 1 : 0) - (a.origin !== 'guard' ? 1 : 0)
-    || b.lastMsgIndex - a.lastMsgIndex);
+    || b.lastMsgIndex - a.lastMsgIndex;
+
+  // 3) 常驻事实索引段：pinned → 非 guard → 最近命中，每条压成单行
+  const sorted = [...activeFacts].sort(compareFacts);
   const indexFit = fitLines(sorted.map((f) => `· ${f.subject}（${KIND_LABEL[f.kind]}）：${clipCodePoints(f.statement, 28)}`), FACT_INDEX_BUDGET_CHARS);
   if (indexFit.text) sections.push(`【常驻事实索引】\n${indexFit.text}`);
 
@@ -154,18 +157,21 @@ export function buildEverMemorySection(params: BuildEverMemorySectionParams): { 
   const triggered = candidateFacts
     .filter((f) => (f.status === 'active' || f.status === 'resolved') && isVisibleTo(f.visibleToCharacterIds, target))
     .filter((f) => isTriggered(f, recentText))
-    .filter((f, i, arr) => arr.findIndex((g) => g.id === f.id) === i);
+    .filter((f, i, arr) => arr.findIndex((g) => g.id === f.id) === i)
+    .sort(compareFacts);
   const detailFit = fitLines(triggered.map((f) => `· ${f.subject}（${KIND_LABEL[f.kind]}·${STATUS_LABEL[f.status]}）：${f.statement}`), FACT_DETAIL_BUDGET_CHARS);
   if (detailFit.text) sections.push(`【相关事实详情】\n${detailFit.text}`);
 
-  // 5) 已入账锚点速览：active + resolved 主锚点词全量列出（在剩余预算内），
+  // 5) 已入账锚点速览：active + resolved 主锚点词按优先级列出（在剩余预算内），
   //    保证它们即使滚出上下文窗口、且当前查询无词面重合，也始终出现在提示词里。
   //    被模型误判「已解决」的锚点尤其需要留在速览里，否则会从提示词彻底消失。
   const base = sections.join('\n\n');
   const rosterHeader = '【锚点速览】';
   const rosterAllow = EVER_MEMORY_HARD_CAP - base.length - (base ? 2 : 0) - rosterHeader.length;
   if (rosterAllow > 4) {
-    const rosterFacts = facts.filter((f) => (f.status === 'active' || f.status === 'resolved') && isVisibleTo(f.visibleToCharacterIds, target));
+    const rosterFacts = facts
+      .filter((f) => (f.status === 'active' || f.status === 'resolved') && isVisibleTo(f.visibleToCharacterIds, target))
+      .sort(compareFacts);
     const rosterBody = clipCodePoints([...new Set(rosterFacts.map((f) => f.subject))].join('、'), rosterAllow);
     if (rosterBody) sections.push(`${rosterHeader}${rosterBody}`);
   }

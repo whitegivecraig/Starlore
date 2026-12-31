@@ -18,7 +18,7 @@ export const DEFAULT_API_CONFIG: ApiConfig = {
   repetitionPenalty: 1.05,
   antiRepeat: 'mild',
   samplerBackend: 'auto',
-  maxTokens: 1536,
+  maxTokens: 2048,
   contextWindow: 20,
   firstTokenTimeoutSec: 120,
   idleTimeoutSec: 45,

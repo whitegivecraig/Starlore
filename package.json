@@ -36,6 +36,7 @@
     "bench:perf": "node scripts/perf-bench.ts",
     "preview": "vite preview",
     "test": "node --test --test-force-exit --test-concurrency=1 \"tests/**/*.test.ts\"",
+    "build:feed": "node scripts/build-feed.mjs --dir packs --out packs/feed.v2.json --base-url https://whitegivecraig.github.io/Starlore/packs/ --name \"Starlore 官方示范源（Feed v2）\" --license MIT",
     "test:e2e": "node scripts/e2e-browser.mjs",
     "tauri": "tauri",
     "test:csp": "node scripts/sandbox-csp-check.mjs"
