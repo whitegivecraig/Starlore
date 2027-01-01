@@ -5,11 +5,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Release](https://img.shields.io/github/v/release/whitegivecraig/Starlore?label=Download)](https://github.com/whitegivecraig/Starlore/releases/latest)
 
+[![总下载量](https://img.shields.io/github/downloads/whitegivecraig/Starlore/total?style=flat-square&label=总下载量)](https://github.com/whitegivecraig/Starlore/releases)
+[![最新版下载](https://img.shields.io/github/downloads/whitegivecraig/Starlore/latest/total?style=flat-square&label=最新版下载)](https://github.com/whitegivecraig/Starlore/releases/latest)
+[![GitHub Stars](https://img.shields.io/github/stars/whitegivecraig/Starlore?style=flat-square&label=Stars)](https://github.com/whitegivecraig/Starlore/stargazers)
+[![月均提交](https://img.shields.io/github/commit-activity/m/whitegivecraig/Starlore?style=flat-square&label=月均提交)](https://github.com/whitegivecraig/Starlore/commits/main)
+[![最近发布](https://img.shields.io/github/release-date/whitegivecraig/Starlore?style=flat-square&label=最近发布)](https://github.com/whitegivecraig/Starlore/releases)
+
 > **一个本地优先、隐私安全的多角色 AI 互动剧场与角色扮演应用（Web / Windows / Android）。**
 > 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；原生兼容本地推理（LM Studio / Ollama）与 OpenAI / Claude / Gemini 协议，提供 **在线 Web 版 / Windows 安装包与绿色单文件版 / Android APK** 全端交付。
 >
 > **▶ [在线试玩（免安装，打开即用）](https://whitegivecraig.github.io/Starlore/)** ｜ **[下载桌面端 / Android APK](https://github.com/whitegivecraig/Starlore/releases/latest)**
 > *(Web 版支持自带 DeepSeek / 硅基流动 / Gemini / OpenRouter 等允许 CORS 的接口直接体验；如需无 CORS 限制直连任意中转站或使用本地模型，推荐下载 Windows / Android 原生版。)*
+> **🛡️ 长期维护**：路线图公开、每次提交过 CI 门禁、存档可导出可回滚、MIT 开源无锁定 —— 详见下方「长期维护与可靠交付」。
 
 ---
 
@@ -47,16 +54,37 @@
 
 ---
 
+## 🛡️ 长期维护与可靠交付
+
+星语剧场会作为**长期项目**持续维护：功能持续迭代，但**稳定性修复与存档兼容永远优先于新功能**。以下不是口号，而是已经落到仓库里的机制：
+
+- **持续发版，进度透明**：自首次发布以来已累计发布 40+ 个版本，每个版本的变更都完整记录在 [`CHANGELOG.md`](CHANGELOG.md)；近期重点与中长期方向全部公开在 [`ROADMAP.md`](ROADMAP.md)，不打哑谜。
+- **每次提交都过质量门禁**：GitHub Actions CI 对每次推送与 PR 运行 **单元测试、oxlint、架构护栏（`check:arch`）、生产构建、真实浏览器 E2E**，以及 Rust 侧的 **`clippy -D warnings` 与 `cargo test`**；任一环节失败都会在 CI 中标红。
+- **升级不丢档**：存档支持一键导出备份，浏览器存储超限自动分片转存 IndexedDB / OPFS；分片存储带「上一版」回滚与启动恢复诊断，遇到异常还有全局错误边界的抢救导出。旧版本存档保持向后兼容、平滑升级，涉及配置的破坏性变更会在更新日志中提前标注并给出迁移步骤。
+- **数据只属于你**：角色卡、世界书、剧情存档与 API Key 默认只保存在本机；多端同步采用端到端加密，中转服务不接触明文；内置同步密钥不入 URL 等安全约束。
+- **开源无锁定**：MIT 协议，代码完全公开可审计；Web 端可自托管，同步 / 联机中转可自建（Cloudflare Worker / Docker / Python），模型可接任意 OpenAI / Claude / Gemini 兼容接口或本地推理，不绑定任何一家云服务。
+- **反馈有渠道**：内置 Bug 反馈与功能建议模板，路线图中的未完成项欢迎认领，标注 `good first issue` 的条目适合首次贡献；完整流程见 [`CONTRIBUTING.md`](CONTRIBUTING.md)。
+
+> 我们承诺：**只要你在用，这个项目就会持续更新**——修复不会停、兼容不会断、你的数据随时可以完整带走。
+
+---
+
 ## 🚀 快速开始
 
 ### 方式一：在线试玩或下载安装包（开箱即用）
 
 - **在线 Web 试玩（免安装）**：直接打开 [https://whitegivecraig.github.io/Starlore/](https://whitegivecraig.github.io/Starlore/)
 - 前往 [GitHub Releases](https://github.com/whitegivecraig/Starlore/releases/latest) 下载原生客户端（免 CORS 限制，支持本地模型与全量持久化）：
-  - **Windows 绿色单文件版**：`Starlore-Portable-x64.exe`（免安装，双击即用）
-  - **Windows 安装版**：`Starlore-Setup-x64.exe` / `Starlore-x64.msi`
-  - **Android 手机端**：`Starlore-Android-arm64.apk`
-  - **Web 静态包**：`starlore-v<version>-web.zip`
+
+| 平台 | 安装包 | 说明 | 累计下载 |
+| --- | --- | --- | --- |
+| Windows 绿色单文件版 | `Starlore-Portable-x64.exe` | 免安装，双击即用 | [![Windows 绿色版下载](https://img.shields.io/github/downloads/whitegivecraig/Starlore/Starlore-Portable-x64.exe?style=flat-square&label=下载)](https://github.com/whitegivecraig/Starlore/releases) |
+| Windows 安装版 | `Starlore-Setup-x64.exe` | 标准安装向导 | [![Windows 安装版下载](https://img.shields.io/github/downloads/whitegivecraig/Starlore/Starlore-Setup-x64.exe?style=flat-square&label=下载)](https://github.com/whitegivecraig/Starlore/releases) |
+| Windows MSI | `Starlore-x64.msi` | 适合批量部署 / 系统管理 | [![Windows MSI 下载](https://img.shields.io/github/downloads/whitegivecraig/Starlore/Starlore-x64.msi?style=flat-square&label=下载)](https://github.com/whitegivecraig/Starlore/releases) |
+| Android 手机端 | `Starlore-Android-arm64.apk` | arm64 原生安装包 | [![Android 下载](https://img.shields.io/github/downloads/whitegivecraig/Starlore/Starlore-Android-arm64.apk?style=flat-square&label=下载)](https://github.com/whitegivecraig/Starlore/releases) |
+| Web 静态包 | `starlore-v<version>-web.zip` | 可部署到任意静态托管 | — |
+
+> 📊 **下载量说明**：以上徽章由 shields.io 实时读取 GitHub Releases 统计，随每次下载自动更新（「总下载量」含 `SHA256SUMS.txt` 校验文件等全部资产）。每个安装包都可与同页的 `SHA256SUMS.txt` 比对校验完整性。
 
 ### 方式二：本地开发运行
 
