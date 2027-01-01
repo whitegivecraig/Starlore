@@ -11,10 +11,12 @@
 [![月均提交](https://img.shields.io/github/commit-activity/m/whitegivecraig/Starlore?style=flat-square&label=月均提交)](https://github.com/whitegivecraig/Starlore/commits/main)
 [![最近发布](https://img.shields.io/github/release-date/whitegivecraig/Starlore?style=flat-square&label=最近发布)](https://github.com/whitegivecraig/Starlore/releases)
 
-> **一个本地优先、隐私安全的多角色 AI 互动剧场与角色扮演应用（Web / Windows / Android）。**
-> 所有角色卡、世界书、剧情存档与 API Key 均保存在本地；原生兼容本地推理（LM Studio / Ollama）与 OpenAI / Claude / Gemini 协议，提供 **在线 Web 版 / Windows 安装包与绿色单文件版 / Android APK** 全端交付。
+> **星语剧场（Starlore）是一个本地优先、隐私安全的多角色 AI 互动剧场与角色扮演应用（Web / Windows / Android）。**
 >
-> **▶ [在线试玩（免安装，打开即用）](https://whitegivecraig.github.io/Starlore/)** ｜ **[下载桌面端 / Android APK](https://github.com/whitegivecraig/Starlore/releases/latest)**
+> 导入角色卡、建一个世界，就能和一群有性格、有记忆的角色同场开演：多人同场、视觉小说舞台、自动演戏、长期记忆与关系变化都在一个应用里完成。所有角色卡、世界书、剧情存档与 API Key 都只保存在你的设备上。
+>
+> **▶ [在线试玩（免安装，打开即用）](https://whitegivecraig.github.io/Starlore/)** ｜ **[下载 Windows / Android 客户端](https://github.com/whitegivecraig/Starlore/releases/latest)**
+>
 > *(Web 版支持自带 DeepSeek / 硅基流动 / Gemini / OpenRouter 等允许 CORS 的接口直接体验；如需无 CORS 限制直连任意中转站或使用本地模型，推荐下载 Windows / Android 原生版。)*
 > **🛡️ 长期维护**：路线图公开、每次提交过 CI 门禁、存档可导出可回滚、MIT 开源无锁定 —— 详见下方「长期维护与可靠交付」。
 
@@ -22,33 +24,51 @@
 
 ## 🖼️ 界面预览
 
-| 多角色同场剧场主界面 | 角色卡工坊与导演 2.0 |
+| 剧场主界面 · 星夜（深色） | 剧场主界面 · 晨雾（浅色） |
 | :---: | :---: |
-| ![多角色同场剧场主界面](docs/screenshots/main-theater.png) | ![角色卡工坊与导演 2.0](docs/screenshots/character-editor.png) |
-| **世界书管理与无损 / AI 提炼** | **上下文透视与花费省流诊断** |
-| ![世界书管理与提炼](docs/screenshots/worldbook.png) | ![上下文透视与花费诊断](docs/screenshots/context-inspector.png) |
+| ![剧场主界面 · 星夜（深色）](docs/screenshots/main-theater.png) | ![剧场主界面 · 晨雾（浅色）](docs/screenshots/main-theater-light.png) |
+| **视觉小说舞台（VN）** | **AI 管家 · 内置手册** |
+| ![视觉小说舞台](docs/screenshots/vn-stage.png) | ![AI 管家](docs/screenshots/agent-butler.png) |
+
+<p align="center">
+  <img src="docs/screenshots/mobile-main.png" width="300" alt="手机端主界面（390px）" />
+  <br /><sub>手机端 · 390px 自适应</sub>
+</p>
+
+---
+
+## 🎯 为什么是星语剧场？
+
+- **比酒馆轻**：不用折腾 Docker、插件和预设——装好就有完整跑团预设《潮汐之下》（导演 + 7 位 NPC + 世界书 + 三幕大纲），打开即可开聊；Windows 绿色版双击即用，安卓装 APK 即用。
+- **比轻度聊天前端深**：多人同场、视觉小说舞台、自动演戏、长期记忆、超大世界书、加密联机，一个应用全包。
+- **数据归你**：本地优先、随时导出，MIT 开源，可自托管、可自建中转，不绑定任何一家模型厂商。
 
 ---
 
 ## ✨ 核心亮点
 
-- **📖 长剧情不崩、千楼不断线**：五段式长期摘要 + 前端 BM25 / SQLite FTS5 混合记忆 + 三道上下文预算防线；角色自动演化严格保护用户**暗线剧情**与手工设定，拦截一次性事件写入性格，防止长对话反复重演旧事件。
-- **🎲 熟人零门槛同场带团**：只需要 DM 一方配置模型与 API，复制**一键邀请链接**发给朋友即可点开入房（自动带入房间码与中转地址），支持端到端加密、战争迷雾私密剧情、暗骰与免费自建中转（Cloudflare Worker / Docker / Python）。
-- **🎭 导演级多人剧场**：支持 **多人同场（`multi`）/ 单线隔离（`solo`）** 一键切换、**挂机剧场（自动演戏）**、内心独白与关系图谱；AI 自动判断发言人并匹配气泡，也可手动指定回复人或用旁白指令跳时间、切场景。
-- **📚 超大世界书压缩与旁路模型（Sidecar）**：支持 **80 万字+** 巨型世界书安全导入与压缩——提供 **0 Token 无损瘦身另存** 与 **AI 分批提炼另存**（绝不修改原书），并可将分块、摘要、角色卡优化等杂活交给低成本旁路模型；内置 **上下文透视器**，实时查看各部分 Token 消耗。
-- **🤖 AI 管家与内置手册工作台**：桌面端（`Ctrl/Cmd+K`）与移动端常驻入口，支持自然语言模糊匹配，根据内置手册直接生成设置变更 JSON，经你确认预览后生效，并支持一键撤销。
-- **📜 多协议与酒馆生态兼容**：原生支持 **OpenAI 兼容 / Anthropic Claude（Prompt Caching）/ Google Gemini** 三大协议；兼容导入/导出 **SillyTavern V1/V2/V3 角色卡（PNG / JSON）**、内嵌世界书、正则脚本、预设与扩展插件。
-- **🎨 媒体导演、舞台与自定义 UI 皮肤**：文本模型自动分镜生图与推断音色（TTS 流水线预合成）；角色情绪差分舞台与沙盒 HTML 状态卡（支持 `window.Starlore` 与 `window.StarloreUI` 扩展接口）；支持自定义 PC/手机双端背景图与 CSS/JSON 皮肤导入。
-- **🔐 端到端加密与多端同步**：支持 **ChaCha20-Poly1305 加密短码**、离线压缩码以及 **同 Wi-Fi 零配置局域网中转**，电脑接本地模型、手机走云端 API，进度无缝合并。
+- **📖 长剧情记得住**：聊到一千楼也不串戏、不忘设定；自动总结 + 长期记忆 + 事实账本，角色会记得你们之间的经历，重要伏笔不会丢。
+- **🎭 多人同场，像真的在演戏**：多个角色同场互动，AI 自动判断谁在说话；支持视觉小说舞台、自动演戏（挂机剧场）、内心独白与关系图谱，也可以指定发言人、用旁白跳时间或切场景。
+- **📚 超大世界书也塞得下**：80 万字+ 的世界书可以安全导入并压缩（无损瘦身或 AI 提炼另存，绝不改原书），内置上下文透视器看清每一份 Token 花在哪。
+- **🤖 一句话调设置、做内容**：内置 AI 管家（`Ctrl/Cmd+K`），说人话就能改设置、做预设、写角色卡、搭世界观——先预览、确认后应用，可一键撤销。
+- **🎲 熟人开团零门槛**：房主一个人配好模型，复制一键邀请链接发给朋友，点开就能入房；支持战争迷雾私密剧情、暗骰、端到端加密与免费自建中转。
+- **🔐 数据只在你手里**：所有角色卡、世界书、存档与 API Key 都存在本地；支持加密短码、同 Wi-Fi 局域网与多端同步。
+- **🎨 声音、画面与皮肤**：文本模型可自动分镜配图、推断音色朗读；支持角色情绪立绘舞台、沙盒 HTML 状态卡，以及自定义 PC / 手机背景与 CSS/JSON 皮肤。
+- **📜 兼容酒馆生态**：可导入导出 SillyTavern 角色卡（PNG / JSON）、内嵌世界书、正则脚本、预设与扩展插件；原生支持 OpenAI 兼容 / Claude / Gemini 三大协议与本地推理（LM Studio / Ollama）。
 
 <details>
-<summary>展开查看完整功能清单（流式续写、显示清洗、主题与响应式等）</summary>
+<summary>展开查看技术细节与完整功能清单（给想深挖的人）</summary>
 
+- **记忆与检索**：五段式长期摘要 + 前端 BM25 / SQLite FTS5 混合记忆 + 三道上下文预算防线；角色自动演化严格保护用户**暗线剧情**与手工设定，拦截一次性事件写入性格，防止长对话反复重演旧事件。
+- **世界书压缩与旁路模型（Sidecar）**：**0 Token 无损瘦身另存**与 **AI 分批提炼另存**；分块、摘要、角色卡优化等杂活可交给低成本旁路模型。
+- **多协议**：OpenAI 兼容 / Anthropic Claude（Prompt Caching）/ Google Gemini。
 - **流式输出与分支**：思考型模型 reasoning 单独计数；支持随时中断、截断就地续写（自动去重）、swipe 多版本重生成、从任意消息派生分支、6 秒误删撤销。
 - **AI 一句话建卡**：输入自然语言描述即可生成带外在习惯、内心执念与反差记忆点的立体角色卡。
 - **展示层清洗规则**：按顺序执行字面量/正则查找替换，只改显示不改存档原文。
 - **双主题与响应式**：内置「星夜（深色）」与「晨雾（浅色）」双主题，刷新不闪白；宽屏常驻侧栏、移动端自动适配抽屉与安全区。
 - **纯前端容错存储**：`localStorage` 优先，超过 5MB 自动转存分片 `IndexedDB`（配图独立剥离）；内置全局与单卡 `ErrorBoundary`，支持抢救导出本地快照。
+- **扩展接口**：沙盒 HTML 状态卡（`window.Starlore` 与 `window.StarloreUI`）。
+- **加密与同步**：ChaCha20-Poly1305 加密短码、离线压缩码、同 Wi-Fi 零配置局域网中转。
 
 </details>
 
